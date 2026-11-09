@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.ServerName;
-import org.apache.hadoop.hbase.client.RegionInfoBuilder;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.master.RegionState;
@@ -70,7 +69,7 @@ public final class MasterStatusUtil {
 
   public static ServerName getMetaLocationOrNull(HMaster master) {
     RegionStateNode rsn = master.getAssignmentManager().getRegionStates()
-      .getRegionStateNode(RegionInfoBuilder.FIRST_META_REGIONINFO);
+      .getRegionStateNode(master.getAssignmentManager().getFirstMetaRegionInfo());
     if (rsn != null) {
       return rsn.isInState(RegionState.State.OPEN) ? rsn.getRegionLocation() : null;
     }

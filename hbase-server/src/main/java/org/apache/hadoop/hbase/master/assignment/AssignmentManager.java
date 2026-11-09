@@ -587,7 +587,7 @@ public class AssignmentManager {
 
   public boolean isCarryingMeta(final ServerName serverName) {
     // TODO: handle multiple meta
-    return isCarryingRegion(serverName, RegionInfoBuilder.FIRST_META_REGIONINFO);
+    return isCarryingRegion(serverName, getFirstMetaRegionInfo());
   }
 
   private boolean isCarryingRegion(final ServerName serverName, final RegionInfo regionInfo) {
@@ -600,15 +600,37 @@ public class AssignmentManager {
     // if (regionInfo.isMetaRegion()) return regionInfo;
     // TODO: handle multiple meta. if the region provided is not meta lookup
     // which meta the region belongs to.
-    return RegionInfoBuilder.FIRST_META_REGIONINFO;
+    return getFirstMetaRegionInfo();
   }
 
+  /**
+   * First region of this cluster's meta table. Built from {@link MasterServices#getMetaTableName()}
+   * rather than {@link RegionInfoBuilder#FIRST_META_REGIONINFO}, which is bound to the JVM-wide
+   * {@link TableName#META_TABLE_NAME} static and is wrong for a cluster whose meta table has a
+   * custom name (HBASE-29691). Resolved lazily because the master resolves its meta table name
+   * after this object is constructed; the name never changes once resolved.
+   */
+  private volatile RegionInfo firstMetaRegionInfo;
+
   // TODO: handle multiple meta.
-  private static final Set<RegionInfo> META_REGION_SET =
-    Collections.singleton(RegionInfoBuilder.FIRST_META_REGIONINFO);
+  private volatile Set<RegionInfo> metaRegionSet;
+
+  public RegionInfo getFirstMetaRegionInfo() {
+    RegionInfo ri = firstMetaRegionInfo;
+    if (ri == null) {
+      ri = RegionInfoBuilder.firstMetaRegionInfo(master.getMetaTableName());
+      firstMetaRegionInfo = ri;
+    }
+    return ri;
+  }
 
   public Set<RegionInfo> getMetaRegionSet() {
-    return META_REGION_SET;
+    Set<RegionInfo> set = metaRegionSet;
+    if (set == null) {
+      set = Collections.singleton(getFirstMetaRegionInfo());
+      metaRegionSet = set;
+    }
+    return set;
   }
 
   // ============================================================================================

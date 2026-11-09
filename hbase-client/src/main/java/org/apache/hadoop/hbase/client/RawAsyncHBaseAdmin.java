@@ -2699,13 +2699,13 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
       return failedFuture(new IllegalArgumentException("Passed region name can't be null"));
     }
 
+    RegionInfo firstMetaRegion =
+      RegionInfoBuilder.firstMetaRegionInfo(connection.getMetaTableName());
     if (
-      Bytes.equals(regionNameOrEncodedRegionName,
-        RegionInfoBuilder.FIRST_META_REGIONINFO.getRegionName())
-        || Bytes.equals(regionNameOrEncodedRegionName,
-          RegionInfoBuilder.FIRST_META_REGIONINFO.getEncodedNameAsBytes())
+      Bytes.equals(regionNameOrEncodedRegionName, firstMetaRegion.getRegionName())
+        || Bytes.equals(regionNameOrEncodedRegionName, firstMetaRegion.getEncodedNameAsBytes())
     ) {
-      return CompletableFuture.completedFuture(RegionInfoBuilder.FIRST_META_REGIONINFO);
+      return CompletableFuture.completedFuture(firstMetaRegion);
     }
 
     CompletableFuture<RegionInfo> future = new CompletableFuture<>();

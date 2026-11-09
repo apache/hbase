@@ -745,7 +745,8 @@ public class MiniHBaseCluster extends HBaseCluster {
    *         regionName. Returns -1 if none found.
    */
   public int getServerWithMeta() {
-    return getServerWith(RegionInfoBuilder.FIRST_META_REGIONINFO.getRegionName());
+    return getServerWith(RegionInfoBuilder
+      .firstMetaRegionInfo(TableName.initializeHbaseMetaTableName(getConf())).getRegionName());
   }
 
   /**

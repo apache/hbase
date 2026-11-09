@@ -545,7 +545,7 @@ public class RegionMover extends AbstractHBaseTool implements Closeable {
         List<RegionInfo> recentlyIsolatedRegion = Collections.synchronizedList(new ArrayList<>());
         boolean allRegionOpsSuccessful = true;
         boolean isMetaIsolated = false;
-        RegionInfo metaRegionInfo = RegionInfoBuilder.FIRST_META_REGIONINFO;
+        RegionInfo metaRegionInfo = RegionInfoBuilder.firstMetaRegionInfo(conn.getMetaTableName());
         List<HRegionLocation> hRegionLocationRegionIsolation =
           Collections.synchronizedList(new ArrayList<>());
         for (String isolateRegionId : isolateRegionIdArray) {
@@ -587,7 +587,7 @@ public class RegionMover extends AbstractHBaseTool implements Closeable {
             LOG.info("Region of {} {} already exists on server: {}", metaTableName,
               metaRegionInfo.getEncodedName(), server);
           }
-          isolateRegionInfoList.add(RegionInfoBuilder.FIRST_META_REGIONINFO);
+          isolateRegionInfoList.add(metaRegionInfo);
         }
 
         if (!hRegionLocationRegionIsolation.isEmpty()) {

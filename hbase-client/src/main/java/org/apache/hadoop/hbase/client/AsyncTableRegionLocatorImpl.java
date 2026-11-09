@@ -99,7 +99,7 @@ class AsyncTableRegionLocatorImpl implements AsyncTableRegionLocator {
         : conn.getConfiguration().getInt(HConstants.HBASE_META_SCANNER_CACHING,
           HConstants.DEFAULT_HBASE_META_SCANNER_CACHING);
       CompletableFuture<List<HRegionLocation>> future =
-        ClientMetaTableAccessor.getTableHRegionLocations(conn.getTable(TableName.META_TABLE_NAME),
+        ClientMetaTableAccessor.getTableHRegionLocations(conn.getTable(conn.getMetaTableName()),
           tableName, startKey, effectiveLimit);
       addListener(future, (locs, error) -> {
         if (error != null || locs == null) {

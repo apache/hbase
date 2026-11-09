@@ -1054,7 +1054,8 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
   }
 
   private boolean containsMetaTableRegions() {
-    return onlineRegions.containsKey(RegionInfoBuilder.FIRST_META_REGIONINFO.getEncodedName());
+    return onlineRegions
+      .containsKey(RegionInfoBuilder.firstMetaRegionInfo(getMetaTableName()).getEncodedName());
   }
 
   private boolean areAllUserRegionsOffline() {

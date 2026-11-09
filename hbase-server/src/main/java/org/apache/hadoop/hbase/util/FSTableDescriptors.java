@@ -90,6 +90,11 @@ public class FSTableDescriptors implements TableDescriptors {
   private volatile boolean fsvisited;
   private boolean tableDescriptorParallelLoadEnable = false;
   private ThreadPoolExecutor executor;
+  /**
+   * This cluster's meta table name. Used to tell this cluster's meta table directory apart from
+   * other clusters' meta tables when several clusters share a root dir (read replicas).
+   */
+  private final TableName localMetaTableName;
 
   long cachehits = 0;
   long invocations = 0;
@@ -110,7 +115,8 @@ public class FSTableDescriptors implements TableDescriptors {
    * filesystem where that root dir lives. This instance can do write operations (is not read only).
    */
   public FSTableDescriptors(final Configuration conf) throws IOException {
-    this(CommonFSUtils.getCurrentFileSystem(conf), CommonFSUtils.getRootDir(conf));
+    this(CommonFSUtils.getCurrentFileSystem(conf), CommonFSUtils.getRootDir(conf), false, true, 0,
+      getMetaTableNameFromConf(conf));
   }
 
   public FSTableDescriptors(final FileSystem fs, final Path rootdir) {
@@ -122,8 +128,22 @@ public class FSTableDescriptors implements TableDescriptors {
     this(fs, rootdir, fsreadonly, usecache, 0);
   }
 
+  /**
+   * @deprecated Uses the JVM-wide {@link TableName#META_TABLE_NAME} to recognize this cluster's
+   *             meta table. Use
+   *             {@link #FSTableDescriptors(FileSystem, Path, boolean, boolean, int, TableName)}.
+   */
+  @Deprecated
   public FSTableDescriptors(final FileSystem fs, final Path rootdir, final boolean fsreadonly,
     final boolean usecache, final int tableDescriptorParallelLoadThreads) {
+    this(fs, rootdir, fsreadonly, usecache, tableDescriptorParallelLoadThreads,
+      TableName.META_TABLE_NAME);
+  }
+
+  public FSTableDescriptors(final FileSystem fs, final Path rootdir, final boolean fsreadonly,
+    final boolean usecache, final int tableDescriptorParallelLoadThreads,
+    final TableName localMetaTableName) {
+    this.localMetaTableName = localMetaTableName;
     this.fs = fs;
     this.rootdir = rootdir;
     this.fsreadonly = fsreadonly;
@@ -143,13 +163,18 @@ public class FSTableDescriptors implements TableDescriptors {
       CommonFSUtils.getRootDir(conf));
   }
 
+  /**
+   * Resolves the meta table name from the given configuration via
+   * {@link TableName#initializeHbaseMetaTableName(Configuration)}. Deliberately avoids the JVM-wide
+   * {@link TableName#META_TABLE_NAME} static — that value is pinned at {@code TableName} class load
+   * and ignores any later {@code hbase.meta.table.suffix} override (common in integration tests and
+   * in processes that construct a {@code Configuration} after static init). Must stay in agreement
+   * with {@code HBaseServerBase.getDefaultMetaTableName()} and
+   * {@link org.apache.hadoop.hbase.master.procedure.InitMetaProcedure#getTableName()} so the meta
+   * descriptor on disk and the meta region actually created at bootstrap resolve to the same table.
+   */
   private static TableName getMetaTableNameFromConf(Configuration conf) {
-    // TODO: Support cluster-specific (e.g. read-replica) meta table names. This method is static
-    // and runs from contexts (FS bootstrap) where neither MasterRegion nor a Connection is yet
-    // available, so the dynamic name cannot be resolved here today. A follow-up should plumb the
-    // resolved meta TableName from the caller (e.g. via Configuration once the master has written
-    // it, or by passing a TableName argument from contexts that know it).
-    return TableName.META_TABLE_NAME;
+    return TableName.initializeHbaseMetaTableName(conf);
   }
 
   public static TableDescriptor tryUpdateAndGetMetaTableDescriptor(Configuration conf,
@@ -277,8 +302,8 @@ public class FSTableDescriptors implements TableDescriptors {
       LOG.info("Fetching table descriptors from the filesystem.");
       final long startTime = EnvironmentEdgeManager.currentTime();
       AtomicBoolean allvisited = new AtomicBoolean(usecache);
-      List<Path> tableDirs =
-        FSUtils.getTableDirs(fs, rootdir).stream().filter(FSUtils::isLocalMetaTable).toList();
+      List<Path> tableDirs = FSUtils.getTableDirs(fs, rootdir).stream()
+        .filter(p -> FSUtils.isLocalMetaTable(p, localMetaTableName)).toList();
       if (!tableDescriptorParallelLoadEnable) {
         for (Path dir : tableDirs) {
           internalGet(dir, tds, allvisited);
