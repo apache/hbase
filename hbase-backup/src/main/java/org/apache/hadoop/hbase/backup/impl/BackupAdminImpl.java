@@ -195,6 +195,16 @@ public class BackupAdminImpl implements BackupAdmin {
 
       // Keep only the tables that are present in other backups
       incrTableSet.retainAll(tableMap.keySet());
+      Map<TableName, Long> lastBackupBeforeDelete =
+        table.getLastBackupBeforeTableDelete(incrTableSet);
+      lastBackupBeforeDelete.forEach((tableName, timestamp) -> {
+        boolean hasNewFull = tableMap.get(tableName).stream().anyMatch(
+          info -> info.getType() == BackupType.FULL && info.getState() == BackupState.COMPLETE
+            && RestoreTablesClient.getTsFromBackupId(info.getBackupId()) > timestamp);
+        if (!hasNewFull) {
+          incrTableSet.remove(tableName);
+        }
+      });
 
       table.deleteIncrementalBackupTableSet(backupRoot);
       if (!incrTableSet.isEmpty()) {

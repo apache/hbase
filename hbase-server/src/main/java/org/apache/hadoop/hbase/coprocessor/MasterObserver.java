@@ -152,8 +152,8 @@ public interface MasterObserver {
   }
 
   /**
-   * Called before {@link org.apache.hadoop.hbase.master.HMaster} deletes a table. Called as part of
-   * delete table procedure and it is async to the delete RPC call.
+   * Called during preparation of the delete table procedure, before the delete RPC returns the
+   * procedure ID.
    * @param ctx       the environment to interact with the framework and master
    * @param tableName the name of the table
    */

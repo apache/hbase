@@ -95,11 +95,16 @@ public class DeleteTableProcedure extends AbstractStateMachineTableProcedure<Del
         case DELETE_TABLE_PRE_OPERATION:
           // Verify if we can delete the table
           boolean deletable = prepareDelete(env);
-          releaseSyncLatch();
           if (!deletable) {
+            releaseSyncLatch();
             assert isFailed() : "the delete should have an exception here";
             return Flow.NO_MORE_STATE;
           }
+
+          // A pre-delete hook may veto the deletion. Report that to the RPC caller before it
+          // invokes the post-delete hooks, which can remove table permissions and quotas.
+          preDelete(env);
+          releaseSyncLatch();
 
           // TODO: Move out... in the acquireLock()
           LOG.debug("Waiting for RIT for {}", this);
@@ -107,9 +112,6 @@ public class DeleteTableProcedure extends AbstractStateMachineTableProcedure<Del
             .getRegionsOfTableForDeleting(getTableName());
           assert regions != null && !regions.isEmpty() : "unexpected 0 regions";
           ProcedureSyncWait.waitRegionInTransition(env, regions);
-
-          // Call coprocessors
-          preDelete(env);
 
           // Check if we should create a recover snapshot
           if (RecoverySnapshotUtils.isRecoveryEnabled(env)) {
