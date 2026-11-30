@@ -133,43 +133,45 @@ public class TestSingleTierTopologyBackedCacheAccessService {
   }
 
   /**
-   * Verifies that cache population for a single-tier topology writes to the single backing cache.
-   * <p>
-   * The placement policy selects L1. Since single-tier topology exposes only L1, the service should
-   * delegate the cache write to the wrapped block cache.
-   * </p>
+   * Verifies that cache population for a single-tier topology writes to the single backing cache
+   * without consulting the placement policy for tier selection.
    */
   @Test
   void testCacheBlockDelegatesToSingleTier() {
     BlockCache blockCache = mock(BlockCache.class);
     BlockCacheKey key = new BlockCacheKey("file", 1L);
     Cacheable block = mock(Cacheable.class);
+    CachePlacementAdmissionPolicy policy = admitPolicy();
+    CacheWriteContext context = writeContext();
 
-    TopologyBackedCacheAccessService service =
-      service(blockCache, admitToTiersPolicy(CacheTier.SINGLE));
+    TopologyBackedCacheAccessService service = service(blockCache, policy);
 
-    service.cacheBlock(key, block, writeContext());
+    service.cacheBlock(key, block, context);
 
+    verify(policy, never()).selectTier(any(), any(), any(), any());
+    verify(policy).shouldAdmit(key, block, context, AdmissionPriority.NORMAL, CacheTier.SINGLE,
+      service.getTopologyView());
     verify(blockCache).cacheBlock(key, block, false, false);
   }
 
   /**
    * Verifies that a rejected block is not written to the single backing cache.
-   * <p>
-   * When the placement and admission policy rejects the write, the topology-backed service should
-   * not call any {@code cacheBlock} overload on the wrapped block cache.
-   * </p>
    */
   @Test
   void testRejectedBlockIsNotCached() {
     BlockCache blockCache = mock(BlockCache.class);
     BlockCacheKey key = new BlockCacheKey("file", 1L);
     Cacheable block = mock(Cacheable.class);
+    CachePlacementAdmissionPolicy policy = rejectPolicy();
+    CacheWriteContext context = writeContext();
 
-    TopologyBackedCacheAccessService service = service(blockCache, rejectPolicy());
+    TopologyBackedCacheAccessService service = service(blockCache, policy);
 
-    service.cacheBlock(key, block, writeContext());
+    service.cacheBlock(key, block, context);
 
+    verify(policy, never()).selectTier(any(), any(), any(), any());
+    verify(policy).shouldAdmit(key, block, context, AdmissionPriority.NORMAL, CacheTier.SINGLE,
+      service.getTopologyView());
     verify(blockCache, never()).cacheBlock(any(), any());
     verify(blockCache, never()).cacheBlock(any(), any(), anyBoolean(), anyBoolean());
   }
@@ -374,35 +376,22 @@ public class TestSingleTierTopologyBackedCacheAccessService {
   }
 
   /**
-   * Creates a placement policy that admits writes to the supplied tiers.
-   * <p>
-   * The returned policy admits every block and returns a multi-tier placement decision containing
-   * the tiers supplied by the caller.
-   * </p>
-   * @param tiers cache tiers selected by the policy
-   * @return cache placement and admission policy that writes to the supplied tiers
+   * Creates an admission policy that admits every block.
+   * @return cache placement and admission policy that admits every block
    */
-  private static CachePlacementAdmissionPolicy admitToTiersPolicy(CacheTier... tiers) {
+  private static CachePlacementAdmissionPolicy admitPolicy() {
     CachePlacementAdmissionPolicy policy = mock(CachePlacementAdmissionPolicy.class);
     when(policy.shouldAdmit(any(), any(), any(), any(), any(), any()))
       .thenReturn(AdmissionDecision.admit());
-    when(policy.selectTier(any(), any(), any(), any()))
-      .thenReturn(TierDecision.multiple(Arrays.asList(tiers)));
     return policy;
   }
 
   /**
-   * Creates a placement policy that rejects every block.
-   * <p>
-   * The returned policy is used to verify that rejected cache writes are not delegated to the
-   * backing cache.
-   * </p>
+   * Creates an admission policy that rejects every block.
    * @return cache placement and admission policy that rejects every block
    */
   private static CachePlacementAdmissionPolicy rejectPolicy() {
     CachePlacementAdmissionPolicy policy = mock(CachePlacementAdmissionPolicy.class);
-    when(policy.selectTier(any(), any(), any(), any()))
-      .thenReturn(TierDecision.single(CacheTier.SINGLE));
     when(policy.shouldAdmit(any(), any(), any(), any(), any(), any()))
       .thenReturn(AdmissionDecision.reject("test rejection"));
     return policy;

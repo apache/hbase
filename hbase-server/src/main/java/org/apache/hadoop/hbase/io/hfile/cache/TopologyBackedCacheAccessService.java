@@ -277,7 +277,9 @@ public class TopologyBackedCacheAccessService implements CacheAccessService, Ite
     Objects.requireNonNull(block, "block must not be null");
     Objects.requireNonNull(context, "context must not be null");
 
-    TierDecision tierDecision = policy.selectTier(cacheKey, block, context, topologyView);
+    TierDecision tierDecision = topology.getType() == CacheTopologyType.SINGLE_TIER
+      ? TierDecision.single(CacheTier.SINGLE)
+      : policy.selectTier(cacheKey, block, context, topologyView);
 
     for (CacheTier tier : tierDecision.getTiers()) {
       Optional<CacheEngine> engine = topology.getEngine(tier);

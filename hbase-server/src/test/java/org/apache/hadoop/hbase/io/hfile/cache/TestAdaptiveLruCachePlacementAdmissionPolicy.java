@@ -238,9 +238,8 @@ public class TestAdaptiveLruCachePlacementAdmissionPolicy {
     TierDecision placement = policy.selectTier(cacheKey, dataBlock, context, topologyView);
     AdmissionDecision admission = policy.shouldAdmit(cacheKey, dataBlock, context,
       AdmissionPriority.NORMAL, CacheTier.L2, topologyView);
-
-    assertEquals(List.of(CacheTier.L2), placement.getTiers());
     assertTrue(admission.isAdmitted());
+    assertEquals(List.of(CacheTier.L2), placement.getTiers());
   }
 
   /**
