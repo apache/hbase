@@ -41,7 +41,7 @@ public class TimeToLiveMasterLocalStoreWALCleaner extends BaseTimeToLiveFileClea
   }
 
   @Override
-  protected boolean valiateFilename(Path file) {
+  protected boolean validateFilename(Path file) {
     return file.getName().endsWith(MasterRegionFactory.ARCHIVED_WAL_SUFFIX);
   }
 }

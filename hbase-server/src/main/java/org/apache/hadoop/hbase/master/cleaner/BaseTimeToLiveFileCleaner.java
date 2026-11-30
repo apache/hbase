@@ -55,7 +55,7 @@ public abstract class BaseTimeToLiveFileCleaner extends BaseLogCleanerDelegate {
   public boolean isFileDeletable(FileStatus status) {
     // Files are validated for the second time here,
     // if it causes a bottleneck this logic needs refactored
-    if (!valiateFilename(status.getPath())) {
+    if (!validateFilename(status.getPath())) {
       return true;
     }
     long currentTime = EnvironmentEdgeManager.currentTime();
@@ -88,5 +88,5 @@ public abstract class BaseTimeToLiveFileCleaner extends BaseLogCleanerDelegate {
 
   protected abstract long getTtlMs(Configuration conf);
 
-  protected abstract boolean valiateFilename(Path file);
+  protected abstract boolean validateFilename(Path file);
 }

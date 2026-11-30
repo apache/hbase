@@ -44,7 +44,7 @@ public class TimeToLiveProcedureWALCleaner extends BaseTimeToLiveFileCleaner {
   }
 
   @Override
-  protected boolean valiateFilename(Path file) {
+  protected boolean validateFilename(Path file) {
     return MasterProcedureUtil.validateProcedureWALFilename(file.getName());
   }
 }

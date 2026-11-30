@@ -41,7 +41,7 @@ public class TimeToLiveMasterLocalStoreHFileCleaner extends BaseTimeToLiveFileCl
   }
 
   @Override
-  protected boolean valiateFilename(Path file) {
+  protected boolean validateFilename(Path file) {
     return file.getName().endsWith(MasterRegionFactory.ARCHIVED_HFILE_SUFFIX);
   }
 
