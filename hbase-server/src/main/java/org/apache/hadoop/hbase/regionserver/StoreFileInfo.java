@@ -356,10 +356,9 @@ public class StoreFileInfo implements Configurable {
       readerPath = statusForOpen.getPath();
       length = size > 0 ? size : statusForOpen.getLen();
     }
-    ReaderContextBuilder contextBuilder =
-      new ReaderContextBuilder().withInputStreamWrapper(in).withFileSize(length)
-        .withPrimaryReplicaReader(this.primaryReplica).withReaderType(type).withFileSystem(fs)
-        .withFilePath(readerPath);
+    ReaderContextBuilder contextBuilder = new ReaderContextBuilder().withInputStreamWrapper(in)
+      .withFileSize(length).withPrimaryReplicaReader(this.primaryReplica).withReaderType(type)
+      .withFileSystem(fs).withFilePath(readerPath);
     return contextBuilder.build();
   }
 

@@ -151,8 +151,7 @@ public class TestStoreFileInfo {
       listedStatus.getModificationTime(), file, listedStatus.getLen(), null, null, false);
     assertEquals(0, statCalls.get(), "construction should not stat when size is supplied");
     statCalls.set(0);
-    ReaderContext context =
-      info.createReaderContext(false, 1000, ReaderType.PREAD);
+    ReaderContext context = info.createReaderContext(false, 1000, ReaderType.PREAD);
     assertEquals(0, statCalls.get(),
       "createReaderContext should reuse cached status for plain HFiles");
     assertEquals(listedStatus.getLen(), context.getFileSize());
@@ -199,8 +198,7 @@ public class TestStoreFileInfo {
     info.computeHDFSBlocksDistribution(fs);
     assertEquals(0, statCalls.get(), "block distribution should use refreshed status");
     statCalls.set(0);
-    ReaderContext context =
-      info.createReaderContext(false, 1000, ReaderType.PREAD);
+    ReaderContext context = info.createReaderContext(false, 1000, ReaderType.PREAD);
     assertEquals(0, statCalls.get(), "reader open should still avoid restat");
     context.getInputStreamWrapper().close();
   }
@@ -220,8 +218,7 @@ public class TestStoreFileInfo {
     assertEquals(0, statCalls.get(), "tracker should not stat when fileStatus is supplied");
     statCalls.set(0);
     info.getReferencedFileStatus(fs);
-    ReaderContext context =
-      info.createReaderContext(false, 1000, ReaderType.PREAD);
+    ReaderContext context = info.createReaderContext(false, 1000, ReaderType.PREAD);
     assertEquals(0, statCalls.get(), "open and referenced status should reuse listed fileStatus");
     assertEquals(listedStatus.getLen(), context.getFileSize());
     context.getInputStreamWrapper().close();
@@ -240,8 +237,7 @@ public class TestStoreFileInfo {
     StoreFileInfo info = tracker.getStoreFileInfo(file, true);
     assertEquals(1, statCalls.get(), "tracker should stat once when fileStatus is absent");
     statCalls.set(0);
-    ReaderContext context =
-      info.createReaderContext(false, 1000, ReaderType.PREAD);
+    ReaderContext context = info.createReaderContext(false, 1000, ReaderType.PREAD);
     assertEquals(0, statCalls.get(),
       "createReaderContext should not restat after tracker registration");
     assertEquals(128, context.getFileSize());
@@ -267,8 +263,7 @@ public class TestStoreFileInfo {
     StoreFileInfo info = new StoreFileInfo(TEST_UTIL.getConfiguration(),
       TEST_UTIL.getTestFileSystem(), 0, referencePath, 0, reference, link, true);
 
-    ReaderContext context =
-      info.createReaderContext(false, 1000, ReaderType.PREAD);
+    ReaderContext context = info.createReaderContext(false, 1000, ReaderType.PREAD);
     assertEquals(referencePath, context.getFilePath(),
       "HFileLink reference should retain its logical reference path");
     assertEquals(128, context.getFileSize());
