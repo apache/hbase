@@ -205,14 +205,12 @@ public final class MobFileCleanupUtil {
         // MOB belonged to a region no longer hosted and is not referenced by any store file.
         // After a split or merge, the children keep referencing the MOB files of the parent
         // regions until the MOB cells are rewritten by a MOB compaction.
-        long creationTime = fs.getFileStatus(p).getModificationTime();
-        if (creationTime < maxCreationTimeToArchive) {
-          LOG.trace("Archiving MOB file {} creation time={}", p,
-            (fs.getFileStatus(p).getModificationTime()));
+        long modificationTime = lfs.getModificationTime();
+        if (modificationTime < maxCreationTimeToArchive) {
+          LOG.trace("Archiving MOB file {} modification time={}", p, modificationTime);
           toArchive.add(p);
         } else {
-          LOG.trace("Skipping fresh file: {}. Creation time={}", p,
-            fs.getFileStatus(p).getModificationTime());
+          LOG.trace("Skipping fresh file: {}. Modification time={}", p, modificationTime);
         }
       } else {
         LOG.trace("Keeping MOB file with existing region or active reference: {}", p);
