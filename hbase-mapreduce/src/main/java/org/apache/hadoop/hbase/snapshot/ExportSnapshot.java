@@ -860,10 +860,11 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
     @Override
     public List<InputSplit> getSplits(JobContext context) throws IOException, InterruptedException {
       Configuration conf = context.getConfiguration();
+      Configuration srcConf = HBaseConfiguration.createClusterConf(conf, null, CONF_SOURCE_PREFIX);
       Path snapshotDir = new Path(conf.get(CONF_SNAPSHOT_DIR));
-      FileSystem fs = FileSystem.get(snapshotDir.toUri(), conf);
+      FileSystem fs = FileSystem.get(snapshotDir.toUri(), srcConf);
 
-      List<Pair<SnapshotFileInfo, Long>> snapshotFiles = getSnapshotFiles(conf, fs, snapshotDir);
+      List<Pair<SnapshotFileInfo, Long>> snapshotFiles = getSnapshotFiles(srcConf, fs, snapshotDir);
 
       Collection<List<Pair<SnapshotFileInfo, Long>>> balancedGroups =
         groupFilesForSplits(conf, snapshotFiles);
