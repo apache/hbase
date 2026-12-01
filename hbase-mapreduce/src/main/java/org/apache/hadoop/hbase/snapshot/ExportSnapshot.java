@@ -67,6 +67,7 @@ import org.apache.hadoop.hbase.util.Strings;
 import org.apache.hadoop.io.BytesWritable;
 import org.apache.hadoop.io.NullWritable;
 import org.apache.hadoop.io.Writable;
+import org.apache.hadoop.mapred.JobConf;
 import org.apache.hadoop.mapreduce.InputFormat;
 import org.apache.hadoop.mapreduce.InputSplit;
 import org.apache.hadoop.mapreduce.Job;
@@ -1247,7 +1248,9 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
    */
   @Override
   public int doWork() throws IOException {
-    Configuration conf = getConf();
+    // Load mapred-site.xml before checking the framework.
+    Configuration conf = new JobConf(getConf());
+    setConf(conf);
     if (async && !MRConfig.YARN_FRAMEWORK_NAME.equals(conf.get(MRConfig.FRAMEWORK_NAME))) {
       LOG.error("--async requires mapreduce.framework.name=yarn");
       return EXIT_FAILURE;

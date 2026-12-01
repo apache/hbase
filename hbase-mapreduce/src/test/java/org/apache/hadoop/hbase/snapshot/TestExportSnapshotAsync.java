@@ -37,6 +37,7 @@ import org.apache.hadoop.hbase.snapshot.SnapshotTestingUtils.SnapshotMock;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
 import org.apache.hadoop.hbase.testclassification.MapReduceTests;
 import org.apache.hadoop.hdfs.DistributedFileSystem;
+import org.apache.hadoop.mapreduce.MRConfig;
 import org.apache.hadoop.yarn.api.records.ApplicationId;
 import org.apache.hadoop.yarn.api.records.ApplicationReport;
 import org.apache.hadoop.yarn.api.records.FinalApplicationStatus;
@@ -155,21 +156,27 @@ public class TestExportSnapshotAsync {
   }
 
   private ApplicationId submitInSeparateProcess() throws Exception {
-    File configFile = new File(UTIL.getDataTestDir().toString(), UUID.randomUUID() + ".xml");
-    configFile.getParentFile().mkdirs();
-    try (var out = Files.newOutputStream(configFile.toPath())) {
-      conf.writeXml(out);
+    File configDir = new File(UTIL.getDataTestDir().toString(), UUID.randomUUID().toString());
+    assertTrue(configDir.mkdirs());
+    Configuration hbaseConf = new Configuration(conf);
+    hbaseConf.unset(MRConfig.FRAMEWORK_NAME);
+    try (var out = Files.newOutputStream(new File(configDir, "hbase-site.xml").toPath())) {
+      hbaseConf.writeXml(out);
     }
-    File log = new File(configFile + ".log");
-    String classpath =
-      System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+    Configuration mapredConf = new Configuration(false);
+    mapredConf.set(MRConfig.FRAMEWORK_NAME, MRConfig.YARN_FRAMEWORK_NAME);
+    try (var out = Files.newOutputStream(new File(configDir, "mapred-site.xml").toPath())) {
+      mapredConf.writeXml(out);
+    }
+    File log = new File(configDir, "submit.log");
+    String classpath = configDir + File.pathSeparator
+      + System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
     Process process =
       new ProcessBuilder(new File(System.getProperty("java.home"), "bin/java").toString(),
         "--add-opens=java.base/java.lang=ALL-UNNAMED", "-cp", classpath,
-        ExportSnapshot.class.getName(), "-conf", configFile.toString(), "--snapshot",
-        "source-snapshot", "--target", "exported", "--reset-ttl", "--copy-from", source.toString(),
-        "--copy-to", destination.toString(), "--async").redirectErrorStream(true)
-        .redirectOutput(log).start();
+        ExportSnapshot.class.getName(), "--snapshot", "source-snapshot", "--target", "exported",
+        "--reset-ttl", "--copy-from", source.toString(), "--copy-to", destination.toString(),
+        "--async").redirectErrorStream(true).redirectOutput(log).start();
     try {
       assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Submitting process did not exit: " + log);
       assertEquals(0, process.exitValue(), () -> "Submitting process failed: " + readLog(log));
