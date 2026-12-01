@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.backup.impl;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.when;
 
@@ -27,14 +28,25 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.backup.BackupInfo;
 import org.apache.hadoop.hbase.backup.BackupInfo.BackupState;
+import org.apache.hadoop.hbase.backup.PointInTimeRestoreRequest;
+import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.mockito.MockedConstruction;
 
 @Tag(SmallTests.TAG)
 public class TestDefaultPitrRestoreHandler extends TestAbstractPitrRestoreHandlerGetBackupMetadata {
+
+  @BeforeEach
+  void setUp() {
+    mockConn = mock(Connection.class);
+    when(mockConn.getConfiguration()).thenReturn(new Configuration());
+    request = new PointInTimeRestoreRequest.Builder().build();
+  }
 
   @Override
   protected List<PitrBackupMetadata> callGetBackupMetadataWithBackupStates(BackupState... states)

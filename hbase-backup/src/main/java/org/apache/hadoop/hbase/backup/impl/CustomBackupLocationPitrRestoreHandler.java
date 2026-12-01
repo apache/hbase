@@ -57,7 +57,8 @@ public class CustomBackupLocationPitrRestoreHandler extends AbstractPitrRestoreH
    * @param request the PITR request
    * @return list of completed backup metadata entries from the custom location
    * @throws IOException if reading from the custom backup directory or checking for a backup
-   *                     completion marker fails
+   *                     completion marker fails, or if backups exist at the custom location but
+   *                     none of them contain a backup completion marker
    */
   @Override
   protected List<PitrBackupMetadata> getBackupMetadata(PointInTimeRestoreRequest request)
@@ -65,7 +66,13 @@ public class CustomBackupLocationPitrRestoreHandler extends AbstractPitrRestoreH
     Configuration conf = conn.getConfiguration();
     String backupRootDir = request.getBackupRootDir();
     LOG.info("Getting backup metadata from custom backup location: {}", backupRootDir);
+
     List<BackupImage> images = HBackupFileSystem.getAllBackupImages(conf, new Path(backupRootDir));
+    if (images.isEmpty()) {
+      LOG.error("No backups were found at custom backup location: {}", backupRootDir);
+      return new ArrayList<>();
+    }
+
     List<PitrBackupMetadata> result = new ArrayList<>();
     for (BackupImage image : images) {
       if (HBackupFileSystem.isBackupComplete(conf, backupRootDir, image.getBackupId())) {
@@ -75,6 +82,20 @@ public class CustomBackupLocationPitrRestoreHandler extends AbstractPitrRestoreH
           backupRootDir, HBackupFileSystem.BACKUP_COMPLETE_FILE_NAME);
       }
     }
+
+    if (result.isEmpty()) {
+      String errorMsg = String.format(
+        "PITR failed: none of the %d backup(s) in custom backup location %s contain a %s "
+          + "marker file, so none can be used for PITR. This is expected for backups created "
+          + "before HBASE-30526, or if writing the marker failed. If you have verified that a "
+          + "backup is COMPLETE on the cluster that created it (e.g. with 'hbase backup describe "
+          + "<backupId>'), you can make it eligible by creating an empty %s file in %s/<backupId>.",
+        images.size(), backupRootDir, HBackupFileSystem.BACKUP_COMPLETE_FILE_NAME,
+        HBackupFileSystem.BACKUP_COMPLETE_FILE_NAME, backupRootDir);
+      LOG.error(errorMsg);
+      throw new IOException(errorMsg);
+    }
+
     return result;
   }
 }

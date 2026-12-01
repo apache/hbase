@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -38,7 +39,9 @@ import org.apache.hadoop.hbase.backup.BackupType;
 import org.apache.hadoop.hbase.backup.HBackupFileSystem;
 import org.apache.hadoop.hbase.backup.PointInTimeRestoreRequest;
 import org.apache.hadoop.hbase.backup.impl.BackupManifest.BackupImage;
+import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,6 +51,14 @@ import org.mockito.MockedStatic;
 @Tag(SmallTests.TAG)
 public class TestCustomBackupLocationPitrRestoreHandler
   extends TestAbstractPitrRestoreHandlerGetBackupMetadata {
+  protected static final String BACKUP_ROOT_DIR = "/backup/root";
+
+  @BeforeEach
+  void setUp() {
+    mockConn = mock(Connection.class);
+    when(mockConn.getConfiguration()).thenReturn(new Configuration());
+    request = new PointInTimeRestoreRequest.Builder().withBackupRootDir(BACKUP_ROOT_DIR).build();
+  }
 
   private BackupImage buildImage(String backupId, BackupType type, long startTime,
     long completeTime) {
@@ -89,6 +100,23 @@ public class TestCustomBackupLocationPitrRestoreHandler
         new CustomBackupLocationPitrRestoreHandler(mockConn, request);
       return handler.getBackupMetadata(request);
     }
+  }
+
+  // Verify the user gets a detailed error message when every backup lacks the backup complete
+  // marker file during PITR
+  @Override
+  @Test
+  void testGetBackupMetadataReturnsEmptyWhenNoCompleteBackups() {
+    IOException e = assertThrows(IOException.class,
+      () -> callGetBackupMetadataWithBackupStates(BackupState.RUNNING));
+    String message = "PITR failed: none of the 1 backup(s) in custom backup "
+      + "location /backup/root contain a .backup.complete marker file";
+    assertTrue(e.getMessage().contains(message));
+  }
+
+  @Test
+  public void testGetBackupMetadataReturnsEmptyWhenNoBackupsExist() throws IOException {
+    assertTrue(callGetBackupMetadataWithBackupStates().isEmpty());
   }
 
   @Test

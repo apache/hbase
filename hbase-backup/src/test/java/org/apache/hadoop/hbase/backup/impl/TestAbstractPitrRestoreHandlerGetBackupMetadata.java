@@ -19,35 +19,23 @@ package org.apache.hadoop.hbase.backup.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.util.List;
-import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.backup.BackupInfo;
 import org.apache.hadoop.hbase.backup.BackupInfo.BackupState;
 import org.apache.hadoop.hbase.backup.PointInTimeRestoreRequest;
 import org.apache.hadoop.hbase.client.Connection;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 abstract class TestAbstractPitrRestoreHandlerGetBackupMetadata {
 
   protected static final String TABLE_NAME = "table";
-  protected static final String BACKUP_ROOT_DIR = "/backup/root";
   protected static final List<TableName> TABLE_LIST = List.of(TableName.valueOf(TABLE_NAME));
 
   protected Connection mockConn;
   protected PointInTimeRestoreRequest request;
-
-  @BeforeEach
-  void setUp() {
-    mockConn = mock(Connection.class);
-    when(mockConn.getConfiguration()).thenReturn(new Configuration());
-    request = new PointInTimeRestoreRequest.Builder().withBackupRootDir(BACKUP_ROOT_DIR).build();
-  }
 
   protected BackupInfo getBackupInfo(BackupState state) {
     BackupInfo info = new BackupInfo();

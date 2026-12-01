@@ -52,8 +52,7 @@ public class DefaultPitrRestoreHandler extends AbstractPitrRestoreHandler {
   @Override
   protected List<PitrBackupMetadata> getBackupMetadata(PointInTimeRestoreRequest request)
     throws IOException {
-    String backupRootDir = request.getBackupRootDir();
-    LOG.info("Getting backup metadata from default backup location: {}", backupRootDir);
+    LOG.info("Getting backup metadata from the backup system table");
     try (BackupSystemTable table = new BackupSystemTable(conn)) {
       return table.getBackupHistory(withState(BackupInfo.BackupState.COMPLETE)).stream()
         .map(BackupInfoAdapter::new).collect(Collectors.toList());

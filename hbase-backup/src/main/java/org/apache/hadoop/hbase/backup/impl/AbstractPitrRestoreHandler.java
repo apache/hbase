@@ -91,7 +91,8 @@ public abstract class AbstractPitrRestoreHandler {
     TableName[] targetTableArray = resolveTargetTables(sourceTableArray, request.getToTables());
 
     // Validate PITR requirements
-    validatePitr(endTime, sourceTableArray, targetTableArray);
+    List<PitrBackupMetadata> backupMetadataList =
+      validatePitr(endTime, sourceTableArray, targetTableArray);
 
     // If only validation is required, log and return
     if (request.isCheck()) {
@@ -102,7 +103,6 @@ public abstract class AbstractPitrRestoreHandler {
     // Execute PITR process
     try (BackupSystemTable table = new BackupSystemTable(conn)) {
       Map<TableName, Long> continuousBackupTables = table.getContinuousBackupTableSet();
-      List<PitrBackupMetadata> backupMetadataList = getBackupMetadata(request);
 
       for (int i = 0; i < sourceTableArray.length; i++) {
         restoreTableWithWalReplay(sourceTableArray[i], targetTableArray[i], endTime,
@@ -157,10 +157,12 @@ public abstract class AbstractPitrRestoreHandler {
    * @param endTime     The target recovery time.
    * @param sTableArray The source tables to restore.
    * @param tTableArray The target tables where the restore will be performed.
+   * @return The list of backup metadata retrieved for this request, which was used to validate
+   *         backup availability and can be reused for the restore.
    * @throws IOException If PITR is not possible due to missing continuous backup or backup images.
    */
-  private void validatePitr(long endTime, TableName[] sTableArray, TableName[] tTableArray)
-    throws IOException {
+  private List<PitrBackupMetadata> validatePitr(long endTime, TableName[] sTableArray,
+    TableName[] tTableArray) throws IOException {
     try (BackupSystemTable table = new BackupSystemTable(conn)) {
       // Retrieve the set of tables with continuous backup enabled
       Map<TableName, Long> continuousBackupTables = table.getContinuousBackupTableSet();
@@ -174,6 +176,8 @@ public abstract class AbstractPitrRestoreHandler {
       // Ensure a valid backup and WALs exist for PITR
       validateBackupAvailability(sTableArray, tTableArray, endTime, continuousBackupTables,
         backupMetadataList);
+
+      return backupMetadataList;
     }
   }
 
