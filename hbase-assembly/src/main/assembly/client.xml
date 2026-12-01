@@ -116,6 +116,12 @@
         <include>org.jruby:jruby-complete</include>
       </includes>
     </dependencySet>
+    <dependencySet>
+      <outputDirectory>lib/zkcli</outputDirectory>
+      <includes>
+        <include>org.jline:jline</include>
+      </includes>
+    </dependencySet>
     <!-- Include third party dependencies the shaded clients expose in the lib directory
          N.B. this will conflict with the omnibus tarball but these should be precisely
          the same artifacts so blind overwrite of either should be fine.
