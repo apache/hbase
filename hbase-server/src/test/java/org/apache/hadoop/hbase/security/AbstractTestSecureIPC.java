@@ -69,6 +69,9 @@ import org.apache.hadoop.hbase.shaded.ipc.protobuf.generated.TestRpcServiceProto
 
 public class AbstractTestSecureIPC {
 
+  private static final String CRYPTO_AES_KEY_SIZE_BITS_KEY =
+    "hbase.rpc.crypto.encryption.aes.cipher.keySizeBits";
+
   protected static final HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();
 
   protected static final File KEYTAB_FILE =
@@ -277,6 +280,19 @@ public class AbstractTestSecureIPC {
     setRpcProtection("privacy", "privacy");
     setCryptoAES("true", "true");
     callRpcService();
+  }
+
+  /**
+   * Verifies SASL CryptoAES encryption across all supported key lengths.
+   */
+  @TestTemplate
+  public void testSaslWithCryptoAESKeySizes() throws Exception {
+    setRpcProtection("privacy", "privacy");
+    setCryptoAES("true", "true");
+    for (int keySizeBits : new int[] { 128, 192, 256 }) {
+      serverConf.setInt(CRYPTO_AES_KEY_SIZE_BITS_KEY, keySizeBits);
+      callRpcService();
+    }
   }
 
   /**
