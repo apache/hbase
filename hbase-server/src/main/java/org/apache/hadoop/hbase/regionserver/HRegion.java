@@ -5224,19 +5224,24 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   public CheckAndMutateResult checkAndMutate(CheckAndMutate checkAndMutate, long nonceGroup,
     long nonce) throws IOException {
-    CheckAndMutateResult checkAndMutateResult =
-      rowCache.mutateWithRowCacheBarrier(this, checkAndMutate.getRow(),
+    return TraceUtil.trace(() -> {
+      if (rowCache == null) {
+        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
+      }
+      return rowCache.mutateWithRowCacheBarrier(this, checkAndMutate.getRow(),
         () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    return TraceUtil.trace(() -> checkAndMutateResult,
-      () -> createRegionSpan("Region.checkAndMutate"));
+    }, () -> createRegionSpan("Region.checkAndMutate"));
   }
 
   public CheckAndMutateResult checkAndMutate(List<Mutation> mutations,
     CheckAndMutate checkAndMutate, long nonceGroup, long nonce) throws IOException {
-    CheckAndMutateResult checkAndMutateResult = rowCache.mutateWithRowCacheBarrier(this, mutations,
-      () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    return TraceUtil.trace(() -> checkAndMutateResult,
-      () -> createRegionSpan("Region.checkAndMutate"));
+    return TraceUtil.trace(() -> {
+      if (rowCache == null) {
+        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
+      }
+      return rowCache.mutateWithRowCacheBarrier(this, mutations,
+        () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
+    }, () -> createRegionSpan("Region.checkAndMutate"));
   }
 
   private CheckAndMutateResult checkAndMutateInternal(CheckAndMutate checkAndMutate,
