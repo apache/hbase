@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -60,6 +61,7 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FileUtil;
+import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PathFilter;
 import org.apache.hadoop.fs.StorageType;
@@ -109,6 +111,41 @@ public final class FSUtils {
 
   private static final String THREAD_POOLSIZE = "hbase.client.localityCheck.threadPoolSize";
   private static final int DEFAULT_THREAD_POOLSIZE = 2;
+
+  private enum OpenFileSupport {
+    SUPPORTED,
+    LEGACY_OPEN,
+    TRANSPARENT
+  }
+
+  private static final ClassValue<OpenFileSupport> OPEN_FILE_SUPPORT_BY_CLASS =
+    new ClassValue<OpenFileSupport>() {
+      @Override
+      protected OpenFileSupport computeValue(Class<?> type) {
+        if (!FilterFileSystem.class.isAssignableFrom(type)) {
+          return OpenFileSupport.SUPPORTED;
+        }
+        try {
+          boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
+              != FilterFileSystem.class;
+          boolean overridesOpenFile =
+            type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
+          if (overridesOpenFile) {
+            return OpenFileSupport.SUPPORTED;
+          }
+          if (overridesOpen) {
+            LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
+              + "using legacy open() instead of the faster openFile() path", type.getName());
+            return OpenFileSupport.LEGACY_OPEN;
+          }
+          return OpenFileSupport.TRANSPARENT;
+        } catch (NoSuchMethodException e) {
+          // Both methods exist in the Hadoop version supported. Keep the fallback
+          // for an unexpected or incompatible Hadoop runtime.
+          return OpenFileSupport.LEGACY_OPEN;
+        }
+      }
+    };
 
   /** Set to true on Windows platforms */
   // currently only used in testing. TODO refactor into a test class
@@ -214,6 +251,133 @@ public final class FSUtils {
   public static FSDataOutputStream create(Configuration conf, FileSystem fs, Path path,
     FsPermission perm, InetSocketAddress[] favoredNodes) throws IOException {
     return create(conf, fs, path, perm, favoredNodes, true);
+  }
+
+  /**
+   * Opens a file for reading. When {@code fileStatus} is supplied and the {@link FileSystem}
+   * supports {@code FileSystem.openFile().withFileStatus()}, that path is used so the client can
+   * skip a redundant metadata lookup (for example {@code getFileInfo}).
+   * @param fs         filesystem
+   * @param path       file to open
+   * @param fileStatus status from a recent {@code listStatus} / {@code getFileStatus}, or
+   *                   {@code null}
+   * @return input stream for the file
+   * @throws IOException if the file cannot be opened
+   */
+  public static FSDataInputStream openForRead(FileSystem fs, Path path, FileStatus fileStatus)
+    throws IOException {
+    if (fileStatus != null && supportsOpenFile(fs)) {
+      try {
+        CompletableFuture<FSDataInputStream> future = openFile(fs, path, fileStatus);
+        try {
+          return future.get();
+        } catch (InterruptedException e) {
+          // The open may still complete asynchronously; close whatever stream it produces since
+          // the caller will never receive it. Do not cancel the future, as a cancelled future
+          // would discard a stream that is completed later without closing it.
+          future.whenComplete((in, t) -> IOUtils.cleanupWithLogger(LOG, in));
+          Thread.currentThread().interrupt();
+          throw (InterruptedIOException) new InterruptedIOException("Interrupted opening " + path)
+            .initCause(e);
+        }
+      } catch (UnsupportedOperationException | ExecutionException e) {
+        if (
+          e instanceof ExecutionException
+            && !(e.getCause() instanceof UnsupportedOperationException)
+        ) {
+          Throwable cause = e.getCause();
+          if (cause instanceof IOException) {
+            throw (IOException) cause;
+          }
+          throw new IOException("Failed opening " + path, cause);
+        }
+        if (LOG.isDebugEnabled()) {
+          LOG.debug("openFile().withFileStatus() not supported or failed for {}, "
+            + "fail back with open()", fs.getUri(), e);
+        }
+      }
+    }
+    return fs.open(path);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static CompletableFuture<FSDataInputStream> openFile(FileSystem fs, Path path,
+    FileStatus fileStatus) throws IOException {
+    try {
+      Object builder = OpenFileMethods.OPEN_FILE.invoke(fs, path);
+      builder = OpenFileMethods.WITH_FILE_STATUS.invoke(builder, fileStatus);
+      return (CompletableFuture<FSDataInputStream>) OpenFileMethods.BUILD.invoke(builder);
+    } catch (IllegalAccessException e) {
+      throw new IOException("Unable to access openFile for " + path, e);
+    } catch (InvocationTargetException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof UnsupportedOperationException) {
+        throw (UnsupportedOperationException) cause;
+      }
+      if (cause instanceof IOException) {
+        throw (IOException) cause;
+      }
+      if (cause instanceof RuntimeException) {
+        throw (RuntimeException) cause;
+      }
+      if (cause instanceof Error) {
+        throw (Error) cause;
+      }
+      throw new IOException("Failed opening " + path, cause);
+    }
+  }
+
+  /**
+   * Returns whether it is safe to use {@code FileSystem.openFile(Path)} without bypassing a
+   * {@link FilterFileSystem} wrapper's legacy {@link FileSystem#open(Path, int)} override. Hadoop 2
+   * does not provide the builder API and always uses the legacy path.
+   */
+  private static boolean supportsOpenFile(FileSystem fs) throws IOException {
+    if (!OpenFileMethods.isAvailable()) {
+      return false;
+    }
+    FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
+    while (true) {
+      OpenFileSupport support = OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
+      if (support == OpenFileSupport.SUPPORTED) {
+        return true;
+      }
+      if (support == OpenFileSupport.LEGACY_OPEN) {
+        return false;
+      }
+      effectiveFs = ((FilterFileSystem) effectiveFs).getRawFileSystem();
+      if (effectiveFs == null) {
+        return false;
+      }
+    }
+  }
+
+  private static final class OpenFileMethods {
+
+    private static final Method OPEN_FILE;
+    private static final Method WITH_FILE_STATUS;
+    private static final Method BUILD;
+
+    static {
+      Method openFile = null;
+      Method withFileStatus = null;
+      Method build = null;
+      try {
+        openFile = FileSystem.class.getMethod("openFile", Path.class);
+        Class<?> builderClass = openFile.getReturnType();
+        withFileStatus = builderClass.getMethod("withFileStatus", FileStatus.class);
+        build = builderClass.getMethod("build");
+      } catch (NoSuchMethodException e) {
+        LOG.debug("Hadoop openFile builder API is not available");
+      }
+      OPEN_FILE = openFile;
+      WITH_FILE_STATUS = withFileStatus;
+      BUILD = build;
+    }
+
+    private static boolean isAvailable() {
+      return OPEN_FILE != null;
+    }
   }
 
   /**

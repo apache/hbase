@@ -748,4 +748,21 @@ public class TestFSUtils {
       testIsSameHdfs(8020);
     }
   }
+
+  @Test
+  public void testOpenForReadAcrossHadoopVersions() throws IOException {
+    Path testPath = new Path(htu.getDataTestDir("openForRead").toString(), "data");
+    FileSystem testFs = testPath.getFileSystem(conf);
+    if (testFs instanceof LocalFileSystem) {
+      testFs = ((LocalFileSystem) testFs).getRawFileSystem();
+    }
+    try (FSDataOutputStream out = testFs.create(testPath)) {
+      out.write(1);
+    }
+
+    try (FSDataInputStream in =
+      FSUtils.openForRead(testFs, testPath, testFs.getFileStatus(testPath))) {
+      assertEquals(1, in.read());
+    }
+  }
 }
