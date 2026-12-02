@@ -17,6 +17,8 @@
  */
 package org.apache.hadoop.hbase.backup.impl;
 
+import static org.apache.hadoop.hbase.backup.TestBackupUtils.assertBackupCompleteFileDoesNotExist;
+import static org.apache.hadoop.hbase.backup.TestBackupUtils.assertBackupCompleteFileExists;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +27,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -215,5 +219,50 @@ public class TestCustomBackupLocationPitrRestoreHandler
       assertEquals(completeBackupId, result.get(0).getBackupId());
       assertTrue(mockedSysTable.constructed().isEmpty());
     }
+  }
+
+  // Removing a table from a backup deletes its completion marker while the backup stays COMPLETE
+  // in the backup system table. The modified backup no longer matches its manifest, so it must no
+  // longer be used for PITR from a custom backup location.
+  @Test
+  public void testBackupNotUsedAfterTableRemovedFromBackup(@TempDir java.nio.file.Path tempDir)
+    throws IOException {
+    Configuration conf = new Configuration();
+    String backupRootDir = new Path(tempDir.toUri()).toString();
+    TableName removedTable = TableName.valueOf("removed_table");
+    TableName keptTable = TableName.valueOf(TABLE_NAME);
+    String backupId = "backup_1000";
+
+    BackupInfo info = new BackupInfo(backupId, BackupType.FULL,
+      new TableName[] { removedTable, keptTable }, backupRootDir);
+    info.setState(BackupState.COMPLETE);
+    new BackupManifest(info).store(conf);
+    HBackupFileSystem.writeBackupCompleteMarker(conf, backupRootDir, backupId);
+    assertBackupCompleteFileExists(conf, backupRootDir, backupId);
+
+    when(mockConn.getConfiguration()).thenReturn(conf);
+    PointInTimeRestoreRequest diskRequest =
+      new PointInTimeRestoreRequest.Builder().withBackupRootDir(backupRootDir).build();
+    CustomBackupLocationPitrRestoreHandler handler =
+      new CustomBackupLocationPitrRestoreHandler(mockConn, diskRequest);
+
+    // Before the table is removed, the backup is usable
+    List<PitrBackupMetadata> before = handler.getBackupMetadata(diskRequest);
+    assertEquals(1, before.size());
+    assertEquals(backupId, before.get(0).getBackupId());
+
+    BackupSystemTable sysTable = mock(BackupSystemTable.class);
+    new BackupAdminImpl(mockConn).removeTableFromBackupImage(info, removedTable, sysTable);
+
+    // The backup is kept (and stays COMPLETE), but its completion marker is gone
+    verify(sysTable).updateBackupInfo(info);
+    verify(sysTable, never()).deleteBackupInfo(any());
+    assertEquals(BackupState.COMPLETE, info.getState());
+    assertBackupCompleteFileDoesNotExist(conf, backupRootDir, backupId);
+
+    // So the backup can no longer be used for PITR
+    IOException e = assertThrows(IOException.class, () -> handler.getBackupMetadata(diskRequest));
+    assertTrue(e.getMessage().contains("PITR failed: none of the 1 backup(s) in custom backup "
+      + "location " + backupRootDir + " contain a .backup.complete marker file"));
   }
 }
