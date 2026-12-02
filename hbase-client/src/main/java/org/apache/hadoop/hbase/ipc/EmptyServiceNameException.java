@@ -19,10 +19,15 @@ package org.apache.hadoop.hbase.ipc;
 
 import org.apache.yetus.audience.InterfaceAudience;
 
-@SuppressWarnings("serial")
 @InterfaceAudience.Private
-public class UnknownServiceException extends FatalConnectionException {
-  UnknownServiceException(final String msg) {
+@SuppressWarnings("serial")
+public class EmptyServiceNameException extends FatalConnectionException {
+  public EmptyServiceNameException() {
+    super();
+  }
+
+  // Public String constructor required for reflective reconstruction of remote IPC errors.
+  public EmptyServiceNameException(String msg) {
     super(msg);
   }
 }
