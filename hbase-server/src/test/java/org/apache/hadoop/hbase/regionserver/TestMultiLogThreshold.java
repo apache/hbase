@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.regionserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -30,6 +31,7 @@ import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
@@ -188,6 +190,15 @@ public class TestMultiLogThreshold {
     assertEquals(expected, actual);
   }
 
+  /**
+   * Verifies that large batch rejections are wrapped in a {@link DoNotRetryIOException} so clients
+   * do not retry them.
+   */
+  private static void assertRejectionIsDoNotRetry(ServiceException e) {
+    assertInstanceOf(DoNotRetryIOException.class, e.getCause());
+    assertTrue(e.getCause().getMessage().contains("Rejecting large batch operation"));
+  }
+
   @TestTemplate
   public void testMultiLogThresholdRegionActions() throws ServiceException, IOException {
     try {
@@ -195,6 +206,7 @@ public class TestMultiLogThreshold {
       assertFalse(rejectLargeBatchOp);
     } catch (ServiceException e) {
       assertTrue(rejectLargeBatchOp);
+      assertRejectionIsDoNotRetry(e);
     }
     assertLogBatchWarnings(true);
 
@@ -206,6 +218,7 @@ public class TestMultiLogThreshold {
       assertFalse(rejectLargeBatchOp);
     } catch (ServiceException e) {
       assertTrue(rejectLargeBatchOp);
+      assertRejectionIsDoNotRetry(e);
     }
     assertLogBatchWarnings(true);
 

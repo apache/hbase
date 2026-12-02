@@ -2655,10 +2655,11 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
         + RpcServer.getRequestUserName().orElse(null) + "/"
         + RpcServer.getRemoteAddress().orElse(null) + " first region in multi=" + firstRegionName);
       if (rejectRowsWithSizeOverThreshold) {
-        throw new ServiceException(
+        // Oversized batches will fail identically on retry, so report them as nonretryable.
+        throw new ServiceException(new DoNotRetryIOException(
           "Rejecting large batch operation for current batch with firstRegionName: "
             + firstRegionName + " , Requested Number of Rows: " + sum + " , Size Threshold: "
-            + rowSizeWarnThreshold);
+            + rowSizeWarnThreshold));
       }
     }
   }
@@ -4172,6 +4173,6 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
       LOG.error("Error while retrieving log entries.", e);
       throw new ServiceException(e);
     }
-    throw new ServiceException("Invalid request params");
+    throw new ServiceException(new DoNotRetryIOException("Invalid request params"));
   }
 }
