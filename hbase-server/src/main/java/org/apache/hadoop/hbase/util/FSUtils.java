@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -214,6 +215,108 @@ public final class FSUtils {
   public static FSDataOutputStream create(Configuration conf, FileSystem fs, Path path,
     FsPermission perm, InetSocketAddress[] favoredNodes) throws IOException {
     return create(conf, fs, path, perm, favoredNodes, true);
+  }
+
+  /**
+   * Opens a file for reading. When {@code fileStatus} is supplied and the {@link FileSystem}
+   * supports {@code FileSystem.openFile().withFileStatus()}, that path is used so the client can
+   * skip a redundant metadata lookup (for example {@code getFileInfo}).
+   * @param fs         filesystem
+   * @param path       file to open
+   * @param fileStatus status from a recent {@code listStatus} / {@code getFileStatus}, or
+   *                   {@code null}
+   * @return input stream for the file
+   * @throws IOException if the file cannot be opened
+   */
+  public static FSDataInputStream openForRead(FileSystem fs, Path path, FileStatus fileStatus)
+    throws IOException {
+    if (fileStatus != null && OpenFileMethods.isAvailable()) {
+      try {
+        CompletableFuture<FSDataInputStream> future = openFile(fs, path, fileStatus);
+        try {
+          return future.get();
+        } catch (InterruptedException e) {
+          // The open may still complete asynchronously; close whatever stream it produces since
+          // the caller will never receive it. Do not cancel the future, as a cancelled future
+          // would discard a stream that is completed later without closing it.
+          future.whenComplete((in, t) -> IOUtils.cleanupWithLogger(LOG, in));
+          Thread.currentThread().interrupt();
+          throw (InterruptedIOException) new InterruptedIOException("Interrupted opening " + path)
+            .initCause(e);
+        }
+      } catch (UnsupportedOperationException | ExecutionException e) {
+        if (
+          e instanceof ExecutionException
+            && !(e.getCause() instanceof UnsupportedOperationException)
+        ) {
+          Throwable cause = e.getCause();
+          if (cause instanceof IOException) {
+            throw (IOException) cause;
+          }
+          throw new IOException("Failed opening " + path, cause);
+        }
+        if (LOG.isDebugEnabled()) {
+          LOG.debug("openFile().withFileStatus() not supported or failed for {}, "
+            + "fail back with open()", fs.getUri(), e);
+        }
+      }
+    }
+    return fs.open(path);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static CompletableFuture<FSDataInputStream> openFile(FileSystem fs, Path path,
+    FileStatus fileStatus) throws IOException {
+    try {
+      Object builder = OpenFileMethods.OPEN_FILE.invoke(fs, path);
+      builder = OpenFileMethods.WITH_FILE_STATUS.invoke(builder, fileStatus);
+      return (CompletableFuture<FSDataInputStream>) OpenFileMethods.BUILD.invoke(builder);
+    } catch (IllegalAccessException e) {
+      throw new IOException("Unable to access openFile for " + path, e);
+    } catch (InvocationTargetException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof UnsupportedOperationException) {
+        throw (UnsupportedOperationException) cause;
+      }
+      if (cause instanceof IOException) {
+        throw (IOException) cause;
+      }
+      if (cause instanceof RuntimeException) {
+        throw (RuntimeException) cause;
+      }
+      if (cause instanceof Error) {
+        throw (Error) cause;
+      }
+      throw new IOException("Failed opening " + path, cause);
+    }
+  }
+
+  private static final class OpenFileMethods {
+
+    private static final Method OPEN_FILE;
+    private static final Method WITH_FILE_STATUS;
+    private static final Method BUILD;
+
+    static {
+      Method openFile = null;
+      Method withFileStatus = null;
+      Method build = null;
+      try {
+        openFile = FileSystem.class.getMethod("openFile", Path.class);
+        Class<?> builderClass = openFile.getReturnType();
+        withFileStatus = builderClass.getMethod("withFileStatus", FileStatus.class);
+        build = builderClass.getMethod("build");
+      } catch (NoSuchMethodException e) {
+        LOG.debug("Hadoop openFile builder API is not available");
+      }
+      OPEN_FILE = openFile;
+      WITH_FILE_STATUS = withFileStatus;
+      BUILD = build;
+    }
+
+    private static boolean isAvailable() {
+      return OPEN_FILE != null;
+    }
   }
 
   /**
