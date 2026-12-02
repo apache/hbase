@@ -20,8 +20,12 @@ package org.apache.hadoop.hbase.client;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * Currently, there are only two compact types: {@code NORMAL} means do store files compaction;
- * {@code MOB} means do mob files compaction.
+ * Currently, there are only two compact types: {@code NORMAL} means do store files compaction, and
+ * {@code MOB} means do MOB files compaction.
+ * <p>
+ * {@code MOB} compactions target only MOB-enabled column families directly on the servers, with
+ * major compactions also compacting the associated MOB files. Requests fail if a specified family
+ * is not MOB-enabled or if the table has no MOB-enabled families.
  */
 @InterfaceAudience.Public
 public enum CompactType {
