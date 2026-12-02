@@ -767,8 +767,11 @@ public class TestFSUtils {
     }
     FileStatus status = rawFs.getFileStatus(testPath);
 
-    OpenForReadTrackingFileSystem trackingFs = new OpenForReadTrackingFileSystem(rawFs);
-    try (FSDataInputStream in = FSUtils.openForRead(trackingFs, testPath, status)) {
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", OpenForReadTrackingFileSystem.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    OpenForReadTrackingFileSystem trackingFs = (OpenForReadTrackingFileSystem) hfs.getBackingFs();
+    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, status)) {
       assertEquals(1, trackingFs.openFileBuildCount.get());
       assertEquals(0, trackingFs.legacyOpenCount.get());
       assertSame(status, trackingFs.suppliedFileStatus);
@@ -803,17 +806,39 @@ public class TestFSUtils {
     }
     FileStatus status = rawFs.getFileStatus(testPath);
 
-    LegacyOpenOnlyFileSystem legacyWrapper = new LegacyOpenOnlyFileSystem(rawFs);
-    HFileSystem hfs = new HFileSystem(legacyWrapper);
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", LegacyOpenOnlyFileSystem.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    LegacyOpenOnlyFileSystem legacyWrapper = (LegacyOpenOnlyFileSystem) hfs.getBackingFs();
     try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, status)) {
       assertEquals(1, legacyWrapper.legacyOpenCount.get());
       assertNotNull(in);
     }
 
+    LegacyOpenOnlyFileSystem noChecksumWrapper = (LegacyOpenOnlyFileSystem) hfs.getNoChecksumFs();
     try (FSDataInputStream in = FSUtils.openForRead(hfs.getNoChecksumFs(), testPath, status)) {
-      assertEquals(2, legacyWrapper.legacyOpenCount.get());
+      assertEquals(1, noChecksumWrapper.legacyOpenCount.get());
       assertNotNull(in);
     }
+  }
+
+  @Test
+  public void testOpenForReadUsesFastOpenForWrapperWithoutReadOverride() throws IOException {
+    Path testPath = new Path(htu.getDataTestDir("openForReadNoOpWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", NoOpFileSystemWrapper.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    NoOpFileSystemWrapper wrapper = (NoOpFileSystemWrapper) hfs.getBackingFs();
+    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, rawFs.getFileStatus(testPath))) {
+      assertNotNull(in);
+    }
+    assertEquals(1, wrapper.delegate.openFileBuildCount.get());
+    assertEquals(0, wrapper.delegate.legacyOpenCount.get());
   }
 
   @Test
@@ -855,11 +880,11 @@ public class TestFSUtils {
    * Simulates an existing {@code hbase.fs.wrapper} implementation which decorates only legacy opens
    * and inherits {@link FilterFileSystem#openFile(Path)}.
    */
-  private static final class LegacyOpenOnlyFileSystem extends FilterFileSystem {
+  public static final class LegacyOpenOnlyFileSystem extends FilterFileSystem {
 
     final AtomicInteger legacyOpenCount = new AtomicInteger();
 
-    LegacyOpenOnlyFileSystem(FileSystem fs) {
+    public LegacyOpenOnlyFileSystem(FileSystem fs, Configuration conf) {
       super(fs);
     }
 
@@ -870,11 +895,25 @@ public class TestFSUtils {
     }
   }
 
+  public static final class NoOpFileSystemWrapper extends FilterFileSystem {
+
+    private final OpenForReadTrackingFileSystem delegate;
+
+    public NoOpFileSystemWrapper(FileSystem fs, Configuration conf) {
+      this(new OpenForReadTrackingFileSystem(fs));
+    }
+
+    private NoOpFileSystemWrapper(OpenForReadTrackingFileSystem delegate) {
+      super(delegate);
+      this.delegate = delegate;
+    }
+  }
+
   /**
    * Counts legacy {@link FileSystem#open(Path, int)} vs {@link FileSystem#openFile(Path)} usage and
    * records {@code withFileStatus} for {@link FSUtils#openForRead}.
    */
-  private static final class OpenForReadTrackingFileSystem extends FilterFileSystem {
+  public static final class OpenForReadTrackingFileSystem extends FilterFileSystem {
 
     final AtomicInteger legacyOpenCount = new AtomicInteger();
     final AtomicInteger openFileBuildCount = new AtomicInteger();
@@ -884,6 +923,10 @@ public class TestFSUtils {
     volatile CompletableFuture<FSDataInputStream> pendingOpen;
 
     OpenForReadTrackingFileSystem(FileSystem fs) {
+      super(fs);
+    }
+
+    public OpenForReadTrackingFileSystem(FileSystem fs, Configuration conf) {
       super(fs);
     }
 

@@ -113,6 +113,31 @@ public final class FSUtils {
   private static final String THREAD_POOLSIZE = "hbase.client.localityCheck.threadPoolSize";
   private static final int DEFAULT_THREAD_POOLSIZE = 2;
 
+  private static final ClassValue<Boolean> OPEN_FILE_SUPPORT_BY_CLASS = new ClassValue<Boolean>() {
+    @Override
+    protected Boolean computeValue(Class<?> type) {
+      if (!FilterFileSystem.class.isAssignableFrom(type)) {
+        return true;
+      }
+      try {
+        boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
+            != FilterFileSystem.class;
+        boolean overridesOpenFile =
+          type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
+        if (overridesOpen && !overridesOpenFile) {
+          LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
+            + "using legacy open() instead of the faster openFile() path", type.getName());
+          return false;
+        }
+        return true;
+      } catch (NoSuchMethodException e) {
+        // Both methods exist in the Hadoop version supported. Keep the fallback
+        // for an unexpected or incompatible Hadoop runtime.
+        return false;
+      }
+    }
+  };
+
   /** Set to true on Windows platforms */
   // currently only used in testing. TODO refactor into a test class
   public static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
@@ -273,15 +298,7 @@ public final class FSUtils {
    */
   private static boolean supportsOpenFile(FileSystem fs) throws IOException {
     FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
-    if (!(effectiveFs instanceof FilterFileSystem)) {
-      return true;
-    }
-    try {
-      return effectiveFs.getClass().getMethod("openFile", Path.class).getDeclaringClass()
-          != FilterFileSystem.class;
-    } catch (NoSuchMethodException e) {
-      return false;
-    }
+    return OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
   }
 
   /**
