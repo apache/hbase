@@ -390,11 +390,15 @@ class AsyncScanSingleRegionRpcRetryingCaller {
   }
 
   private void completeExceptionally(boolean closeScanner) {
+    completeExceptionally(closeScanner, new RetriesExhaustedException(tries - 1, exceptions));
+  }
+
+  private void completeExceptionally(boolean closeScanner, Throwable error) {
     resultCache.clear();
     if (closeScanner) {
       closeScanner();
     }
-    future.completeExceptionally(new RetriesExhaustedException(tries - 1, exceptions));
+    future.completeExceptionally(error);
   }
 
   private void completeNoMoreResults() {
@@ -430,6 +434,15 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     boolean scannerClosed =
       error instanceof UnknownScannerException || error instanceof NotServingRegionException
         || error instanceof RegionServerStoppedException || error instanceof ScannerResetException;
+    // DoNotRetryIOExceptions abort the scan immediately and propagate directly to the caller,
+    // bypassing retry limits and backoff checks.
+    if (
+      error instanceof DoNotRetryIOException && !scannerClosed
+        && !(error instanceof OutOfOrderScannerNextException)
+    ) {
+      completeExceptionally(true, error);
+      return;
+    }
     RetriesExhaustedException.ThrowableWithExtraContext qt =
       new RetriesExhaustedException.ThrowableWithExtraContext(error,
         EnvironmentEdgeManager.currentTime(), "");
@@ -452,10 +465,6 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     }
     if (error instanceof OutOfOrderScannerNextException) {
       completeWhenError(true);
-      return;
-    }
-    if (error instanceof DoNotRetryIOException) {
-      completeExceptionally(true);
       return;
     }
     tries++;
