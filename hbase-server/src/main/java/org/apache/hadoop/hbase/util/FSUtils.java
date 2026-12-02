@@ -62,6 +62,7 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FileUtil;
+import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PathFilter;
 import org.apache.hadoop.fs.StorageType;
@@ -231,7 +232,7 @@ public final class FSUtils {
    */
   public static FSDataInputStream openForRead(FileSystem fs, Path path, FileStatus fileStatus)
     throws IOException {
-    if (fileStatus != null) {
+    if (fileStatus != null && supportsOpenFile(fs)) {
       try {
         CompletableFuture<FSDataInputStream> future =
           fs.openFile(path).withFileStatus(fileStatus).build();
@@ -264,6 +265,23 @@ public final class FSUtils {
       }
     }
     return fs.open(path);
+  }
+
+  /**
+   * Returns whether it is safe to use {@link FileSystem#openFile(Path)} without bypassing a
+   * {@link FilterFileSystem} wrapper's legacy {@link FileSystem#open(Path, int)} override.
+   */
+  private static boolean supportsOpenFile(FileSystem fs) throws IOException {
+    FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
+    if (!(effectiveFs instanceof FilterFileSystem)) {
+      return true;
+    }
+    try {
+      return effectiveFs.getClass().getMethod("openFile", Path.class).getDeclaringClass()
+          != FilterFileSystem.class;
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
   }
 
   /**

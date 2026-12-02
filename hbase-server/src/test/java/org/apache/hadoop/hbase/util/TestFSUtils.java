@@ -795,6 +795,28 @@ public class TestFSUtils {
   }
 
   @Test
+  public void testOpenForReadPreservesLegacyOpenOverride() throws IOException {
+    Path testPath = new Path(htu.getDataTestDir("openForReadLegacyWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+    FileStatus status = rawFs.getFileStatus(testPath);
+
+    LegacyOpenOnlyFileSystem legacyWrapper = new LegacyOpenOnlyFileSystem(rawFs);
+    HFileSystem hfs = new HFileSystem(legacyWrapper);
+    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, status)) {
+      assertEquals(1, legacyWrapper.legacyOpenCount.get());
+      assertNotNull(in);
+    }
+
+    try (FSDataInputStream in = FSUtils.openForRead(hfs.getNoChecksumFs(), testPath, status)) {
+      assertEquals(2, legacyWrapper.legacyOpenCount.get());
+      assertNotNull(in);
+    }
+  }
+
+  @Test
   public void testOpenForReadPropagatesInterrupt() throws IOException {
     Path testPath = new Path(htu.getDataTestDir("openForReadInterrupt").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
@@ -827,6 +849,25 @@ public class TestFSUtils {
     };
     assertTrue(trackingFs.pendingOpen.complete(lateStream));
     assertEquals(1, closeCount.get());
+  }
+
+  /**
+   * Simulates an existing {@code hbase.fs.wrapper} implementation which decorates only legacy opens
+   * and inherits {@link FilterFileSystem#openFile(Path)}.
+   */
+  private static final class LegacyOpenOnlyFileSystem extends FilterFileSystem {
+
+    final AtomicInteger legacyOpenCount = new AtomicInteger();
+
+    LegacyOpenOnlyFileSystem(FileSystem fs) {
+      super(fs);
+    }
+
+    @Override
+    public FSDataInputStream open(Path p, int bufferSize) throws IOException {
+      legacyOpenCount.incrementAndGet();
+      return super.open(p, bufferSize);
+    }
   }
 
   /**
