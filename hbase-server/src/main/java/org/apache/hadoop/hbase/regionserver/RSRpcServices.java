@@ -321,10 +321,9 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
 
   private ScannerIdGenerator scannerIdGenerator;
   private final ConcurrentMap<String, RegionScannerHolder> scanners = new ConcurrentHashMap<>();
-  // Hold the name and last sequence number of a closed scanner for a while. This is used
-  // to keep compatible for old clients which may send next or close request to a region
-  // scanner which has already been exhausted. The entries will be removed automatically
-  // after scannerLeaseTimeoutPeriod.
+  // Caches recently exhausted scanner names and their next expected call sequence numbers for
+  // scannerLeaseTimeoutPeriod so trailing next or close requests from older clients are handled
+  // gracefully.
   private final Cache<String, Long> closedScanners;
   /**
    * The lease timeout period for client scanners (milliseconds).
@@ -3154,15 +3153,14 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
     RegionScannerHolder rsh = this.scanners.get(scannerName);
     if (rsh == null) {
       // just ignore the next or close request if scanner does not exists.
-      Long lastCallSeq = closedScanners.getIfPresent(scannerName);
-      if (lastCallSeq != null) {
-        // Check the sequence number to catch if the last call was incorrectly retried.
-        // The only allowed scenario is when the scanner is exhausted and one more scan
-        // request arrives - in this case returning 0 rows is correct.
-        if (request.hasNextCallSeq() && request.getNextCallSeq() != lastCallSeq + 1) {
+      Long expectedCallSeq = closedScanners.getIfPresent(scannerName);
+      if (expectedCallSeq != null) {
+        // Reject retries of the closing call or out-of-order requests. Only a trailing request
+        // carrying the next expected sequence number is treated as an exhausted scan.
+        if (request.hasNextCallSeq() && request.getNextCallSeq() != expectedCallSeq) {
           throw new OutOfOrderScannerNextException("Expected nextCallSeq for closed request: "
-            + (lastCallSeq + 1) + " But the nextCallSeq got from client: "
-            + request.getNextCallSeq() + "; request=" + TextFormat.shortDebugString(request));
+            + expectedCallSeq + " But the nextCallSeq got from client: " + request.getNextCallSeq()
+            + "; request=" + TextFormat.shortDebugString(request));
         } else {
           throw SCANNER_ALREADY_CLOSED;
         }
@@ -3879,6 +3877,8 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
         region.getCoprocessorHost().postScannerClose(scanner);
       }
       if (!isError) {
+        // Cache the next expected call sequence number (0 if the scanner was exhausted during open
+        // before any sequenced next call).
         closedScanners.put(scannerName, rsh.getNextCallSeq());
       }
     }
