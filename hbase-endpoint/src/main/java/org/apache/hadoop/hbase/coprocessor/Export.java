@@ -31,6 +31,7 @@ import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CoprocessorEnvironment;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.TableName;
@@ -162,21 +163,25 @@ public class Export extends ExportProtos.ExportService implements RegionCoproces
     }
   }
 
-  private static CompressionCodec getCompressionCodec(final Configuration conf,
-    final ExportProtos.ExportRequest request) {
-    try {
-      Class<? extends CompressionCodec> codecClass;
-      if (request.hasCompressCodec()) {
-        codecClass =
-          conf.getClassByName(request.getCompressCodec()).asSubclass(CompressionCodec.class);
-      } else {
-        codecClass = DEFAULT_CODEC;
+  static CompressionCodec getCompressionCodec(final Configuration conf,
+    final ExportProtos.ExportRequest request) throws DoNotRetryIOException {
+    Class<? extends CompressionCodec> codecClass;
+    if (request.hasCompressCodec()) {
+      // Validate assignability to CompressionCodec before initializing the requested class.
+      try {
+        codecClass = Class.forName(request.getCompressCodec(), false, conf.getClassLoader())
+          .asSubclass(CompressionCodec.class);
+      } catch (ClassNotFoundException e) {
+        throw new DoNotRetryIOException(
+          "Compression codec " + request.getCompressCodec() + " was not found.", e);
+      } catch (ClassCastException e) {
+        throw new DoNotRetryIOException(
+          "Class " + request.getCompressCodec() + " is not a CompressionCodec.", e);
       }
-      return ReflectionUtils.newInstance(codecClass, conf);
-    } catch (ClassNotFoundException e) {
-      throw new IllegalArgumentException(
-        "Compression codec " + request.getCompressCodec() + " was not found.", e);
+    } else {
+      codecClass = DEFAULT_CODEC;
     }
+    return ReflectionUtils.newInstance(codecClass, conf);
   }
 
   private static SequenceFile.Writer.Option getOutputPath(final Configuration conf,
