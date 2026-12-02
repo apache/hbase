@@ -108,19 +108,27 @@ public abstract class AsyncRpcRetryingCaller<T> {
     future.completeExceptionally(new RetriesExhaustedException(tries - 1, exceptions));
   }
 
-  protected final void resetCallTimeout() {
+  /**
+   * Resets the RPC controller for the next attempt with a call timeout bounded by both the per-
+   * call RPC timeout and the remaining operation budget.
+   * @return {@code true} if the attempt may proceed, or {@code false} if the operation timeout has
+   *         expired (in which case the caller's future has been completed exceptionally and no RPC
+   *         should be sent)
+   */
+  protected final boolean resetCallTimeout() {
     long callTimeoutNs;
     if (operationTimeoutNs > 0) {
       callTimeoutNs = remainingTimeNs();
       if (callTimeoutNs <= 0) {
         completeExceptionally();
-        return;
+        return false;
       }
       callTimeoutNs = Math.min(callTimeoutNs, rpcTimeoutNs);
     } else {
       callTimeoutNs = rpcTimeoutNs;
     }
     resetController(controller, callTimeoutNs, priority, getTableName().orElse(null));
+    return true;
   }
 
   private void tryScheduleRetry(Throwable error) {
