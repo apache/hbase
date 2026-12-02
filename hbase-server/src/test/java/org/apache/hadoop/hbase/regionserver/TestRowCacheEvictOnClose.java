@@ -20,13 +20,12 @@ package org.apache.hadoop.hbase.regionserver;
 import static org.apache.hadoop.hbase.HConstants.HFILE_BLOCK_CACHE_SIZE_KEY;
 import static org.apache.hadoop.hbase.HConstants.ROW_CACHE_EVICT_ON_CLOSE_KEY;
 import static org.apache.hadoop.hbase.HConstants.ROW_CACHE_SIZE_KEY;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.util.Arrays;
-import java.util.List;
+import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
-import org.apache.hadoop.hbase.HBaseClassTestRule;
+import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.SingleProcessHBaseCluster;
 import org.apache.hadoop.hbase.TableName;
@@ -34,39 +33,32 @@ import org.apache.hadoop.hbase.client.*;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.util.Bytes;
-import org.junit.ClassRule;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.experimental.categories.Category;
-import org.junit.rules.TestName;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.params.provider.Arguments;
 
-@Category({ RegionServerTests.class, MediumTests.class })
-@RunWith(Parameterized.class)
+@Tag(RegionServerTests.TAG)
+@Tag(MediumTests.TAG)
+@HBaseParameterizedTestTemplate(name = "{index}: evictOnClose = {0}")
 public class TestRowCacheEvictOnClose {
-  @ClassRule
-  public static final HBaseClassTestRule CLASS_RULE =
-    HBaseClassTestRule.forClass(TestRowCacheEvictOnClose.class);
-
   private static final HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();
   private static final byte[] CF1 = Bytes.toBytes("cf1");
   private static final byte[] Q1 = Bytes.toBytes("q1");
   private static final byte[] Q2 = Bytes.toBytes("q2");
 
-  @Rule
-  public TestName testName = new TestName();
+  private final boolean evictOnClose;
 
-  @Parameterized.Parameter
-  public boolean evictOnClose;
-
-  @Parameterized.Parameters
-  public static List<Object[]> params() {
-    return Arrays.asList(new Object[][] { { true }, { false } });
+  public TestRowCacheEvictOnClose(boolean evictOnClose) {
+    this.evictOnClose = evictOnClose;
   }
 
-  @Test
-  public void testEvictOnClose() throws Exception {
+  public static Stream<Arguments> parameters() {
+    return Stream.of(Arguments.of(true), Arguments.of(false));
+  }
+
+  @TestTemplate
+  public void testEvictOnClose(TestInfo testInfo) throws Exception {
     Configuration conf = TEST_UTIL.getConfiguration();
 
     // Enable row cache
@@ -85,7 +77,8 @@ public class TestRowCacheEvictOnClose {
 
     // Create table with row cache enabled
     ColumnFamilyDescriptor cf1 = ColumnFamilyDescriptorBuilder.newBuilder(CF1).build();
-    TableName tableName = TableName.valueOf(testName.getMethodName().replaceAll("[\\[\\]]", "_"));
+    TableName tableName = TableName.valueOf(testInfo.getTestMethod().get().getName()
+      + testInfo.getDisplayName().replaceAll("[^a-zA-Z0-9]", "_"));
     TableDescriptor td = TableDescriptorBuilder.newBuilder(tableName).setRowCacheEnabled(true)
       .setColumnFamily(cf1).build();
     admin.createTable(td);

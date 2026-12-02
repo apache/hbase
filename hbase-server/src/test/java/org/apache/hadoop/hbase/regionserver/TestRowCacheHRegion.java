@@ -17,13 +17,12 @@
  */
 package org.apache.hadoop.hbase.regionserver;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.hbase.HBaseClassTestRule;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.ServerName;
@@ -40,50 +39,42 @@ import org.apache.hadoop.hbase.util.CommonFSUtils;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.wal.WAL;
 import org.apache.hadoop.hbase.wal.WALFactory;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.experimental.categories.Category;
-import org.junit.rules.TestName;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 
-@Category({ RegionServerTests.class, MediumTests.class })
+@Tag(RegionServerTests.TAG)
+@Tag(MediumTests.TAG)
 public class TestRowCacheHRegion {
-
-  @ClassRule
-  public static final HBaseClassTestRule CLASS_RULE =
-    HBaseClassTestRule.forClass(TestRowCacheHRegion.class);
-
   private static final HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();
   public static final byte[] CF = Bytes.toBytes("cf1");
 
-  @Rule
-  public TestName currentTest = new TestName();
-
-  @BeforeClass
+  @BeforeAll
   public static void setupCluster() throws Exception {
     TEST_UTIL.startMiniCluster(1);
   }
 
-  @AfterClass
+  @AfterAll
   public static void teardownCluster() throws Exception {
     TEST_UTIL.shutdownMiniCluster();
   }
 
   @Test
-  public void testOpenHRegion() throws Exception {
+  public void testOpenHRegion(TestInfo testInfo) throws Exception {
     Configuration conf = TEST_UTIL.getConfiguration();
-    WALFactory walFactory = new WALFactory(conf,
-      ServerName.valueOf(currentTest.getMethodName(), 16010, EnvironmentEdgeManager.currentTime())
-        .toString());
+    WALFactory walFactory =
+      new WALFactory(conf, ServerName.valueOf(testInfo.getTestMethod().get().getName(), 16010,
+        EnvironmentEdgeManager.currentTime()).toString());
     WAL wal = walFactory.getWAL(null);
     Path hbaseRootDir = CommonFSUtils.getRootDir(conf);
-    TableName tableName = TableName.valueOf(currentTest.getMethodName());
+    TableName tableName = TableName.valueOf(testInfo.getTestMethod().get().getName());
     RegionInfo hri = RegionInfoBuilder.newBuilder(tableName).build();
     TableDescriptor htd = TableDescriptorBuilder.newBuilder(tableName)
       .setColumnFamily(ColumnFamilyDescriptorBuilder.of(CF)).build();
     HRegionServer regionServer = TEST_UTIL.getHBaseCluster().getRegionServer(0);
+    TEST_UTIL.createRegionDir(hri, TEST_UTIL.getHBaseCluster().getMaster().getMasterFileSystem());
     HRegion region = HRegion.openHRegion(conf, FileSystem.get(conf), hbaseRootDir, hri, htd, wal,
       regionServer, null);
 

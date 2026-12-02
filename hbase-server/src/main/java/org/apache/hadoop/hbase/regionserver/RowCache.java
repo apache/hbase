@@ -86,9 +86,9 @@ public class RowCache {
   RowCache(Configuration conf) {
     enabledByConf =
       conf.getFloat(HConstants.ROW_CACHE_SIZE_KEY, HConstants.ROW_CACHE_SIZE_DEFAULT) > 0;
-    Class<? extends RowCacheStrategy> strategyClass = conf.getClass(
-      HConstants.ROW_CACHE_STRATEGY_CLASS_KEY, TinyLfuRowCacheStrategy.class,
-      RowCacheStrategy.class);
+    Class<? extends RowCacheStrategy> strategyClass =
+      conf.getClass(HConstants.ROW_CACHE_STRATEGY_CLASS_KEY, TinyLfuRowCacheStrategy.class,
+        RowCacheStrategy.class);
     rowCacheStrategy = ReflectionUtils.newInstance(strategyClass, conf);
   }
 

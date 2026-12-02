@@ -21,7 +21,6 @@ import java.io.IOException;
 import java.util.function.Function;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.CompareOperator;
-import org.apache.hadoop.hbase.HBaseClassTestRule;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.TableName;
@@ -37,22 +36,18 @@ import org.apache.hadoop.hbase.filter.RowFilter;
 import org.apache.hadoop.hbase.security.visibility.Authorizations;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
-import org.junit.Assert;
-import org.junit.ClassRule;
-import org.junit.Test;
-import org.junit.experimental.categories.Category;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-@Category({ RegionServerTests.class, SmallTests.class })
+@Tag(RegionServerTests.TAG)
+@Tag(SmallTests.TAG)
 public class TestRowCacheCanCacheRow {
   private static final byte[] CF1 = "cf1".getBytes();
   private static final byte[] CF2 = "cf2".getBytes();
   private static final byte[] ROW_KEY = "row".getBytes();
   private static final TableName TABLE_NAME = TableName.valueOf("test");
-
-  @ClassRule
-  public static final HBaseClassTestRule CLASS_RULE =
-    HBaseClassTestRule.forClass(TestRowCacheCanCacheRow.class);
 
   @Test
   public void testRowCacheEnabledByTable() {
@@ -72,13 +67,13 @@ public class TestRowCacheCanCacheRow {
     Mockito.when(region.isRowCacheEnabled()).thenReturn(td.getRowCacheEnabled());
 
     RowCache rowCache = new RowCache(conf);
-    Assert.assertTrue(rowCache.canCacheRow(get, region));
+    Assertions.assertTrue(rowCache.canCacheRow(get, region));
 
     // Disable row cache, expect false
     td = TableDescriptorBuilder.newBuilder(TABLE_NAME).setColumnFamily(cfd)
       .setRowCacheEnabled(false).build();
     Mockito.when(region.isRowCacheEnabled()).thenReturn(td.getRowCacheEnabled());
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
   }
 
   @Test
@@ -99,7 +94,7 @@ public class TestRowCacheCanCacheRow {
     Mockito.when(region.getTableDescriptor()).thenReturn(td);
 
     RowCache rowCache = new RowCache(conf);
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
   }
 
   @Test
@@ -119,15 +114,15 @@ public class TestRowCacheCanCacheRow {
     // Not all CFs, expect false
     Get get = new Get(ROW_KEY);
     get.addFamily(CF1);
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
 
     // All CFs, expect true
     get.addFamily(CF2);
-    Assert.assertTrue(rowCache.canCacheRow(get, region));
+    Assertions.assertTrue(rowCache.canCacheRow(get, region));
 
     // Not all qualifiers, expect false
     get.addColumn(CF1, "q1".getBytes());
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
   }
 
   @Test
@@ -152,7 +147,7 @@ public class TestRowCacheCanCacheRow {
       .setColumnFamily(cfd1).setColumnFamily(cfd2).build();
     Mockito.when(region.getTableDescriptor()).thenReturn(td);
     Mockito.when(region.isRowCacheEnabled()).thenReturn(td.getRowCacheEnabled());
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
 
     // Ttl is not set, expect true
     cfd1 = ColumnFamilyDescriptorBuilder.newBuilder(CF1).build();
@@ -160,7 +155,7 @@ public class TestRowCacheCanCacheRow {
       .setColumnFamily(cfd1).setColumnFamily(cfd2).build();
     Mockito.when(region.getTableDescriptor()).thenReturn(td);
     Mockito.when(region.isRowCacheEnabled()).thenReturn(td.getRowCacheEnabled());
-    Assert.assertTrue(rowCache.canCacheRow(get, region));
+    Assertions.assertTrue(rowCache.canCacheRow(get, region));
   }
 
   @Test
@@ -255,12 +250,12 @@ public class TestRowCacheCanCacheRow {
 
     Get get = new Get(ROW_KEY);
     get.addFamily(CF1);
-    Assert.assertTrue(rowCache.canCacheRow(get, region));
+    Assertions.assertTrue(rowCache.canCacheRow(get, region));
 
     // noinspection unused
     var unused = func.apply(get);
 
     // expect false
-    Assert.assertFalse(rowCache.canCacheRow(get, region));
+    Assertions.assertFalse(rowCache.canCacheRow(get, region));
   }
 }

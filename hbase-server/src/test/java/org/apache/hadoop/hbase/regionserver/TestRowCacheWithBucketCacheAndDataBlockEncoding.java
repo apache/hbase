@@ -19,14 +19,13 @@ package org.apache.hadoop.hbase.regionserver;
 
 import static org.apache.hadoop.hbase.HConstants.HFILE_BLOCK_CACHE_SIZE_KEY;
 import static org.apache.hadoop.hbase.HConstants.ROW_CACHE_SIZE_KEY;
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.List;
+import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
-import org.apache.hadoop.hbase.HBaseClassTestRule;
+import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.TableName;
@@ -42,33 +41,27 @@ import org.apache.hadoop.hbase.io.ByteBuffAllocator;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.util.Bytes;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.ClassRule;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.experimental.categories.Category;
-import org.junit.rules.TestName;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.params.provider.Arguments;
 
-@Category(MediumTests.class)
-@RunWith(Parameterized.class)
+@Tag(MediumTests.TAG)
+@HBaseParameterizedTestTemplate(name = "{index}: uesBucketCache = {0}")
 public class TestRowCacheWithBucketCacheAndDataBlockEncoding {
-  @ClassRule
-  public static final HBaseClassTestRule CLASS_RULE =
-    HBaseClassTestRule.forClass(TestRowCacheWithBucketCacheAndDataBlockEncoding.class);
+  private final boolean uesBucketCache;
 
-  @Parameterized.Parameter
-  public static boolean uesBucketCache;
-
-  @Parameterized.Parameters
-  public static List<Object[]> params() {
-    return Arrays.asList(new Object[][] { { true }, { false } });
+  public TestRowCacheWithBucketCacheAndDataBlockEncoding(boolean uesBucketCache) {
+    this.uesBucketCache = uesBucketCache;
   }
 
-  @Rule
-  public TestName name = new TestName();
+  public static Stream<Arguments> parameters() {
+    return Stream.of(Arguments.of(true), Arguments.of(false));
+  }
+
+  private String testName;
 
   private static final byte[] ROW_KEY = Bytes.toBytes("checkRow");
   private static final byte[] CF = Bytes.toBytes("CF");
@@ -78,8 +71,10 @@ public class TestRowCacheWithBucketCacheAndDataBlockEncoding {
   private static Admin admin = null;
   private static RowCache rowCache;
 
-  @Before
-  public void beforeClass() throws Exception {
+  @BeforeEach
+  public void beforeClass(TestInfo testInfo) throws Exception {
+    testName = testInfo.getTestMethod().get().getName()
+      + testInfo.getDisplayName().replaceAll("[^a-zA-Z0-9]", "_");
     testingUtil = new HBaseTestingUtil();
     Configuration conf = testingUtil.getConfiguration();
 
@@ -99,23 +94,23 @@ public class TestRowCacheWithBucketCacheAndDataBlockEncoding {
     rowCache = testingUtil.getHBaseCluster().getRegionServer(0).getRowCache();
   }
 
-  @After
+  @AfterEach
   public void afterClass() throws Exception {
     testingUtil.shutdownMiniCluster();
   }
 
-  @Test
+  @TestTemplate
   public void testRowCacheNoEncode() throws Exception {
-    testRowCache(name.getMethodName(), DataBlockEncoding.NONE);
+    testRowCache(testName, DataBlockEncoding.NONE);
   }
 
-  @Test
+  @TestTemplate
   public void testRowCacheEncode() throws Exception {
-    testRowCache(name.getMethodName(), DataBlockEncoding.FAST_DIFF);
+    testRowCache(testName, DataBlockEncoding.FAST_DIFF);
   }
 
   private void testRowCache(String methodName, DataBlockEncoding dbe) throws Exception {
-    TableName tableName = TableName.valueOf(methodName.replaceAll("[\\[\\]]", "_"));
+    TableName tableName = TableName.valueOf(methodName);
     try (Table testTable = createTable(tableName, dbe)) {
       Put put = new Put(ROW_KEY);
       put.addColumn(CF, QUALIFIER, VALUE);
