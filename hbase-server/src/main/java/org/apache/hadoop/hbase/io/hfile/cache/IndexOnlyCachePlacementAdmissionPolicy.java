@@ -18,7 +18,6 @@
 package org.apache.hadoop.hbase.io.hfile.cache;
 
 import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
-import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.Cacheable;
 import org.apache.yetus.audience.InterfaceAudience;
 
@@ -38,23 +37,32 @@ public class IndexOnlyCachePlacementAdmissionPolicy
   public static final IndexOnlyCachePlacementAdmissionPolicy INSTANCE =
     new IndexOnlyCachePlacementAdmissionPolicy();
 
+  private IndexOnlyCachePlacementAdmissionPolicy() {
+    super();
+  }
+
   /**
-   * Admits non-data blocks and rejects data blocks.
+   * Admits only non-data blocks into the first-level cache (SINGLE or L1). Admission to L2 follows
+   * the default admission policy.
    * @param cacheKey     block cache key
    * @param block        block to cache
    * @param context      write context describing insertion source and hints
    * @param priority     admission priority hint
+   * @param tier         cache tier to which the block would be admitted if accepted
    * @param topologyView read-only topology view
    * @return admission decision
    */
   @Override
   public AdmissionDecision shouldAdmit(BlockCacheKey cacheKey, Cacheable block,
-    CacheWriteContext context, AdmissionPriority priority, CacheTopologyView topologyView) {
-    super.shouldAdmit(cacheKey, block, context, priority, topologyView);
+    CacheWriteContext context, AdmissionPriority priority, CacheTier tier,
+    CacheTopologyView topologyView) {
+    AdmissionDecision decision =
+      super.shouldAdmit(cacheKey, block, context, priority, tier, topologyView);
 
-    BlockType blockType = block.getBlockType();
-    return blockType != null && blockType.getCategory() != BlockType.BlockCategory.DATA
-      ? AdmissionDecision.admit()
-      : AdmissionDecision.reject("IndexOnlyLRU admits only non-data blocks");
+    if ((tier == CacheTier.SINGLE || tier == CacheTier.L1) && !isMetaOrIndexBlock(block)) {
+      return AdmissionDecision.reject();
+    }
+
+    return decision;
   }
 }

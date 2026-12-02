@@ -18,7 +18,6 @@
 package org.apache.hadoop.hbase.io.hfile.cache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -42,8 +41,7 @@ public class TestIndexOnlyCachePlacementAdmissionPolicy {
   private final CacheTopologyView topologyView = mock(CacheTopologyView.class);
 
   /**
-   * Verifies that the policy preserves the legacy IndexOnlyLruBlockCache admission behavior:
-   * data-category blocks are rejected and every non-data block is admitted.
+   * Verifies that first-level caches admit only non-data blocks, while L2 admits all block types.
    */
   @Test
   public void testAdmissionByBlockType() {
@@ -51,26 +49,33 @@ public class TestIndexOnlyCachePlacementAdmissionPolicy {
       Cacheable block = mock(Cacheable.class);
       when(block.getBlockType()).thenReturn(blockType);
 
-      AdmissionDecision decision =
-        policy.shouldAdmit(CACHE_KEY, block, context, AdmissionPriority.NORMAL, topologyView);
+      for (CacheTier tier : CacheTier.values()) {
+        AdmissionDecision decision = policy.shouldAdmit(CACHE_KEY, block, context,
+          AdmissionPriority.NORMAL, tier, topologyView);
 
-      boolean expected = blockType.getCategory() != BlockType.BlockCategory.DATA;
-      assertEquals(expected, decision.isAdmitted(),
-        "Unexpected admission decision for block type " + blockType);
+        boolean expected =
+          tier == CacheTier.L2 || blockType.getCategory() != BlockType.BlockCategory.DATA;
+        assertEquals(expected, decision.isAdmitted(),
+          "Unexpected admission decision for block type " + blockType + " in tier " + tier);
+      }
     }
   }
 
   /**
-   * Verifies that a block without a block type is not admitted.
+   * Verifies that blocks without a block type are rejected by first-level caches, while L2 follows
+   * the default admission policy.
    */
   @Test
-  public void testRejectsBlockWithoutType() {
+  public void testAdmissionOfBlockWithoutType() {
     Cacheable block = mock(Cacheable.class);
     when(block.getBlockType()).thenReturn(null);
 
-    AdmissionDecision decision =
-      policy.shouldAdmit(CACHE_KEY, block, context, AdmissionPriority.NORMAL, topologyView);
+    for (CacheTier tier : CacheTier.values()) {
+      AdmissionDecision decision =
+        policy.shouldAdmit(CACHE_KEY, block, context, AdmissionPriority.NORMAL, tier, topologyView);
 
-    assertFalse(decision.isAdmitted());
+      assertEquals(tier == CacheTier.L2, decision.isAdmitted(),
+        "Unexpected admission decision for block without type in tier " + tier);
+    }
   }
 }
