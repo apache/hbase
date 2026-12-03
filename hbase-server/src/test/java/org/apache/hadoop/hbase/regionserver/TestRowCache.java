@@ -866,4 +866,54 @@ public class TestRowCache {
     region = TEST_UTIL.getRSForFirstRegionInTable(tableName).getRegions().stream()
       .filter(r -> r.getRegionInfo().getTable().equals(tableName)).findFirst().orElseThrow();
   }
+
+  /**
+   * Adds {@link #addedMutation} to a batch that mutates {@link #triggerRow}.
+   */
+  public static class AddMutationObserver implements RegionCoprocessor, RegionObserver {
+    static volatile byte[] triggerRow;
+    static volatile Mutation addedMutation;
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public void preBatchMutate(ObserverContext<? extends RegionCoprocessorEnvironment> c,
+      MiniBatchOperationInProgress<Mutation> miniBatchOp) {
+      for (int i = 0; i < miniBatchOp.size(); i++) {
+        if (triggerRow != null && Bytes.equals(triggerRow, miniBatchOp.getOperation(i).getRow())) {
+          miniBatchOp.addOperationsFromCP(i, new Mutation[] { addedMutation });
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testRowAddedByCoprocessorIsInvalidated() throws Exception {
+    addCoprocessor(AddMutationObserver.class);
+    byte[] triggerRow = "trigger".getBytes();
+    byte[] addedRow = "added".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, addedRow);
+    table.put(new Put(addedRow).addColumn(CF1, Q1, "v1".getBytes()));
+    admin.flush(tableName);
+    table.get(new Get(addedRow));
+    assertNotNull(rowCache.getRow(rowCacheKey));
+
+    // A coprocessor writes the cached row along with another row
+    AddMutationObserver.addedMutation = new Put(addedRow).addColumn(CF1, Q1, "v2".getBytes());
+    AddMutationObserver.triggerRow = triggerRow;
+    try {
+      table.put(new Put(triggerRow).addColumn(CF1, Q1, "v".getBytes()));
+    } finally {
+      AddMutationObserver.triggerRow = null;
+      AddMutationObserver.addedMutation = null;
+    }
+
+    // The row written by the coprocessor is invalidated
+    assertNull(rowCache.getRow(rowCacheKey));
+    assertArrayEquals("v2".getBytes(), table.get(new Get(addedRow)).getValue(CF1, Q1));
+  }
+
 }

@@ -4045,6 +4045,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     private long nonce;
     protected boolean canProceed;
     private boolean regionReplicateEnable;
+    // Row cache keys of the rows that coprocessors added to the current mini batch
+    private final List<RowCacheKey> cpMutationRowCacheKeys = new ArrayList<>();
 
     public MutationBatchOperation(final HRegion region, Mutation[] operations, boolean atomic,
       long nonceGroup, long nonce) {
@@ -4602,6 +4604,12 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     @Override
     public void doPostOpCleanupForMiniBatch(MiniBatchOperationInProgress<Mutation> miniBatchOp,
       final WALEdit walEdit, boolean success) throws IOException {
+      // The mini batch has completed its writes, so the rows added by coprocessors can be cached
+      // again. The keys exist only when the region has a row cache.
+      for (RowCacheKey rowCacheKey : cpMutationRowCacheKeys) {
+        region.rowCache.removeRowLevelBarrier(rowCacheKey);
+      }
+      cpMutationRowCacheKeys.clear();
 
       super.doPostOpCleanupForMiniBatch(miniBatchOp, walEdit, success);
       if (miniBatchOp != null) {
@@ -4756,6 +4764,15 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
           // Acquire row locks. If not, the whole batch will fail.
           acquiredRowLocks.add(region.getRowLock(cpMutation.getRow(), true, null));
+
+          // The row cache barriers of the batch cover only the rows of its own mutations, so
+          // create one for the added row until the mini batch completes
+          if (region.rowCache != null) {
+            RowCacheKey rowCacheKey = region.rowCache.startRowMutation(region, cpMutation.getRow());
+            if (rowCacheKey != null) {
+              cpMutationRowCacheKeys.add(rowCacheKey);
+            }
+          }
 
           // Returned mutations from coprocessor correspond to the Mutation at index i. We can
           // directly add the cells from those mutations to the familyMaps of this mutation.

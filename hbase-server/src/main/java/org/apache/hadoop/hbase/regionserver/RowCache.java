@@ -137,6 +137,30 @@ public class RowCache {
   }
 
   /**
+   * Prepares a mutation of a row: creates the row level barrier and evicts the row. The caller must
+   * pass the returned key to {@link #removeRowLevelBarrier(RowCacheKey)} after the mutation.
+   * @return the cache key of the row, or null if the row cache does not apply to the region
+   */
+  RowCacheKey startRowMutation(HRegion region, byte[] row) {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
+      return null;
+    }
+    RowCacheKey key = new RowCacheKey(region, row);
+    startRowMutation(key);
+    return key;
+  }
+
+  private void startRowMutation(RowCacheKey key) {
+    // Creates a barrier that prevents the row cache from being populated for this row
+    // during mutation. Reads for the row can instead be served from HFiles or the block cache.
+    createRowLevelBarrier(key);
+
+    // After creating the barrier, evict the existing row cache for this row,
+    // as it becomes invalid after the mutation
+    evictRow(key);
+  }
+
+  /**
    * Remove the barrier after mutation to allow the row cache to be populated again
    * @param key the cache key of the row
    */
@@ -178,17 +202,8 @@ public class RowCache {
 
     Set<RowCacheKey> rowCacheKeys = new HashSet<>(mutations.size());
     try {
-      // Evict the entire row cache
       mutations.forEach(mutation -> rowCacheKeys.add(new RowCacheKey(region, mutation.getRow())));
-      rowCacheKeys.forEach(key -> {
-        // Creates a barrier that prevents the row cache from being populated for this row
-        // during mutation. Reads for the row can instead be served from HFiles or the block cache.
-        createRowLevelBarrier(key);
-
-        // After creating the barrier, evict the existing row cache for this row,
-        // as it becomes invalid after the mutation
-        evictRow(key);
-      });
+      rowCacheKeys.forEach(this::startRowMutation);
 
       return execute(operation);
     } finally {
