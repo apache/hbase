@@ -69,21 +69,17 @@ public final class MobFileCleanupUtil {
     throws IOException {
     long minAgeToArchive =
       conf.getLong(MobConstants.MIN_AGE_TO_ARCHIVE_KEY, MobConstants.DEFAULT_MIN_AGE_TO_ARCHIVE);
-    // We check only those MOB files, which creation time is less
-    // than maxCreationTimeToArchive. This is a current time - 1h. 1 hour gap
-    // gives us full confidence that all corresponding store files will
-    // exist at the time cleaning procedure begins and will be examined.
-    // So, if MOB file creation time is greater than this maxTimeToArchive,
-    // this will be skipped and won't be archived.
-    long maxCreationTimeToArchive = EnvironmentEdgeManager.currentTime() - minAgeToArchive;
+    // Skip MOB files modified within the minimum age window to give the corresponding store
+    // files time to become visible before checking their MOB references.
+    long maxModificationTimeToArchive = EnvironmentEdgeManager.currentTime() - minAgeToArchive;
     TableDescriptor htd = admin.getDescriptor(table);
     List<ColumnFamilyDescriptor> list = MobUtils.getMobColumnFamilies(htd);
     if (list.size() == 0) {
       LOG.info("Skipping non-MOB table [{}]", table);
       return;
     } else {
-      LOG.info("Only MOB files whose creation time older than {} will be archived, table={}",
-        new Date(maxCreationTimeToArchive), table);
+      LOG.info("Only MOB files with a modification time older than {} can be archived, table={}",
+        new Date(maxModificationTimeToArchive), table);
     }
 
     FileSystem fs = FileSystem.get(conf);
@@ -184,13 +180,13 @@ public final class MobFileCleanupUtil {
     // Now scan MOB directories and find MOB files with no references to them
     for (ColumnFamilyDescriptor hcd : list) {
       checkColumnFamilyDescriptor(conf, table, fs, admin, hcd, regionNames, allActiveMobFileName,
-        maxCreationTimeToArchive);
+        maxModificationTimeToArchive);
     }
   }
 
   private static void checkColumnFamilyDescriptor(Configuration conf, TableName table,
     FileSystem fs, Admin admin, ColumnFamilyDescriptor hcd, Set<String> regionNames,
-    Set<String> allActiveMobFileName, long maxCreationTimeToArchive) throws IOException {
+    Set<String> allActiveMobFileName, long maxModificationTimeToArchive) throws IOException {
     List<Path> toArchive = new ArrayList<Path>();
     String family = hcd.getNameAsString();
     Path dir = MobUtils.getMobFamilyPath(conf, table, family);
@@ -205,14 +201,12 @@ public final class MobFileCleanupUtil {
         // MOB belonged to a region no longer hosted and is not referenced by any store file.
         // After a split or merge, the children keep referencing the MOB files of the parent
         // regions until the MOB cells are rewritten by a MOB compaction.
-        long creationTime = fs.getFileStatus(p).getModificationTime();
-        if (creationTime < maxCreationTimeToArchive) {
-          LOG.trace("Archiving MOB file {} creation time={}", p,
-            (fs.getFileStatus(p).getModificationTime()));
+        long modificationTime = lfs.getModificationTime();
+        if (modificationTime < maxModificationTimeToArchive) {
+          LOG.trace("Archiving MOB file {} modification time={}", p, modificationTime);
           toArchive.add(p);
         } else {
-          LOG.trace("Skipping fresh file: {}. Creation time={}", p,
-            fs.getFileStatus(p).getModificationTime());
+          LOG.trace("Skipping fresh file: {}. Modification time={}", p, modificationTime);
         }
       } else {
         LOG.trace("Keeping MOB file with existing region or active reference: {}", p);
