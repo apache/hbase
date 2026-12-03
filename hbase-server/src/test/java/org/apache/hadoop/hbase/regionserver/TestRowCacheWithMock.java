@@ -201,8 +201,6 @@ public class TestRowCacheWithMock {
 
     // rowCache.mutateWithRowCacheBarrier must run real code so internal calls are recorded
     Mockito.doCallRealMethod().when(rowCache).mutateWithRowCacheBarrier(Mockito.any(HRegion.class),
-      Mockito.any(byte[].class), Mockito.any());
-    Mockito.doCallRealMethod().when(rowCache).mutateWithRowCacheBarrier(Mockito.any(HRegion.class),
       Mockito.anyList(), Mockito.any());
 
     InOrder inOrder;
@@ -210,7 +208,7 @@ public class TestRowCacheWithMock {
     // Put
     Mockito.doAnswer(invocation -> {
       Put arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).put(put1);
     Mockito.clearInvocations(rowCache);
@@ -225,7 +223,7 @@ public class TestRowCacheWithMock {
     // Delete
     Mockito.doAnswer(invocation -> {
       Delete arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).delete(del);
     inOrder = Mockito.inOrder(rowCache);
@@ -240,7 +238,7 @@ public class TestRowCacheWithMock {
     // Append
     Mockito.doAnswer(invocation -> {
       Append arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).append(append);
     inOrder = Mockito.inOrder(rowCache);
@@ -255,7 +253,7 @@ public class TestRowCacheWithMock {
     // Increment
     Mockito.doAnswer(invocation -> {
       Increment arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).increment(increment);
     inOrder = Mockito.inOrder(rowCache);
@@ -270,29 +268,13 @@ public class TestRowCacheWithMock {
     // CheckAndMutate
     Mockito.doAnswer(invocation -> {
       CheckAndMutate c = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, c.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of((Mutation) c.getAction()), () -> null);
       return null;
     }).when(region).checkAndMutate(Mockito.any(CheckAndMutate.class), Mockito.anyLong(),
       Mockito.anyLong());
     Mockito.clearInvocations(rowCache);
     inOrder = Mockito.inOrder(rowCache);
     region.checkAndMutate(checkAndMutate, 0, 0);
-    // Verify the sequence of method calls
-    inOrder.verify(rowCache, Mockito.times(1)).createRowLevelBarrier(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).evictRow(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).execute(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).removeRowLevelBarrier(Mockito.any());
-
-    // RowMutations
-    Mockito.doAnswer(invocation -> {
-      List<Mutation> muts = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, muts, () -> null);
-      return null;
-    }).when(region).checkAndMutate(Mockito.anyList(), Mockito.any(CheckAndMutate.class),
-      Mockito.anyLong(), Mockito.anyLong());
-    Mockito.clearInvocations(rowCache);
-    inOrder = Mockito.inOrder(rowCache);
-    region.checkAndMutate(mutations, checkAndMutate, 0, 0);
     // Verify the sequence of method calls
     inOrder.verify(rowCache, Mockito.times(1)).createRowLevelBarrier(Mockito.any());
     inOrder.verify(rowCache, Mockito.times(1)).evictRow(Mockito.any());

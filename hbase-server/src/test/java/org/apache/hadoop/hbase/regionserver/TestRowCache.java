@@ -37,6 +37,7 @@ import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.CompatibilityFactory;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.SingleProcessHBaseCluster;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Admin;
@@ -47,6 +48,7 @@ import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
 import org.apache.hadoop.hbase.client.Delete;
 import org.apache.hadoop.hbase.client.Get;
+import org.apache.hadoop.hbase.client.Mutation;
 import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Row;
@@ -336,7 +338,7 @@ public class TestRowCache {
     cam = CheckAndMutate.newBuilder(rowKey).ifEquals(CF1, Q2, "00".getBytes()).build(put2);
     camResult = table.checkAndMutate(cam);
     assertFalse(camResult.isSuccess());
-    assertNull(rowCache.getRow(rowCacheKey));
+    assertNotNull(rowCache.getRow(rowCacheKey));
 
     // Validate that the row cache is populated
     result = table.get(get);
@@ -558,5 +560,52 @@ public class TestRowCache {
     get = new Get(rowKey);
     table.get(get);
     assertNotNull(rowCache.getRow(rowCacheKey));
+  }
+
+  @Test
+  public void testBatchOfRowsInvalidatesEveryRow() throws IOException {
+    byte[][] rowKeys = { "row1".getBytes(), "row2".getBytes() };
+    for (byte[] rowKey : rowKeys) {
+      table.put(new Put(rowKey).addColumn(CF1, Q1, "old".getBytes()));
+    }
+    admin.flush(tableName);
+    for (byte[] rowKey : rowKeys) {
+      table.get(new Get(rowKey));
+      assertNotNull(rowCache.getRow(new RowCacheKey(region, rowKey)));
+    }
+
+    // Both rows go to the region in one batch
+    List<Put> puts = new ArrayList<>();
+    for (byte[] rowKey : rowKeys) {
+      puts.add(new Put(rowKey).addColumn(CF1, Q1, "new".getBytes()));
+    }
+    table.put(puts);
+
+    for (byte[] rowKey : rowKeys) {
+      assertNull(rowCache.getRow(new RowCacheKey(region, rowKey)));
+      assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+    }
+  }
+
+  @Test
+  public void testMutateRowsWithLocks() throws IOException {
+    byte[] rowKey = "row".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, rowKey);
+
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "v1".getBytes()));
+    admin.flush(tableName);
+
+    // Populate the row cache
+    table.get(new Get(rowKey));
+    assertNotNull(rowCache.getRow(rowCacheKey));
+
+    // Mutate the row in the way MultiRowMutationEndpoint does
+    Put put = new Put(rowKey).addColumn(CF1, Q1, "v2".getBytes());
+    region.mutateRowsWithLocks(List.<Mutation> of(put), List.of(rowKey), HConstants.NO_NONCE,
+      HConstants.NO_NONCE);
+
+    // The row cache is invalidated, so the next get returns the new value
+    assertNull(rowCache.getRow(rowCacheKey));
+    assertArrayEquals("v2".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
   }
 }

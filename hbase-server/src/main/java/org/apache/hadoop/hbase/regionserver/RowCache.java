@@ -92,29 +92,6 @@ public class RowCache {
     rowCacheStrategy = ReflectionUtils.newInstance(strategyClass, conf);
   }
 
-  <R> R mutateWithRowCacheBarrier(HRegion region, byte[] row, RowOperation<R> operation)
-    throws IOException {
-    if (!region.isRowCacheEnabled()) {
-      return operation.execute();
-    }
-
-    RowCacheKey key = new RowCacheKey(region, row);
-    try {
-      // Creates a barrier that prevents the row cache from being populated for this row
-      // during mutation. Reads for the row can instead be served from HFiles or the block cache.
-      createRowLevelBarrier(key);
-
-      // After creating the barrier, evict the existing row cache for this row,
-      // as it becomes invalid after the mutation
-      evictRow(key);
-
-      return execute(operation);
-    } finally {
-      // Remove the barrier after mutation to allow the row cache to be populated again
-      removeRowLevelBarrier(key);
-    }
-  }
-
   /**
    * Remove the barrier after mutation to allow the row cache to be populated again
    * @param key the cache key of the row

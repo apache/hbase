@@ -681,7 +681,7 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
           result = region.getCoprocessorHost().preCheckAndMutate(checkAndMutate);
         }
         if (result == null) {
-          result = region.checkAndMutate(mutations, checkAndMutate, nonceGroup, nonce);
+          result = region.checkAndMutate(checkAndMutate, nonceGroup, nonce);
           if (region.getCoprocessorHost() != null) {
             result = region.getCoprocessorHost().postCheckAndMutate(checkAndMutate, result);
           }

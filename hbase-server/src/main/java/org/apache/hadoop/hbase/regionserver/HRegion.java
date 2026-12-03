@@ -4920,12 +4920,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     // checkAndMutate.
     // * coprocessor calls (see ex. BulkDeleteEndpoint).
     // So nonces are not really ever used by HBase. They could be by coprocs, and checkAnd...
-    if (rowCache == null) {
-      return batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce));
-    }
-
-    return rowCache.mutateWithRowCacheBarrier(this, Arrays.asList(mutations),
-      () -> batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce)));
+    return batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce));
   }
 
   @Override
@@ -4992,6 +4987,21 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * @throws IOException if an IO problem is encountered
    */
   private OperationStatus[] batchMutate(BatchOperation<?> batchOp) throws IOException {
+    if (rowCache == null || !isRowCacheEnabled()) {
+      return batchMutateWithoutRowCacheBarrier(batchOp);
+    }
+    // Every row mutation of the region goes through here, so the row cache barriers are created
+    // here rather than in each public method
+    List<Mutation> mutations = new ArrayList<>(batchOp.size());
+    for (int i = 0; i < batchOp.size(); i++) {
+      mutations.add(batchOp.getMutation(i));
+    }
+    return rowCache.mutateWithRowCacheBarrier(this, mutations,
+      () -> batchMutateWithoutRowCacheBarrier(batchOp));
+  }
+
+  private OperationStatus[] batchMutateWithoutRowCacheBarrier(BatchOperation<?> batchOp)
+    throws IOException {
     boolean initialized = false;
     batchOp.startRegionOperation();
     try {
@@ -5224,24 +5234,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   public CheckAndMutateResult checkAndMutate(CheckAndMutate checkAndMutate, long nonceGroup,
     long nonce) throws IOException {
-    return TraceUtil.trace(() -> {
-      if (rowCache == null) {
-        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
-      }
-      return rowCache.mutateWithRowCacheBarrier(this, checkAndMutate.getRow(),
-        () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    }, () -> createRegionSpan("Region.checkAndMutate"));
-  }
-
-  public CheckAndMutateResult checkAndMutate(List<Mutation> mutations,
-    CheckAndMutate checkAndMutate, long nonceGroup, long nonce) throws IOException {
-    return TraceUtil.trace(() -> {
-      if (rowCache == null) {
-        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
-      }
-      return rowCache.mutateWithRowCacheBarrier(this, mutations,
-        () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    }, () -> createRegionSpan("Region.checkAndMutate"));
+    return TraceUtil.trace(() -> checkAndMutateInternal(checkAndMutate, nonceGroup, nonce),
+      () -> createRegionSpan("Region.checkAndMutate"));
   }
 
   private CheckAndMutateResult checkAndMutateInternal(CheckAndMutate checkAndMutate,
@@ -5439,16 +5433,6 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   private OperationStatus mutate(Mutation mutation, boolean atomic, long nonceGroup, long nonce)
     throws IOException {
-    if (rowCache == null) {
-      return this.mutateInternal(mutation, atomic, nonceGroup, nonce);
-    }
-
-    return rowCache.mutateWithRowCacheBarrier(this, mutation.getRow(),
-      () -> this.mutateInternal(mutation, atomic, nonceGroup, nonce));
-  }
-
-  private OperationStatus mutateInternal(Mutation mutation, boolean atomic, long nonceGroup,
-    long nonce) throws IOException {
     OperationStatus[] status =
       this.batchMutate(new Mutation[] { mutation }, atomic, nonceGroup, nonce);
     if (status[0].getOperationStatusCode().equals(OperationStatusCode.SANITY_CHECK_FAILURE)) {
