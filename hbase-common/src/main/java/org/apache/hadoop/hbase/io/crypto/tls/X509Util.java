@@ -281,10 +281,6 @@ public final class X509Util {
       sslContextBuilder.ciphers(Arrays.asList(cipherSuites));
     }
 
-    // Override BoringSSL's default key exchange groups, to ensure post-quantum protection
-    sslContextBuilder.option(OpenSslContextOption.GROUPS,
-      new String[] { "X25519MLKEM768", "P-384", "X25519", "P-256" });
-
     return sslContextBuilder.build();
   }
 
@@ -301,6 +297,9 @@ public final class X509Util {
     if (openSslEnabled && OpenSsl.isAvailable()) {
       LOG.debug("Using netty-tcnative to accelerate SSL handling");
       sslContextBuilder.sslProvider(SslProvider.OPENSSL);
+      // Override BoringSSL's default key exchange groups, to ensure post-quantum protection
+      sslContextBuilder.option(OpenSslContextOption.GROUPS,
+        new String[] { "X25519MLKEM768", "P-384", "X25519", "P-256" });
       return true;
     } else {
       LOG.debug("Using default JDK SSL provider because netty-tcnative is not {}",
@@ -362,10 +361,6 @@ public final class X509Util {
       sslContextBuilder.ciphers(Arrays.asList(cipherSuites));
     }
     sslContextBuilder.clientAuth(clientAuth.toNettyClientAuth());
-
-    // Override BoringSSL's default key exchange groups, to ensure post-quantum protection
-    sslContextBuilder.option(OpenSslContextOption.GROUPS,
-      new String[] { "X25519MLKEM768", "P-384", "X25519", "P-256" });
 
     return sslContextBuilder.build();
   }
