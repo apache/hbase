@@ -51,7 +51,7 @@
               <exclude>org.jruby:jruby-complete</exclude>
               <exclude>com.sun.jersey:*</exclude>
               <exclude>com.sun.jersey.contribs:*</exclude>
-              <exclude>jline:jline</exclude>
+              <exclude>org.jline:jline</exclude>
               <exclude>junit:junit</exclude>
               <exclude>com.github.stephenc.findbugs:findbugs-annotations</exclude>
               <exclude>commons-logging:commons-logging</exclude>
@@ -114,6 +114,12 @@
       <outputDirectory>lib/ruby</outputDirectory>
       <includes>
         <include>org.jruby:jruby-complete</include>
+      </includes>
+    </dependencySet>
+    <dependencySet>
+      <outputDirectory>lib/zkcli</outputDirectory>
+      <includes>
+        <include>org.jline:jline</include>
       </includes>
     </dependencySet>
     <!-- Include third party dependencies the shaded clients expose in the lib directory
