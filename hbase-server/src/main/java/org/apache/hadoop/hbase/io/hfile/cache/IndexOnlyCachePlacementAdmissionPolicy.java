@@ -31,7 +31,7 @@ import org.apache.yetus.audience.InterfaceAudience;
  * </p>
  */
 @InterfaceAudience.Private
-public class IndexOnlyCachePlacementAdmissionPolicy
+public final class IndexOnlyCachePlacementAdmissionPolicy
   extends DefaultHBaseCachePlacementAdmissionPolicy {
 
   public static final IndexOnlyCachePlacementAdmissionPolicy INSTANCE =

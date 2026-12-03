@@ -72,7 +72,7 @@ public class ClientSideRegionScanner extends AbstractClientScanner {
     region.setRestoredRegion(true);
     // non RS process does not have a block cache, and this a client side scanner,
     // create one for MapReduce jobs to cache the INDEX block by setting to use
-    // LruBlockCache with IndexOnlyCachePlacementAdmissionPolicy
+    // LruCacheEngine with IndexOnlyCachePlacementAdmissionPolicy
     // and set a value to HBASE_CLIENT_SCANNER_BLOCK_CACHE_SIZE_KEY
     conf.set(BlockCacheFactory.BLOCKCACHE_POLICY_KEY, "IndexOnlyLRU");
     conf.setIfUnset(HConstants.HFILE_ONHEAP_BLOCK_CACHE_FIXED_SIZE_KEY,
