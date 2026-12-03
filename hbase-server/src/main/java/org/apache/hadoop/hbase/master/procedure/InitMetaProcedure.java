@@ -48,6 +48,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.InitMetaState;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.InitMetaStateData;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.ProcedureProtos;
@@ -65,15 +66,28 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
 
   private RetryCounter retryCounter;
 
+  /**
+   * The meta table name of the cluster being bootstrapped. The scheduler calls
+   * {@link #getTableName()} without a {@link MasterProcedureEnv}, so the name is passed in at
+   * construction and persisted with the procedure state, rather than resolved from the env.
+   */
+  private TableName metaTableName;
+
+  /**
+   * Used by the procedure framework when reloading the procedure from the procedure store.
+   * {@link #deserializeStateData(ProcedureStateSerializer)} then restores the meta table name.
+   */
+  public InitMetaProcedure() {
+    this(TableName.META_TABLE_NAME);
+  }
+
+  public InitMetaProcedure(TableName metaTableName) {
+    this.metaTableName = metaTableName;
+  }
+
   @Override
   public TableName getTableName() {
-    // Called by the procedure framework without a MasterProcedureEnv, so the dynamically-resolved
-    // meta table name is not reachable here. The returned value is used for lock routing (the
-    // MasterProcedureScheduler routes anything matching TableName.isMetaTableName() to the single
-    // meta lock queue, so a custom-suffix meta still coordinates correctly) and for operator-
-    // facing logging. The actual meta region creation in writeFsLayout / INIT_META_ASSIGN_META
-    // uses the dynamic name via env.getMetaTableName().
-    return TableName.META_TABLE_NAME;
+    return metaTableName;
   }
 
   @Override
@@ -110,14 +124,14 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
         case INIT_META_WRITE_FS_LAYOUT:
           Configuration conf = env.getMasterConfiguration();
           Path rootDir = CommonFSUtils.getRootDir(conf);
-          TableDescriptor td = writeFsLayout(rootDir, env, env.getMetaTableName());
+          TableDescriptor td = writeFsLayout(rootDir, env, metaTableName);
           env.getMasterServices().getTableDescriptors().update(td, true);
           setNextState(InitMetaState.INIT_META_ASSIGN_META);
           return Flow.HAS_MORE_STATE;
         case INIT_META_ASSIGN_META:
           LOG.info("Going to assign meta");
           addChildProcedure(env.getAssignmentManager().createAssignProcedures(
-            Arrays.asList(RegionInfoBuilder.firstMetaRegionInfo(env.getMetaTableName()))));
+            Arrays.asList(RegionInfoBuilder.firstMetaRegionInfo(metaTableName))));
           setNextState(InitMetaState.INIT_META_CREATE_NAMESPACES);
           return Flow.HAS_MORE_STATE;
         case INIT_META_CREATE_NAMESPACES:
@@ -184,13 +198,19 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
   @Override
   protected void serializeStateData(ProcedureStateSerializer serializer) throws IOException {
     super.serializeStateData(serializer);
-    serializer.serialize(InitMetaStateData.getDefaultInstance());
+    serializer.serialize(InitMetaStateData.newBuilder()
+      .setTableName(ProtobufUtil.toProtoTableName(metaTableName)).build());
   }
 
   @Override
   protected void deserializeStateData(ProcedureStateSerializer serializer) throws IOException {
     super.deserializeStateData(serializer);
-    serializer.deserialize(InitMetaStateData.class);
+    InitMetaStateData data = serializer.deserialize(InitMetaStateData.class);
+    // Absent when written by a version that did not persist it. Such a version always bootstrapped
+    // the meta table under the static name, so keep the default set by the no-arg constructor.
+    if (data.hasTableName()) {
+      metaTableName = ProtobufUtil.toTableName(data.getTableName());
+    }
   }
 
   @Override

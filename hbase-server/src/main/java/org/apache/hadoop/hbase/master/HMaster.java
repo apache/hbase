@@ -1158,7 +1158,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
       initMetaProc = optProc.get();
     } else if (!this.assignmentManager.getRegionStates().hasTableRegionStates(getMetaTableName())) {
       // schedule an init meta procedure if meta has not been deployed yet
-      initMetaProc = new InitMetaProcedure();
+      initMetaProc = new InitMetaProcedure(getMetaTableName());
       procedureExecutor.submitProcedure(initMetaProc);
     }
 

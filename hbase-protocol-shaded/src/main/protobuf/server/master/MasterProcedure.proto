@@ -595,6 +595,9 @@ enum InitMetaState {
 }
 
 message InitMetaStateData {
+  // The meta table name of the cluster being bootstrapped. Absent when the procedure was written by
+  // a version that did not persist it; the deserializer then falls back to the static default.
+  optional TableName table_name = 1;
 }
 
 message TransitPeerSyncReplicationStateStateData {
