@@ -364,6 +364,32 @@ public class RowCache {
     region.setRowCacheSeqNum(nextRowCacheSeqNum());
   }
 
+  /**
+   * Runs an operation that changes the store files of a region outside mutations, such as a bulk
+   * load or a refresh of the store files. The row cache of the region is not populated during the
+   * operation, and the rows cached before or during the operation are not served afterwards.
+   */
+  <R> R mutateRegionWithRowCacheBarrier(HRegion region, RowOperation<R> operation)
+    throws IOException {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
+      return operation.execute();
+    }
+    String encodedRegionName = region.getRegionInfo().getEncodedName();
+    createRegionLevelBarrier(encodedRegionName);
+    try {
+      // We do not invalidate the entire row cache directly, as it contains a large number of
+      // entries and takes a long time. Instead, we change rowCacheSeqNum, which is used when
+      // constructing a RowCacheKey, thereby making the existing row cache entries stale.
+      increaseRowCacheSeqNum(region);
+      return execute(operation);
+    } finally {
+      // A Get that started during the operation may have read the region before the store files
+      // changed, so make the row cache entries it creates stale as well
+      increaseRowCacheSeqNum(region);
+      removeRegionLevelBarrier(encodedRegionName);
+    }
+  }
+
   void removeRegionLevelBarrier(String encodedRegionName) {
     regionLevelBarrierMap.computeIfPresent(encodedRegionName, (k, counter) -> {
       int remaining = counter.decrementAndGet();

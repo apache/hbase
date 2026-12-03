@@ -34,7 +34,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CompatibilityFactory;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
@@ -57,13 +65,19 @@ import org.apache.hadoop.hbase.client.RowMutations;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
+import org.apache.hadoop.hbase.coprocessor.ObserverContext;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
+import org.apache.hadoop.hbase.coprocessor.RegionObserver;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
 import org.apache.hadoop.hbase.test.MetricsAssertHelper;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
+import org.apache.hadoop.hbase.tool.BulkLoadHFilesTool;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.ManualEnvironmentEdge;
+import org.apache.hadoop.hbase.util.Pair;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -699,5 +713,157 @@ public class TestRowCache {
 
     // The old value read by the get is not cached
     assertArrayEquals("v2".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+  }
+
+  /**
+   * Runs {@link #onPreCommitStoreFile} when a bulk load is about to add its files, after the row
+   * cache sequence number of the region has been increased.
+   */
+  public static class BulkLoadHook implements RegionCoprocessor, RegionObserver {
+    static volatile Runnable onPreCommitStoreFile;
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public void preCommitStoreFile(ObserverContext<? extends RegionCoprocessorEnvironment> ctx,
+      byte[] family, List<Pair<Path, Path>> pairs) {
+      Runnable hook = onPreCommitStoreFile;
+      if (hook != null) {
+        hook.run();
+      }
+    }
+  }
+
+  @Test
+  public void testGetDuringBulkLoadDoesNotCacheStaleRow() throws Exception {
+    addCoprocessor(BulkLoadHook.class);
+
+    byte[] rowKey = TestHRegionServerBulkLoad.rowkey(0);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "old".getBytes()));
+    admin.flush(tableName);
+
+    // Bulk load a single family, so that the bulk load does not take the region write lock that
+    // the get waiting below would block
+    Path dir = TEST_UTIL.getDataTestDirOnTestFS(tableName.getNameAsString());
+    TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(),
+      new Path(new Path(dir, Bytes.toString(CF1)), "hfile"), CF1, Q1, "new".getBytes(), 1);
+
+    // A get that starts during the bulk load reads the row before the bulk-loaded file is added,
+    // and populates the row cache after the bulk load has finished
+    CountDownLatch getReachedCache = new CountDownLatch(1);
+    CountDownLatch bulkLoadFinished = new CountDownLatch(1);
+    RowCache spy = Mockito.spy(rowCache);
+    Mockito.doAnswer(invocation -> {
+      getReachedCache.countDown();
+      bulkLoadFinished.await();
+      return invocation.callRealMethod();
+    }).when(spy).cache(Mockito.<List<Cell>> any(), Mockito.any(RowCacheKey.class), Mockito.any());
+    region.setRowCache(spy);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    AtomicReference<Future<Result>> getDuringBulkLoad = new AtomicReference<>();
+    BulkLoadHook.onPreCommitStoreFile = () -> {
+      BulkLoadHook.onPreCommitStoreFile = null;
+      getDuringBulkLoad.set(executor.submit(() -> table.get(new Get(rowKey))));
+      try {
+        getReachedCache.await();
+      } catch (InterruptedException e) {
+        throw new RuntimeException(e);
+      }
+    };
+    try {
+      new BulkLoadHFilesTool(TEST_UTIL.getConfiguration()).bulkLoad(tableName, dir);
+      bulkLoadFinished.countDown();
+      assertArrayEquals("old".getBytes(), getDuringBulkLoad.get().get().getValue(CF1, Q1));
+    } finally {
+      BulkLoadHook.onPreCommitStoreFile = null;
+      bulkLoadFinished.countDown();
+      region.setRowCache(rowCache);
+      executor.shutdownNow();
+    }
+
+    // The old row read during the bulk load is not served from the row cache
+    assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testGetAfterBulkLoadAddsFilesDoesNotServeCachedRow() throws Exception {
+    byte[] rowKey = TestHRegionServerBulkLoad.rowkey(0);
+    cacheOldRow(rowKey);
+    HStore store = region.getStore(CF1);
+    int storeFileCount = store.getStorefilesCount();
+
+    Path dir = TEST_UTIL.getDataTestDirOnTestFS(tableName.getNameAsString());
+    TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(),
+      new Path(new Path(dir, Bytes.toString(CF1)), "hfile"), CF1, Q1, "new".getBytes(), 1);
+
+    // A get after the bulk-loaded file is added, before the bulk load finishes, reads the new row
+    // rather than the row cached before the bulk load. No coprocessor hook runs at that point, so
+    // the get runs when the row cache sequence number is changed after the file is added.
+    AtomicReference<Result> getDuringBulkLoad = new AtomicReference<>();
+    RowCache spy = Mockito.spy(rowCache);
+    Mockito.doAnswer(invocation -> {
+      if (store.getStorefilesCount() > storeFileCount && getDuringBulkLoad.get() == null) {
+        getDuringBulkLoad.set(table.get(new Get(rowKey)));
+      }
+      return invocation.callRealMethod();
+    }).when(spy).increaseRowCacheSeqNum(Mockito.any(HRegion.class));
+    region.setRowCache(spy);
+    try {
+      new BulkLoadHFilesTool(TEST_UTIL.getConfiguration()).bulkLoad(tableName, dir);
+    } finally {
+      region.setRowCache(rowCache);
+    }
+    assertNotNull(getDuringBulkLoad.get());
+    assertArrayEquals("new".getBytes(), getDuringBulkLoad.get().getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testBulkLoadCalledOnRegionInvalidatesRowCache() throws Exception {
+    byte[] rowKey = TestHRegionServerBulkLoad.rowkey(0);
+    cacheOldRow(rowKey);
+
+    // A coprocessor can bulk load through the region without the RPC of the region server
+    Path hfile = new Path(TEST_UTIL.getDataTestDirOnTestFS(tableName.getNameAsString()), "hfile");
+    TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(), hfile, CF1, Q1,
+      "new".getBytes(), 1);
+    region.bulkLoadHFiles(List.of(new Pair<>(CF1, hfile.toString())), true, null);
+
+    assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testRefreshStoreFilesCalledOnStoreInvalidatesRowCache() throws Exception {
+    byte[] rowKey = TestHRegionServerBulkLoad.rowkey(0);
+    cacheOldRow(rowKey);
+
+    // A store file added to the store directory becomes visible when the store is refreshed,
+    // which a coprocessor can do without the refreshHFiles procedure
+    Path storeDir = region.getRegionFileSystem().getStoreDir(Bytes.toString(CF1));
+    TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(),
+      new Path(storeDir, UUID.randomUUID().toString().replace("-", "")), CF1, Q1, "new".getBytes(),
+      1);
+    region.getStore(CF1).refreshStoreFiles();
+
+    assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+  }
+
+  /**
+   * Writes an old value of the row to a store file and caches the row.
+   */
+  private void cacheOldRow(byte[] rowKey) throws IOException {
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "old".getBytes()));
+    admin.flush(tableName);
+    assertArrayEquals("old".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+    assertNotNull(rowCache.getRow(new RowCacheKey(region, rowKey)));
+  }
+
+  private void addCoprocessor(Class<? extends RegionCoprocessor> coprocessor) throws Exception {
+    admin.modifyTable(TableDescriptorBuilder.newBuilder(admin.getDescriptor(tableName))
+      .setCoprocessor(coprocessor.getName()).build());
+    region = TEST_UTIL.getRSForFirstRegionInTable(tableName).getRegions().stream()
+      .filter(r -> r.getRegionInfo().getTable().equals(tableName)).findFirst().orElseThrow();
   }
 }

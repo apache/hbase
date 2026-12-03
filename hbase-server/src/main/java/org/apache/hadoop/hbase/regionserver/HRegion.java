@@ -7539,6 +7539,14 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   public Map<byte[], List<Path>> bulkLoadHFiles(Collection<Pair<byte[], String>> familyPaths,
     boolean assignSeqId, BulkLoadListener bulkLoadListener, boolean copyFile,
     List<String> clusterIds, boolean replicate) throws IOException {
+    return mutateRegionWithRowCacheBarrier(() -> bulkLoadHFilesInternal(familyPaths, assignSeqId,
+      bulkLoadListener, copyFile, clusterIds, replicate));
+  }
+
+  private Map<byte[], List<Path>> bulkLoadHFilesInternal(
+    Collection<Pair<byte[], String>> familyPaths, boolean assignSeqId,
+    BulkLoadListener bulkLoadListener, boolean copyFile, List<String> clusterIds, boolean replicate)
+    throws IOException {
     long seqId = -1;
     Map<byte[], List<Path>> storeFiles = new TreeMap<>(Bytes.BYTES_COMPARATOR);
     Map<String, Long> storeFilesSizes = new HashMap<>();
@@ -8990,6 +8998,18 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   @Override
   public boolean isRowCacheEnabled() {
     return isRowCacheEnabled;
+  }
+
+  /**
+   * Runs an operation that changes the store files of the region without mutations, such as a bulk
+   * load or a refresh of the store files, so that the row cache does not serve the rows cached
+   * before the change.
+   */
+  <R> R mutateRegionWithRowCacheBarrier(RowCache.RowOperation<R> operation) throws IOException {
+    if (rowCache == null) {
+      return operation.execute();
+    }
+    return rowCache.mutateRegionWithRowCacheBarrier(this, operation);
   }
 
   /**

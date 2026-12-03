@@ -53,13 +53,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
-import org.apache.hbase.thirdparty.com.google.protobuf.ByteString;
-import org.apache.hbase.thirdparty.com.google.protobuf.RpcController;
-import org.apache.hbase.thirdparty.com.google.protobuf.ServiceException;
-
-import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos;
-import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
-
 @Tag(RegionServerTests.TAG)
 @Tag(SmallTests.TAG)
 public class TestRowCacheWithMock {
@@ -154,7 +147,7 @@ public class TestRowCacheWithMock {
   }
 
   @Test
-  public void testMutate() throws IOException, ServiceException {
+  public void testMutate() throws IOException {
     // Mocking RowCache and its dependencies
     TableDescriptor tableDescriptor = Mockito.mock(TableDescriptor.class);
 
@@ -177,11 +170,6 @@ public class TestRowCacheWithMock {
     Mockito.when(region.getBlockCache()).thenReturn(Mockito.mock(BlockCache.class));
     Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
     Mockito.when(region.getRegionServerServices()).thenReturn(rss);
-
-    RSRpcServices rsRpcServices = Mockito.mock(RSRpcServices.class);
-    Mockito.when(rsRpcServices.getRegion(Mockito.any())).thenReturn(region);
-
-    RpcController rpcController = Mockito.mock(RpcController.class);
 
     CheckAndMutate checkAndMutate = CheckAndMutate.newBuilder("row".getBytes())
       .ifEquals("CF".getBytes(), "q1".getBytes(), "v1".getBytes()).build(new Put("row".getBytes()));
@@ -297,18 +285,17 @@ public class TestRowCacheWithMock {
     inOrder.verify(rowCache, Mockito.times(1)).execute(Mockito.any());
     inOrder.verify(rowCache, Mockito.times(1)).removeRowLevelBarrier(Mockito.any());
 
-    // Bulkload
-    HBaseProtos.RegionSpecifier regionSpecifier = HBaseProtos.RegionSpecifier.newBuilder()
-      .setType(HBaseProtos.RegionSpecifier.RegionSpecifierType.REGION_NAME)
-      .setValue(ByteString.copyFrom("region".getBytes())).build();
-    ClientProtos.BulkLoadHFileRequest bulkLoadRequest =
-      ClientProtos.BulkLoadHFileRequest.newBuilder().setRegion(regionSpecifier).build();
-    Mockito.doCallRealMethod().when(rsRpcServices).bulkLoadHFile(rpcController, bulkLoadRequest);
+    // Bulkload and refresh of store files
+    @SuppressWarnings("unchecked")
+    RowCache.RowOperation<Void> regionOperation = Mockito.mock(RowCache.RowOperation.class);
     Mockito.clearInvocations(rowCache);
-    inOrder = Mockito.inOrder(rowCache);
-    rsRpcServices.bulkLoadHFile(rpcController, bulkLoadRequest);
-    // Verify the sequence of method calls
+    inOrder = Mockito.inOrder(rowCache, regionOperation);
+    rowCache.mutateRegionWithRowCacheBarrier(region, regionOperation);
+    // Verify the sequence of method calls. The sequence number is changed before and after the
+    // operation, so that rows read during the operation are not served from the row cache.
     inOrder.verify(rowCache, Mockito.times(1)).createRegionLevelBarrier(Mockito.any());
+    inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
+    inOrder.verify(regionOperation, Mockito.times(1)).execute();
     inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
     inOrder.verify(rowCache, Mockito.times(1)).removeRegionLevelBarrier(Mockito.any());
   }
@@ -419,5 +406,4 @@ public class TestRowCacheWithMock {
     rowCache.cache(List.of(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1")), keyAfter, token);
     assertNull(rowCache.getRow(keyAfter));
   }
-
 }
