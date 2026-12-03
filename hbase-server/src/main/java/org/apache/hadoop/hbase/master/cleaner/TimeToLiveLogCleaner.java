@@ -41,7 +41,7 @@ public class TimeToLiveLogCleaner extends BaseTimeToLiveFileCleaner {
   }
 
   @Override
-  protected boolean valiateFilename(Path file) {
+  protected boolean validateFilename(Path file) {
     return AbstractFSWALProvider.validateWALFilename(file.getName());
   }
 }
