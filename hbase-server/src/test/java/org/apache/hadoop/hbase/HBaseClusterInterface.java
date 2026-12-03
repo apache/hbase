@@ -388,8 +388,11 @@ public abstract class HBaseClusterInterface implements Closeable, Configurable {
    * Get the ServerName of region server serving the first hbase:meta region
    */
   public ServerName getServerHoldingMeta() throws IOException {
-    return getServerHoldingRegion(TableName.META_TABLE_NAME,
-      RegionInfoBuilder.FIRST_META_REGIONINFO.getRegionName());
+    // Resolve the meta table name from this cluster's configuration rather than the JVM-wide
+    // static, which can belong to a different cluster when several clusters share a JVM.
+    TableName metaTableName = TableName.initializeHbaseMetaTableName(getConf());
+    return getServerHoldingRegion(metaTableName,
+      RegionInfoBuilder.firstMetaRegionInfo(metaTableName).getRegionName());
   }
 
   /**

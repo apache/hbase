@@ -26,6 +26,7 @@ import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.hbase.ChoreService;
 import org.apache.hadoop.hbase.CoordinatedStateManager;
+import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableDescriptors;
 import org.apache.hadoop.hbase.TableName;
@@ -596,6 +597,15 @@ public class MockNoopMasterServices implements MasterServices {
 
   public long rollAllWALWriters(long nonceGroup, long nonce) throws IOException {
     return 0;
+  }
+
+  @Override
+  public TableName getMetaTableName() {
+    // Same contract as HMaster: never null, derived from this server's configuration.
+    Configuration conf = getConfiguration();
+    return conf != null
+      ? TableName.initializeHbaseMetaTableName(conf)
+      : TableName.initializeHbaseMetaTableName(HBaseConfiguration.create());
   }
 
   @Override

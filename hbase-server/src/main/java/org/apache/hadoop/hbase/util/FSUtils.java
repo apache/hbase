@@ -860,7 +860,20 @@ public final class FSUtils {
    * @return true if exists
    */
   public static boolean metaRegionExists(FileSystem fs, Path rootDir) throws IOException {
-    Path metaRegionDir = getRegionDirFromRootDir(rootDir, RegionInfoBuilder.FIRST_META_REGIONINFO);
+    return metaRegionExists(fs, rootDir, TableName.META_TABLE_NAME);
+  }
+
+  /**
+   * Checks if this cluster's meta region exists
+   * @param fs            file system
+   * @param rootDir       root directory of HBase installation
+   * @param metaTableName this cluster's meta table name
+   * @return true if exists
+   */
+  public static boolean metaRegionExists(FileSystem fs, Path rootDir, TableName metaTableName)
+    throws IOException {
+    Path metaRegionDir =
+      getRegionDirFromRootDir(rootDir, RegionInfoBuilder.firstMetaRegionInfo(metaTableName));
     return fs.exists(metaRegionDir);
   }
 
@@ -1140,13 +1153,30 @@ public final class FSUtils {
    *         {@code false} if it is a meta table belonging to a different cluster.
    */
   public static boolean isLocalMetaTable(Path tablePath) {
+    return isLocalMetaTable(tablePath, TableName.META_TABLE_NAME);
+  }
+
+  /**
+   * A filter to exclude meta tables belonging to foreign clusters. This is essential in a
+   * read-replica setup where multiple clusters share the same fs.
+   * @param tablePath          The Path to the table directory.
+   * @param localMetaTableName This cluster's meta table name.
+   * @return {@code true} if the path is a regular table or the cluster's own meta table.
+   *         {@code false} if it is a meta table belonging to a different cluster.
+   */
+  public static boolean isLocalMetaTable(Path tablePath, TableName localMetaTableName) {
     if (tablePath == null) {
       return false;
     }
     String dirName = tablePath.getName();
-    if (dirName.startsWith(TableName.META_TABLE_NAME.getQualifierAsString())) {
-      return TableName.valueOf(TableName.META_TABLE_NAME.getNamespaceAsString(), dirName)
-        .equals(TableName.META_TABLE_NAME);
+    TableName candidate;
+    try {
+      candidate = TableName.valueOf(localMetaTableName.getNamespaceAsString(), dirName);
+    } catch (IllegalArgumentException e) {
+      return true;
+    }
+    if (TableName.isMetaTableName(candidate)) {
+      return candidate.equals(localMetaTableName);
     }
     return true;
   }
