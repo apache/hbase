@@ -88,6 +88,7 @@ import org.apache.hadoop.hbase.regionserver.StoreFileInfo;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.IdReadWriteLock;
+import org.apache.hadoop.hbase.util.IdReadWriteLockPoolJanitor;
 import org.apache.hadoop.hbase.util.IdReadWriteLockStrongRef;
 import org.apache.hadoop.hbase.util.IdReadWriteLockWithObjectPool;
 import org.apache.hadoop.hbase.util.IdReadWriteLockWithObjectPool.ReferenceType;
@@ -137,6 +138,13 @@ public class BucketCache implements BlockCache, HeapSize {
   /** Use strong reference for offsetLock or not */
   private static final String STRONG_REF_KEY = "hbase.bucketcache.offsetlock.usestrongref";
   private static final boolean STRONG_REF_DEFAULT = false;
+
+  /**
+   * Frequency in seconds to clean up the underlying IdReadWriteLock ObjectPool (default: 10s)
+   */
+  static final String LOCK_JANITOR_PERIOD_SECONDS_CONFIG_NAME =
+    "hbase.bucketcache.lock.janitor.period.seconds";
+  private static final int DEFAULT_LOCK_JANITOR_PERIOD_SECONDS = 10;
 
   /** The cache age of blocks to check if the related file is present on any online regions. */
   static final String BLOCK_ORPHAN_GRACE_PERIOD =
@@ -268,6 +276,11 @@ public class BucketCache implements BlockCache, HeapSize {
     Executors.newScheduledThreadPool(1,
       new ThreadFactoryBuilder().setNameFormat("BucketCacheStatsExecutor").setDaemon(true).build());
 
+  /** Janitor thread schedule pool (critical cleanup, don't remove) */
+  private transient final ScheduledExecutorService janitorThreadPool =
+    Executors.newScheduledThreadPool(1,
+      new ThreadFactoryBuilder().setNameFormat("BucketCacheRWLockJanitor").setDaemon(true).build());
+
   // Allocate or free space for the block
   private transient BucketAllocator bucketAllocator;
 
@@ -292,7 +305,10 @@ public class BucketCache implements BlockCache, HeapSize {
   /** In-memory bucket size */
   private float memoryFactor;
 
-  private long bucketcachePersistInterval;
+  /** Lock janitor period in seconds */
+  private final int lockJanitorPeriod;
+
+  private volatile long bucketcachePersistInterval;
 
   private static final String FILE_VERIFY_ALGORITHM =
     "hbase.bucketcache.persistent.file.integrity.check.algorithm";
@@ -335,12 +351,18 @@ public class BucketCache implements BlockCache, HeapSize {
     Configuration conf, Map<String, HRegion> onlineRegions) throws IOException {
     Preconditions.checkArgument(blockSize > 0,
       "BucketCache capacity is set to " + blockSize + ", can not be less than 0");
+
+    // Initialize the lock pool
     boolean useStrongRef = conf.getBoolean(STRONG_REF_KEY, STRONG_REF_DEFAULT);
+    this.lockJanitorPeriod =
+      conf.getInt(LOCK_JANITOR_PERIOD_SECONDS_CONFIG_NAME, DEFAULT_LOCK_JANITOR_PERIOD_SECONDS);
     if (useStrongRef) {
       this.offsetLock = new IdReadWriteLockStrongRef<>();
     } else {
-      this.offsetLock = new IdReadWriteLockWithObjectPool<>(ReferenceType.SOFT);
+      // Optimization (low-latency): move the lock pool cleanup off the read-path
+      this.offsetLock = new IdReadWriteLockWithObjectPool<>(ReferenceType.SOFT, false);
     }
+
     this.conf = conf;
     this.algorithm = conf.get(FILE_VERIFY_ALGORITHM, DEFAULT_FILE_VERIFY_ALGORITHM);
     this.ioEngine = getIOEngineFromName(ioEngineName, capacity, persistencePath);
@@ -363,7 +385,7 @@ public class BucketCache implements BlockCache, HeapSize {
     LOG.info("Instantiating BucketCache with acceptableFactor: " + acceptableFactor
       + ", minFactor: " + minFactor + ", extraFreeFactor: " + extraFreeFactor + ", singleFactor: "
       + singleFactor + ", multiFactor: " + multiFactor + ", memoryFactor: " + memoryFactor
-      + ", useStrongRef: " + useStrongRef);
+      + ", useStrongRef: " + useStrongRef + ", lockJanitorPeriod: " + lockJanitorPeriod);
 
     this.cacheCapacity = capacity;
     this.persistencePath = persistencePath;
@@ -399,6 +421,15 @@ public class BucketCache implements BlockCache, HeapSize {
     // every five minutes.
     this.scheduleThreadPool.scheduleAtFixedRate(new StatisticsThread(this), statThreadPeriod,
       statThreadPeriod, TimeUnit.SECONDS);
+
+    // Schedule the lock pool janitor (if using Soft Refs)
+    if (!useStrongRef) {
+      this.janitorThreadPool.scheduleAtFixedRate(
+        new IdReadWriteLockPoolJanitor("BucketCache",
+          (IdReadWriteLockWithObjectPool<Long>) offsetLock),
+        lockJanitorPeriod, lockJanitorPeriod, TimeUnit.SECONDS);
+    }
+
     LOG.info("Started bucket cache; ioengine=" + ioEngineName + ", capacity="
       + StringUtils.byteDesc(capacity) + ", blockSize=" + StringUtils.byteDesc(blockSize)
       + ", writerThreadNum=" + writerThreadNum + ", writerQLen=" + writerQLen + ", persistencePath="
@@ -454,6 +485,8 @@ public class BucketCache implements BlockCache, HeapSize {
     Preconditions.checkArgument((singleFactor + multiFactor + memoryFactor) == 1,
       SINGLE_FACTOR_CONFIG_NAME + ", " + MULTI_FACTOR_CONFIG_NAME + ", and "
         + MEMORY_FACTOR_CONFIG_NAME + " segments must add up to 1.0");
+    Preconditions.checkArgument(lockJanitorPeriod > 0,
+      LOCK_JANITOR_PERIOD_SECONDS_CONFIG_NAME + " must be greater than 0");
     if (this.persistenceChunkSize <= 0) {
       persistenceChunkSize = DEFAULT_BACKING_MAP_PERSISTENCE_CHUNK_SIZE;
     }
@@ -483,7 +516,7 @@ public class BucketCache implements BlockCache, HeapSize {
 
   void startBucketCachePersisterThread() {
     LOG.info("Starting BucketCachePersisterThread");
-    cachePersister = new BucketCachePersister(this, bucketcachePersistInterval);
+    cachePersister = new BucketCachePersister(this);
     cachePersister.setDaemon(true);
     cachePersister.start();
   }
@@ -779,10 +812,13 @@ public class BucketCache implements BlockCache, HeapSize {
     boolean evictedByEvictionProcess) {
     bucketEntry.markAsEvicted();
     blocksByHFile.remove(cacheKey);
+    // putIntoBackingMap accounts every entry added to the backingMap, regardless of the IOEngine,
+    // so every entry removed from it must be decremented as well.
+    updateRegionCachedSize(cacheKey, (bucketEntry.getLength() * -1));
     if (decrementBlockNumber) {
       this.blockNumber.decrement();
       if (ioEngine.isPersistent()) {
-        fileNotFullyCached(cacheKey, bucketEntry);
+        fullyCachedFiles.remove(cacheKey.getHfileName());
       }
     }
     if (evictedByEvictionProcess) {
@@ -791,13 +827,6 @@ public class BucketCache implements BlockCache, HeapSize {
     if (ioEngine.isPersistent()) {
       setCacheInconsistent(true);
     }
-  }
-
-  private void fileNotFullyCached(BlockCacheKey key, BucketEntry entry) {
-    // Update the updateRegionCachedSize before removing the file from fullyCachedFiles.
-    // This computation should happen even if the file is not in fullyCachedFiles map.
-    updateRegionCachedSize(key, (entry.getLength() * -1));
-    fullyCachedFiles.remove(key.getHfileName());
   }
 
   public void fileCacheCompleted(Path filePath, long size) {
@@ -951,8 +980,9 @@ public class BucketCache implements BlockCache, HeapSize {
    * hbase.bucketcache.queue.addition.waittime property allows for introducing a delay in the
    * publishing of blocks for the cache writer threads during prefetch reads only (client reads
    * wouldn't get delayed). It has also been made dynamic configurable since HBASE-29249. The
-   * hbase.bucketcache.persist.intervalinmillis propperty determines the frequency for saving the
-   * persistent cache, and it has also been made dynamically configurable since HBASE-29249. The
+   * hbase.bucketcache.persist.intervalinmillis property determines the frequency for saving the
+   * persistent cache, and it has also been made dynamically configurable since HBASE-29249. The new
+   * interval applies to subsequent sleeps without interrupting a sleep already in progress. The
    * hbase.bucketcache.persistence.chunksize property determines the size of the persistent file
    * splits (due to the limitation of maximum allowed protobuff size), and it has also been made
    * dynamically configurable since HBASE-29249.
@@ -1743,7 +1773,7 @@ public class BucketCache implements BlockCache, HeapSize {
           } catch (IOException e1) {
             LOG.debug("Check for key {} failed. Evicting.", keyEntry.getKey());
             evictBlock(keyEntry.getKey());
-            fileNotFullyCached(keyEntry.getKey(), keyEntry.getValue());
+            fullyCachedFiles.remove(keyEntry.getKey().getHfileName());
           }
         }
         backingMapValidated.set(true);
@@ -1863,6 +1893,7 @@ public class BucketCache implements BlockCache, HeapSize {
     LOG.info("Disabling cache");
     cacheState = CacheState.DISABLED;
     this.scheduleThreadPool.shutdown();
+    this.janitorThreadPool.shutdown();
     for (WriterThread writerThread : writerThreads) {
       writerThread.interrupt();
     }

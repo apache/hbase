@@ -31,13 +31,16 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -103,6 +106,18 @@ public final class BackupUtils {
 
   private BackupUtils() {
     throw new AssertionError("Instantiating utility class...");
+  }
+
+  /**
+   * Returns the key under which the backup code tracks a region server. The key is the server's
+   * host:port with the hostname lowercased. WAL file names contain the lowercased hostname (see
+   * {@link ServerName#toString()}), while {@link ServerName#getAddress()} keeps the hostname's
+   * original case, so both spellings must map to the same key.
+   * @param hostAndPort host:port of a region server, in any case
+   * @return the lowercased host:port
+   */
+  public static String toHostKey(String hostAndPort) {
+    return hostAndPort.toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -194,7 +209,7 @@ public final class BackupUtils {
       } else {
         ServerName sname = AbstractFSWALProvider.getServerNameFromWALDirectoryName(p);
         if (sname != null) {
-          return sname.getAddress().toString();
+          return toHostKey(sname.getAddress().toString());
         } else {
           LOG.error("Skip log file (can't parse): " + p);
           return null;
@@ -204,6 +219,86 @@ public final class BackupUtils {
       LOG.error("Skip log file (can't parse): " + p, e);
       return null;
     }
+  }
+
+  /**
+   * Returns the log roll result of every region server that took part in the log roll that happened
+   * between reading {@code previousLogRolls} and {@code latestLogRolls}. A region server that did
+   * not take part (for example because it is offline) keeps its old roll result, which is never
+   * removed, so it is recognized by its roll result not changing.
+   * @param previousLogRolls roll results by host, read before the log roll
+   * @param latestLogRolls   roll results by host, read after the log roll
+   * @return roll results by host, for the hosts that took part in the log roll
+   */
+  public static Map<String, Long> getRolledHosts(Map<String, Long> previousLogRolls,
+    Map<String, Long> latestLogRolls) {
+    return latestLogRolls.entrySet().stream()
+      .filter(entry -> !entry.getValue().equals(previousLogRolls.get(entry.getKey())))
+      .collect(Collectors.toMap(Entry::getKey, Entry::getValue));
+  }
+
+  /**
+   * Computes the per-host log boundaries stored by a backup that has no previous boundaries to
+   * carry forward, such as a full backup. See
+   * {@link #computeLogBoundaries(Map, Map, Set, Collection, Collection)}.
+   */
+  public static Map<String, Long> computeLogBoundaries(Map<String, Long> rolledHosts,
+    Collection<String> coveredLogs, Collection<String> pendingLogs) throws IOException {
+    return computeLogBoundaries(rolledHosts, Collections.emptyMap(), Collections.emptySet(),
+      coveredLogs, pendingLogs);
+  }
+
+  /**
+   * Computes the per-host log boundaries stored by a backup. Everything up to a host's boundary is
+   * covered by backups, so later incremental backups only include that host's logs that are newer.
+   * <ul>
+   * <li>A host that took part in the backup's log roll gets its roll result.</li>
+   * <li>Any other host gets the creation time of its newest covered log, capped to just below its
+   * oldest pending log, so that pending logs are included in a later backup.</li>
+   * <li>A host without covered or pending logs keeps its previous boundary while it still has logs,
+   * and otherwise gets no boundary.</li>
+   * </ul>
+   * Capping is needed because a host's logs can still be pending while some of its newer logs are
+   * already covered, for example when a dead server's logs are split and archived out of order. As
+   * a result, the next backup includes the covered logs that are newer than the cap a second time:
+   * losing the pending logs is worse than repeating edits that are already backed up. A host is
+   * also kept while any of its logs are pending, even if none are covered, because without a
+   * boundary the next backup would treat it as unknown and skip its older logs. For the same reason
+   * a host keeps its previous boundary while it still has logs: without it, the next backup would
+   * include its logs that are already covered, which can bring back deleted data.
+   * @param rolledHosts        roll results of the hosts that took part in the log roll
+   * @param previousBoundaries boundaries stored by the previous backup
+   * @param hostsWithLogs      hosts that still have logs, whether or not this backup includes them
+   * @param coveredLogs        logs whose edits are included in the backup
+   * @param pendingLogs        logs whose edits are not to be included in the backup
+   * @return boundaries by host
+   */
+  public static Map<String, Long> computeLogBoundaries(Map<String, Long> rolledHosts,
+    Map<String, Long> previousBoundaries, Set<String> hostsWithLogs, Collection<String> coveredLogs,
+    Collection<String> pendingLogs) throws IOException {
+    Map<String, Long> otherHosts = new HashMap<>();
+    for (String log : coveredLogs) {
+      Path path = new Path(log);
+      String host = parseHostNameFromLogFile(path);
+      if (host != null && !rolledHosts.containsKey(host)) {
+        otherHosts.merge(host, getCreationTime(path), Math::max);
+      }
+    }
+    for (String log : pendingLogs) {
+      Path path = new Path(log);
+      String host = parseHostNameFromLogFile(path);
+      if (host != null && !rolledHosts.containsKey(host)) {
+        otherHosts.merge(host, getCreationTime(path) - 1, Math::min);
+      }
+    }
+    Map<String, Long> boundaries = new HashMap<>(rolledHosts);
+    boundaries.putAll(otherHosts);
+    for (Entry<String, Long> previous : previousBoundaries.entrySet()) {
+      if (hostsWithLogs.contains(previous.getKey())) {
+        boundaries.putIfAbsent(previous.getKey(), previous.getValue());
+      }
+    }
+    return boundaries;
   }
 
   /**
@@ -370,14 +465,14 @@ public final class BackupUtils {
     }
     Path parent = p.getParent();
     if (parent != null && ServerName.isFullServerName(parent.getName())) {
-      return ServerName.valueOf(parent.getName()).getAddress().toString();
+      return toHostKey(ServerName.valueOf(parent.getName()).getAddress().toString());
     }
     try {
       String urlDecodedName = URLDecoder.decode(p.getName(), "UTF8");
       Iterable<String> nameSplitsOnComma = Splitter.on(",").split(urlDecodedName);
       String host = Iterables.get(nameSplitsOnComma, 0);
       String port = Iterables.get(nameSplitsOnComma, 1);
-      return host + ":" + port;
+      return toHostKey(host + ":" + port);
     } catch (Exception e) {
       LOG.warn("Skip log file (can't parse): {}", p);
       return null;
@@ -446,16 +541,28 @@ public final class BackupUtils {
     }
   }
 
-  private static void cleanupTargetDir(BackupInfo backupInfo, Configuration conf) {
-    try {
-      // clean up the data at target directory
-      LOG.debug("Trying to cleanup up target dir : " + backupInfo.getBackupId());
-      String targetDir = backupInfo.getBackupRootDir();
-      if (targetDir == null) {
-        LOG.warn("No target directory specified for " + backupInfo.getBackupId());
-        return;
-      }
+  /**
+   * Delete the data of a backup from its target directory.
+   * @throws IOException if the backup completion marker could not be removed. In that case no data
+   *                     is deleted and the caller must not remove the backup's metadata.
+   */
+  private static void cleanupTargetDir(BackupInfo backupInfo, Configuration conf)
+    throws IOException {
+    // clean up the data at target directory
+    LOG.debug("Trying to cleanup up target dir : " + backupInfo.getBackupId());
+    String targetDir = backupInfo.getBackupRootDir();
+    if (targetDir == null) {
+      LOG.warn("No target directory specified for " + backupInfo.getBackupId());
+      return;
+    }
 
+    // Delete the completion marker before any data so that a partial delete never leaves a marker
+    // on a backup with missing tables. If this fails, propagate the error before any data or
+    // metadata is removed: the marker, data, and system table record all remain, which is
+    // consistent, and the delete operation can be retried.
+    HBackupFileSystem.deleteBackupCompleteMarker(conf, targetDir, backupInfo.getBackupId());
+
+    try {
       FileSystem outputFs = FileSystem.get(new Path(backupInfo.getBackupRootDir()).toUri(), conf);
 
       for (TableName table : backupInfo.getTables()) {
@@ -776,7 +883,7 @@ public final class BackupUtils {
         ServerName serverName = entry.getKey();
         long newHighestWALFilenum = entry.getValue();
 
-        String address = serverName.getAddress().toString();
+        String address = toHostKey(serverName.getAddress().toString());
         Long lastHighestWALFilenum = lastLogRollResult.get(address);
         if (lastHighestWALFilenum != null && lastHighestWALFilenum > newHighestWALFilenum) {
           LOG.warn("Won't update last roll log result for server {}: current = {}, new = {}",

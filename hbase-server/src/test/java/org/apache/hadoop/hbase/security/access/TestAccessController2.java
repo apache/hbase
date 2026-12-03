@@ -18,13 +18,15 @@
 package org.apache.hadoop.hbase.security.access;
 
 import static org.apache.hadoop.hbase.AuthUtil.toGroupEntry;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Coprocessor;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
@@ -37,6 +39,7 @@ import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
 import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.client.ConnectionFactory;
+import org.apache.hadoop.hbase.client.Get;
 import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.ResultScanner;
@@ -144,7 +147,8 @@ public class TestAccessController2 extends SecureTestUtil {
         new Put(TEST_ROW_3).addColumn(TEST_FAMILY_2, Q1, value1)));
     }
 
-    assertEquals(1, PermissionStorage.getTablePermissions(conf, tableName).size());
+    assertEquals(1,
+      PermissionStorage.getTablePermissions(TEST_UTIL.getConnection(), tableName).size());
     try {
       assertEquals(1,
         AccessControlClient.getUserPermissions(systemUserConnection, tableName.toString()).size());
@@ -171,8 +175,10 @@ public class TestAccessController2 extends SecureTestUtil {
     }
     deleteNamespace(TEST_UTIL, namespace);
     // Verify all table/namespace permissions are erased
-    assertEquals(0, PermissionStorage.getTablePermissions(conf, tableName).size());
-    assertEquals(0, PermissionStorage.getNamespacePermissions(conf, namespace).size());
+    assertEquals(0,
+      PermissionStorage.getTablePermissions(TEST_UTIL.getConnection(), tableName).size());
+    assertEquals(0,
+      PermissionStorage.getNamespacePermissions(TEST_UTIL.getConnection(), namespace).size());
   }
 
   @Test
@@ -201,8 +207,8 @@ public class TestAccessController2 extends SecureTestUtil {
     // Verify that owner permissions have been granted to the test user on the
     // table just created
     List<UserPermission> perms = PermissionStorage
-      .getTablePermissions(conf, testTable.getTableName()).get(testUser.getShortName());
-    assertNotNull(perms);
+      .getTablePermissions(TEST_UTIL.getConnection(), testTable.getTableName()).stream()
+      .filter(up -> up.getUser().equals(testUser.getShortName())).collect(Collectors.toList());
     assertFalse(perms.isEmpty());
     // Should be RWXCA
     assertTrue(perms.get(0).getPermission().implies(Permission.Action.READ));
@@ -481,7 +487,57 @@ public class TestAccessController2 extends SecureTestUtil {
     // Verify user from a group whose column qualifier level access has been revoked can't read the
     // data having this column family and qualifier.
     revokeFromTable(TEST_UTIL, TESTGROUP_1_NAME, tableName, TEST_FAMILY, Q1);
-    verifyDenied(TESTGROUP1_USER1, scanTableActionForGroupWithQualifierLevelAccess);
+    verifyDenied(TESTGROUP1_USER1, scanQualifierActionForGroupWithQualifierLevelAccess);
+  }
+
+  @Test
+  public void testRevokeFamilyActionKeepsTableLevelPermission() throws Throwable {
+    User user = User.createUserForTesting(conf, "revoke_family_user", new String[0]);
+
+    AccessTestAction putFamilyAction = new AccessTestAction() {
+      @Override
+      public Object run() throws Exception {
+        try (Connection connection = ConnectionFactory.createConnection(conf);
+          Table table = connection.getTable(tableName)) {
+          table.put(new Put(TEST_ROW).addColumn(TEST_FAMILY, Q1, value1));
+        }
+        return null;
+      }
+    };
+
+    AccessTestAction getFamilyAction = new AccessTestAction() {
+      @Override
+      public Object run() throws Exception {
+        try (Connection connection = ConnectionFactory.createConnection(conf);
+          Table table = connection.getTable(tableName)) {
+          table.get(new Get(TEST_ROW).addColumn(TEST_FAMILY, Q1));
+        }
+        return null;
+      }
+    };
+
+    // Client side grants: table level READ plus family level WRITE on TEST_FAMILY
+    grantOnTable(TEST_UTIL, user.getShortName(), tableName, null, null, Action.READ);
+    grantOnTable(TEST_UTIL, user.getShortName(), tableName, TEST_FAMILY, null, Action.WRITE);
+    verifyAllowed(user, getFamilyAction);
+    verifyAllowed(user, putFamilyAction);
+
+    // Client side revoke of the family level WRITE only
+    revokeFromTable(TEST_UTIL, user.getShortName(), tableName, TEST_FAMILY, null, Action.WRITE);
+
+    // Only the table level READ should remain
+    List<UserPermission> userPerms = AccessControlClient.getUserPermissions(systemUserConnection,
+      tableName.getNameAsString(), user.getShortName());
+    assertEquals(1, userPerms.size(),
+      "family level WRITE should be revoked, only the table level READ should remain");
+    TablePermission permission = (TablePermission) userPerms.get(0).getPermission();
+    assertNull(permission.getFamily(), "table level permission should be kept untouched");
+    assertArrayEquals(new Permission.Action[] { Action.READ }, permission.getActions(),
+      "table level READ should be kept untouched");
+
+    // Enforcement: reading still works, writing to the family must now be denied
+    verifyAllowed(user, getFamilyAction);
+    verifyDenied(user, putFamilyAction);
   }
 
   public static class MyAccessController extends AccessController {

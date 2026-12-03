@@ -56,7 +56,6 @@ import org.apache.hadoop.conf.Configured;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
-import org.apache.hadoop.fs.permission.FsPermission;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellUtil;
 import org.apache.hadoop.hbase.ExtendedCell;
@@ -611,9 +610,6 @@ public class BulkLoadHFilesTool extends Configured implements BulkLoadHFiles, To
     splitStoreFile(loc, getConf(), hfilePath, familyDesc, splitKey, botOut, topOut);
 
     FileSystem fs = tmpDir.getFileSystem(getConf());
-    fs.setPermission(tmpDir, FsPermission.valueOf("-rwxrwxrwx"));
-    fs.setPermission(botOut, FsPermission.valueOf("-rwxrwxrwx"));
-    fs.setPermission(topOut, FsPermission.valueOf("-rwxrwxrwx"));
 
     // Add these back at the *front* of the queue, so there's a lower
     // chance that the region will just split again before we get there.
@@ -625,7 +621,9 @@ public class BulkLoadHFilesTool extends Configured implements BulkLoadHFiles, To
     // we don't need it anymore. Clean up to save space.
     // It is not part of the original input files.
     try {
-      if (tmpDir.getName().equals(TMP_DIR)) {
+      // Preserve original input files so a new bulk load invocation can retry if loading the split
+      // outputs fails. Only delete an input which was itself produced by an earlier split.
+      if (hfilePath.getParent().getName().equals(TMP_DIR)) {
         fs.delete(hfilePath, false);
       }
     } catch (IOException e) {

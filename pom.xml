@@ -718,10 +718,10 @@
       <timezone>+8</timezone>
     </developer>
     <developer>
-      <id>cconnell</id>
+      <id>charlesconnell</id>
       <name>Charles Connell</name>
       <email>cconnell@apache.org</email>
-      <timezone>-5</timezone>
+      <timezone>-8</timezone>
     </developer>
     <developer>
       <id>chandrakambham</id>
@@ -931,7 +931,7 @@
          hbase-thirdparty. -->
     <thrift.version>0.23.0</thrift.version>
     <zookeeper.version>3.8.6</zookeeper.version>
-    <jline.version>2.11</jline.version>
+    <jline.version>3.30.17</jline.version>
     <slf4j.version>1.7.30</slf4j.version>
     <clover.version>4.0.3</clover.version>
     <jettison.version>1.5.4</jettison.version>
@@ -975,9 +975,9 @@
     <nexus-staging.version>1.7.0</nexus-staging.version>
     <!-- compression -->
     <aircompressor.version>2.0.3</aircompressor.version>
-    <brotli4j.version>1.11.0</brotli4j.version>
-    <lz4.version>1.11.1</lz4.version>
-    <snappy.version>1.1.10.4</snappy.version>
+    <brotli4j.version>1.24.0</brotli4j.version>
+    <lz4.version>1.11.4</lz4.version>
+    <snappy.version>1.1.10.12</snappy.version>
     <zstd-jni.version>1.5.7-20</zstd-jni.version>
     <!--
         Note that the version of protobuf shipped in hbase-thirdparty must match the version used
@@ -1585,9 +1585,10 @@
         </exclusions>
       </dependency>
       <dependency>
-        <groupId>jline</groupId>
+        <groupId>org.jline</groupId>
         <artifactId>jline</artifactId>
         <version>${jline.version}</version>
+        <classifier>jdk8</classifier>
       </dependency>
       <dependency>
         <groupId>org.jruby</groupId>
@@ -3661,6 +3662,11 @@
               <exclusion>
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-reload4j</artifactId>
+              </exclusion>
+              <exclusion>
+                <!-- jline comes in via hadoop-yarn-client; we ship our own jline -->
+                <groupId>org.jline</groupId>
+                <artifactId>jline</artifactId>
               </exclusion>
             </exclusions>
           </dependency>
