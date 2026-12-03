@@ -161,8 +161,10 @@ public class RowCache {
    *    - ColumnFamilyTimeRange
    *    - Consistency
    *    - MaxResultsPerColumnFamily
+   *    - MaxVersions
    *    - ReplicaId
    *    - RowOffsetPerColumnFamily
+   *    - TimeRange
    * @param get the Get request
    * @param region the Region
    * @return true if the row can be cached, false otherwise
@@ -173,8 +175,9 @@ public class RowCache {
       && get.getFilter() == null && isRetrieveAllCells(get, region) && isDefaultTtl(region)
       && get.getAttributesMap().isEmpty() && !get.isCheckExistenceOnly()
       && get.getColumnFamilyTimeRange().isEmpty() && get.getConsistency() == Consistency.STRONG
-      && get.getMaxResultsPerColumnFamily() == -1 && get.getReplicaId() == -1
-      && get.getRowOffsetPerColumnFamily() == 0 && get.getTimeRange().isAllTime();
+      && get.getMaxResultsPerColumnFamily() == -1 && get.getMaxVersions() == 1
+      && get.getReplicaId() == -1 && get.getRowOffsetPerColumnFamily() == 0
+      && get.getTimeRange().isAllTime();
   }
 
   private static boolean isRetrieveAllCells(Get get, Region region) {

@@ -608,4 +608,33 @@ public class TestRowCache {
     assertNull(rowCache.getRow(rowCacheKey));
     assertArrayEquals("v2".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
   }
+
+  @Test
+  public void testGetWithMultipleVersions() throws Exception {
+    // Keep multiple versions in CF1
+    admin.modifyColumnFamily(tableName,
+      ColumnFamilyDescriptorBuilder.newBuilder(CF1).setMaxVersions(3).build());
+    region = TEST_UTIL.getRSForFirstRegionInTable(tableName).getRegions().stream()
+      .filter(r -> r.getRegionInfo().getTable().equals(tableName)).findFirst().orElseThrow();
+
+    byte[] rowKey = "row".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, rowKey);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, 1L, "v1".getBytes()));
+    table.put(new Put(rowKey).addColumn(CF1, Q1, 2L, "v2".getBytes()));
+    admin.flush(tableName);
+
+    // A get reading multiple versions does not populate the row cache
+    Result result = table.get(new Get(rowKey).readVersions(3));
+    assertEquals(2, result.getColumnCells(CF1, Q1).size());
+    assertNull(rowCache.getRow(rowCacheKey));
+
+    // A single version get populates the row cache
+    result = table.get(new Get(rowKey));
+    assertEquals(1, result.getColumnCells(CF1, Q1).size());
+    assertNotNull(rowCache.getRow(rowCacheKey));
+
+    // A get reading multiple versions is not served from the row cache
+    result = table.get(new Get(rowKey).readVersions(3));
+    assertEquals(2, result.getColumnCells(CF1, Q1).size());
+  }
 }
