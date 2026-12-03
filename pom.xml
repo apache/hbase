@@ -619,7 +619,7 @@
          hbase-thirdparty. -->
     <thrift.version>0.23.0</thrift.version>
     <zookeeper.version>3.8.6</zookeeper.version>
-    <jline.version>2.11</jline.version>
+    <jline.version>3.30.17</jline.version>
     <slf4j.version>1.7.33</slf4j.version>
     <clover.version>4.0.3</clover.version>
     <jettison.version>1.5.4</jettison.version>
@@ -1283,9 +1283,10 @@
         </exclusions>
       </dependency>
       <dependency>
-        <groupId>jline</groupId>
+        <groupId>org.jline</groupId>
         <artifactId>jline</artifactId>
         <version>${jline.version}</version>
+        <classifier>jdk8</classifier>
       </dependency>
       <dependency>
         <groupId>org.jruby</groupId>
@@ -4174,6 +4175,11 @@
               <exclusion>
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-reload4j</artifactId>
+              </exclusion>
+              <exclusion>
+                <!-- jline comes in via hadoop-yarn-client; we ship our own jline -->
+                <groupId>org.jline</groupId>
+                <artifactId>jline</artifactId>
               </exclusion>
               <exclusion>
                 <groupId>commons-logging</groupId>
