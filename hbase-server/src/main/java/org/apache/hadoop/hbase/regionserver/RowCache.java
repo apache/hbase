@@ -135,7 +135,7 @@ public class RowCache {
 
   <R> R mutateWithRowCacheBarrier(HRegion region, List<Mutation> mutations,
     RowOperation<R> operation) throws IOException {
-    if (!region.isRowCacheEnabled()) {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
       return operation.execute();
     }
 

@@ -160,7 +160,10 @@ public class TestRowCacheWithMock {
     RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
     Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
 
-    RowCache rowCache = Mockito.mock(RowCache.class);
+    // A spy of a real RowCache, so that the row cache size enables the barriers
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = Mockito.spy(new RowCache(conf));
 
     RegionServerServices rss = Mockito.mock(RegionServerServices.class);
     Mockito.when(rss.getRowCache()).thenReturn(rowCache);
@@ -198,10 +201,6 @@ public class TestRowCacheWithMock {
 
     Mutation[] mutationArray = new Mutation[mutations.size()];
     mutations.toArray(mutationArray);
-
-    // rowCache.mutateWithRowCacheBarrier must run real code so internal calls are recorded
-    Mockito.doCallRealMethod().when(rowCache).mutateWithRowCacheBarrier(Mockito.any(HRegion.class),
-      Mockito.anyList(), Mockito.any());
 
     InOrder inOrder;
 
@@ -371,5 +370,23 @@ public class TestRowCacheWithMock {
     region.getScannerWithResults(get, scan, results, context);
     assertNotNull(rowCache.getRow(key, true));
     assertNull(rowCache.getRow(key, false));
+  }
+
+  @Test
+  public void testNoBarrierWhenRowCacheSizeIsZero() throws IOException {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.0f);
+    RowCache rowCache = Mockito.spy(new RowCache(conf));
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
+
+    // The table enables the row cache, but the row cache has no space, so mutations skip barriers
+    assertEquals("batch", rowCache.mutateWithRowCacheBarrier(region,
+      List.of(new Put("row".getBytes())), () -> "batch"));
+    Mockito.verify(rowCache, Mockito.never()).createRowLevelBarrier(Mockito.any());
+    Mockito.verify(rowCache, Mockito.never()).evictRow(Mockito.any());
   }
 }
