@@ -62,6 +62,7 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FileUtil;
+import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PathFilter;
 import org.apache.hadoop.fs.StorageType;
@@ -109,6 +110,41 @@ public final class FSUtils {
 
   private static final String THREAD_POOLSIZE = "hbase.client.localityCheck.threadPoolSize";
   private static final int DEFAULT_THREAD_POOLSIZE = 2;
+
+  private enum OpenFileSupport {
+    SUPPORTED,
+    LEGACY_OPEN,
+    TRANSPARENT
+  }
+
+  private static final ClassValue<OpenFileSupport> OPEN_FILE_SUPPORT_BY_CLASS =
+    new ClassValue<OpenFileSupport>() {
+      @Override
+      protected OpenFileSupport computeValue(Class<?> type) {
+        if (!FilterFileSystem.class.isAssignableFrom(type)) {
+          return OpenFileSupport.SUPPORTED;
+        }
+        try {
+          boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
+              != FilterFileSystem.class;
+          boolean overridesOpenFile =
+            type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
+          if (overridesOpenFile) {
+            return OpenFileSupport.SUPPORTED;
+          }
+          if (overridesOpen) {
+            LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
+              + "using legacy open() instead of the faster openFile() path", type.getName());
+            return OpenFileSupport.LEGACY_OPEN;
+          }
+          return OpenFileSupport.TRANSPARENT;
+        } catch (NoSuchMethodException e) {
+          // Both methods exist in the Hadoop version supported. Keep the fallback
+          // for an unexpected or incompatible Hadoop runtime.
+          return OpenFileSupport.LEGACY_OPEN;
+        }
+      }
+    };
 
   /** Set to true on Windows platforms */
   // currently only used in testing. TODO refactor into a test class
@@ -229,7 +265,7 @@ public final class FSUtils {
    */
   public static FSDataInputStream openForRead(FileSystem fs, Path path, FileStatus fileStatus)
     throws IOException {
-    if (fileStatus != null) {
+    if (fileStatus != null && supportsOpenFile(fs)) {
       try {
         CompletableFuture<FSDataInputStream> future =
           fs.openFile(path).withFileStatus(fileStatus).build();
@@ -262,6 +298,27 @@ public final class FSUtils {
       }
     }
     return fs.open(path);
+  }
+
+  /**
+   * Returns whether it is safe to use {@link FileSystem#openFile(Path)} without bypassing a
+   * {@link FilterFileSystem} wrapper's legacy {@link FileSystem#open(Path, int)} override.
+   */
+  private static boolean supportsOpenFile(FileSystem fs) throws IOException {
+    FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
+    while (true) {
+      OpenFileSupport support = OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
+      if (support == OpenFileSupport.SUPPORTED) {
+        return true;
+      }
+      if (support == OpenFileSupport.LEGACY_OPEN) {
+        return false;
+      }
+      effectiveFs = ((FilterFileSystem) effectiveFs).getRawFileSystem();
+      if (effectiveFs == null) {
+        return false;
+      }
+    }
   }
 
   /**
