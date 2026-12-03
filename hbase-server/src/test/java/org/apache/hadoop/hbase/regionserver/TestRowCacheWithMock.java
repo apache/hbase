@@ -77,9 +77,13 @@ public class TestRowCacheWithMock {
     byte[] rowKey = "row".getBytes();
     Get get = new Get(rowKey);
     Scan scan = new Scan(get);
-    List<Cell> results = new ArrayList<>();
 
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);
+    Mockito.when(regionScanner.next(Mockito.anyList())).thenAnswer(invocation -> {
+      invocation.<List<Cell>> getArgument(0)
+        .add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
+      return false;
+    });
 
     RpcCallContext context = Mockito.mock(RpcCallContext.class);
     // Each read scans a block
@@ -101,14 +105,14 @@ public class TestRowCacheWithMock {
     Mockito.when(region.getScanner(scan)).thenReturn(regionScanner);
     Mockito.when(region.getReadOnlyConfiguration()).thenReturn(conf);
     Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
-    Mockito.when(region.getScannerWithResults(get, scan, results, context)).thenCallRealMethod();
+    Mockito.when(region.getScannerWithResults(Mockito.any(Get.class), Mockito.any(Scan.class),
+      Mockito.anyList(), Mockito.any())).thenCallRealMethod();
 
     RowCacheKey key = new RowCacheKey(region, rowKey);
     String encodedRegionName = region.getRegionInfo().getEncodedName();
-    results.add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
 
     // Verify that row cache populated before creating a row level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key));
     assertNull(rowCache.getRowLevelBarrier(key));
 
@@ -121,7 +125,7 @@ public class TestRowCacheWithMock {
     assertEquals(1, rowCache.getRowLevelBarrier(key).get());
 
     // Verify that no row cache populated after creating a row level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNull(rowCache.getRow(key));
 
     // Remove the row level barrier
@@ -129,7 +133,7 @@ public class TestRowCacheWithMock {
     assertNull(rowCache.getRowLevelBarrier(key));
 
     // Verify that row cache populated before creating a table level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key));
     assertNull(rowCache.getRegionLevelBarrier(encodedRegionName));
 
@@ -142,7 +146,7 @@ public class TestRowCacheWithMock {
     assertEquals(1, rowCache.getRegionLevelBarrier(encodedRegionName).get());
 
     // Verify that no row cache populated after creating a table level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNull(rowCache.getRow(key));
 
     // Remove the table level barrier
@@ -329,6 +333,11 @@ public class TestRowCacheWithMock {
 
     byte[] rowKey = "row".getBytes();
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);
+    Mockito.when(regionScanner.next(Mockito.anyList())).thenAnswer(invocation -> {
+      invocation.<List<Cell>> getArgument(0)
+        .add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
+      return false;
+    });
 
     Get get = new Get(rowKey);
     Scan scan = new Scan(get);
@@ -350,19 +359,17 @@ public class TestRowCacheWithMock {
       Mockito.anyList(), Mockito.any())).thenCallRealMethod();
 
     RowCacheKey key = new RowCacheKey(region, rowKey);
-    List<Cell> results = new ArrayList<>();
-    results.add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
 
     // Verify that row cache populated with caching=false
     // This should be called first not to populate the row cache
     get.setCacheBlocks(false);
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNull(rowCache.getRow(key));
     assertNull(rowCache.getRow(key));
 
     // Verify that row cache populated with caching=true
     get.setCacheBlocks(true);
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key, true));
     assertNull(rowCache.getRow(key, false));
   }

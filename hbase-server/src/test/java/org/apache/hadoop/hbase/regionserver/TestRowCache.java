@@ -48,6 +48,7 @@ import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CompatibilityFactory;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
+import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.SingleProcessHBaseCluster;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Admin;
@@ -956,4 +957,43 @@ public class TestRowCache {
     assertNull(rowCache.getRow(new RowCacheKey(region, memStoreRow)));
   }
 
+  /**
+   * Adds {@link #cell} to the results of a Get without bypassing the Get.
+   */
+  public static class AddCellOnGetObserver implements RegionCoprocessor, RegionObserver {
+    static volatile Cell cell;
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public void preGetOp(ObserverContext<? extends RegionCoprocessorEnvironment> c, Get get,
+      List<Cell> result) {
+      Cell added = cell;
+      if (added != null) {
+        result.add(added);
+      }
+    }
+  }
+
+  @Test
+  public void testCellsAddedByCoprocessorBeforeGetAreNotCached() throws Exception {
+    addCoprocessor(AddCellOnGetObserver.class);
+    byte[] rowKey = "row".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, rowKey);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "v".getBytes()));
+    admin.flush(tableName);
+
+    AddCellOnGetObserver.cell = new KeyValue(rowKey, CF2, Q2, "cp".getBytes());
+    try {
+      assertEquals(2, table.get(new Get(rowKey)).rawCells().length);
+      // The cell added by the coprocessor is not served twice
+      assertEquals(2, table.get(new Get(rowKey)).rawCells().length);
+      assertNull(rowCache.getRow(rowCacheKey));
+    } finally {
+      AddCellOnGetObserver.cell = null;
+    }
+  }
 }
