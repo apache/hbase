@@ -152,8 +152,7 @@ class MetricsRegionServerWrapperImpl implements MetricsRegionServerWrapper {
   }
 
   private void initRowCache() {
-    RSRpcServices rsRpcServices = this.regionServer.getRSRpcServices();
-    this.rowCache = rsRpcServices == null ? null : rsRpcServices.getServer().getRowCache();
+    this.rowCache = this.regionServer.getRowCache();
   }
 
   @Override
