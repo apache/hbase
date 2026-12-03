@@ -3359,7 +3359,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   RegionScannerImpl getScannerWithResults(Get get, Scan scan, List<Cell> results,
     RpcCallContext context) throws IOException {
-    if (!rowCache.canCacheRow(get, this)) {
+    if (rowCache == null || !rowCache.canCacheRow(get, this)) {
       return getScannerWithResults(scan, results);
     }
 
