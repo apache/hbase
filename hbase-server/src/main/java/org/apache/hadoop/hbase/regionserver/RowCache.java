@@ -70,6 +70,13 @@ public class RowCache {
    * concurrently.
    */
   private final Map<RowCacheKey, AtomicInteger> rowLevelBarrierMap = new ConcurrentHashMap<>();
+  /**
+   * Tokens of Gets that are reading rows to populate the row cache. A mutation removes the token of
+   * the row, so that a Get which read the row before the mutation does not cache the stale row.
+   * Registering a token, removing it for a mutation and consuming it for caching run inside
+   * {@code compute} of {@link #rowLevelBarrierMap} for the same key, so they do not interleave.
+   */
+  private final Map<RowCacheKey, Object> loadTokenMap = new ConcurrentHashMap<>();
 
   private final boolean enabledByConf;
   private final RowCacheStrategy rowCacheStrategy;
@@ -108,7 +115,10 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void createRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.compute(key, RowCache::incrementBarrier);
+    rowLevelBarrierMap.compute(key, (k, counter) -> {
+      loadTokenMap.remove(k);
+      return incrementBarrier(k, counter);
+    });
   }
 
   /**
@@ -234,20 +244,67 @@ public class RowCache {
     return true;
   }
 
-  void cache(List<Cell> results, RowCacheKey key) {
+  /**
+   * Registers a Get that is about to read a row to populate the row cache. Call it before reading
+   * the row, and call {@link #endLoad(RowCacheKey, Object)} after the read regardless of its
+   * result.
+   * @param key the cache key of the row
+   * @return the token to pass to {@link #cache(List, RowCacheKey, Object)}, or null if a mutation
+   *         of the row is in progress or another Get is already loading the row
+   */
+  Object startLoad(RowCacheKey key) {
+    Object token = new Object();
+    boolean[] registered = new boolean[1];
+    rowLevelBarrierMap.compute(key, (k, counter) -> {
+      if (counter == null) {
+        registered[0] = loadTokenMap.putIfAbsent(k, token) == null;
+      }
+      return counter;
+    });
+    return registered[0] ? token : null;
+  }
+
+  /**
+   * Unregisters the Get registered by {@link #startLoad(RowCacheKey)}.
+   * @param key   the cache key of the row
+   * @param token the token returned by {@link #startLoad(RowCacheKey)}
+   */
+  void endLoad(RowCacheKey key, Object token) {
+    if (token != null) {
+      loadTokenMap.remove(key, token);
+    }
+  }
+
+  /**
+   * Caches the row read by a Get. The row is cached only if no mutation of the row has started
+   * since {@link #startLoad(RowCacheKey)} returned the token.
+   * @param results the cells of the row
+   * @param key     the cache key of the row
+   * @param token   the token returned by {@link #startLoad(RowCacheKey)}
+   */
+  void cache(List<Cell> results, RowCacheKey key, Object token) {
+    if (token == null) {
+      // A mutation of the row was in progress, or another Get is loading the row
+      return;
+    }
     if (results.isEmpty()) {
       // Nothing to cache; avoid creating an empty entry that would just be a cache hit returning
       // an empty row.
+      return;
+    }
+    RowCells rowCells;
+    try {
+      rowCells = new RowCells(results);
+    } catch (CloneNotSupportedException ignored) {
+      // Not able to cache row cells, ignore
       return;
     }
     // The row cache is populated only when no region level barriers remain
     regionLevelBarrierMap.computeIfAbsent(key.getEncodedRegionName(), t -> {
       // The row cache is populated only when no row level barriers remain
       rowLevelBarrierMap.computeIfAbsent(key, k -> {
-        try {
-          rowCacheStrategy.cacheRow(key, new RowCells(results));
-        } catch (CloneNotSupportedException ignored) {
-          // Not able to cache row cells, ignore
+        if (loadTokenMap.remove(k, token)) {
+          rowCacheStrategy.cacheRow(k, rowCells);
         }
         return null;
       });

@@ -3374,15 +3374,20 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       return null;
     }
 
-    RegionScannerImpl scanner = getScannerWithResults(scan, results);
+    Object loadToken = rowCache.startLoad(key);
+    try {
+      RegionScannerImpl scanner = getScannerWithResults(scan, results);
 
-    // When results came from memstore only, do not populate the row cache
-    boolean readFromMemStoreOnly = context.getBlockBytesScanned() < 1;
-    if (!readFromMemStoreOnly) {
-      rowCache.cache(results, key);
+      // When results came from memstore only, do not populate the row cache
+      boolean readFromMemStoreOnly = context.getBlockBytesScanned() < 1;
+      if (!readFromMemStoreOnly) {
+        rowCache.cache(results, key, loadToken);
+      }
+
+      return scanner;
+    } finally {
+      rowCache.endLoad(key, loadToken);
     }
-
-    return scanner;
   }
 
   private RegionScannerImpl getScannerWithResults(Scan scan, List<Cell> results)

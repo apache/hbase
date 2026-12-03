@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CompatibilityFactory;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
@@ -70,6 +71,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
+import org.mockito.Mockito;
 
 @Tag(RegionServerTests.TAG)
 @Tag(MediumTests.TAG)
@@ -636,5 +638,66 @@ public class TestRowCache {
     // A get reading multiple versions is not served from the row cache
     result = table.get(new Get(rowKey).readVersions(3));
     assertEquals(2, result.getColumnCells(CF1, Q1).size());
+  }
+
+  @Test
+  public void testMutationDuringGetDoesNotCacheStaleRow() throws IOException {
+    byte[] rowKey = "row".getBytes();
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "v1".getBytes()));
+    admin.flush(tableName);
+
+    // Complete a mutation of the same row after the get has read the row but before the get
+    // populates the row cache
+    RowCache spy = Mockito.spy(rowCache);
+    Mockito.doAnswer(invocation -> {
+      region.put(new Put(rowKey).addColumn(CF1, Q1, "v2".getBytes()));
+      return invocation.callRealMethod();
+    }).when(spy).cache(Mockito.<List<Cell>> any(), Mockito.any(RowCacheKey.class), Mockito.any());
+    region.setRowCache(spy);
+    try {
+      // The get started before the mutation, so it returns the old value
+      assertArrayEquals("v1".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+    } finally {
+      region.setRowCache(rowCache);
+    }
+
+    // The old value read by the get is not cached
+    assertArrayEquals("v2".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testMutationInProgressAtGetStartDoesNotCacheStaleRow() throws IOException {
+    byte[] rowKey = "row".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, rowKey);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "v1".getBytes()));
+    admin.flush(tableName);
+
+    // A mutation of the row is in progress when the get starts, and it completes after the get has
+    // read the row but before the get populates the row cache
+    RowCache spy = Mockito.spy(rowCache);
+    Mockito.doAnswer(invocation -> {
+      spy.createRowLevelBarrier(rowCacheKey);
+      return invocation.callRealMethod();
+    }).when(spy).startLoad(Mockito.any(RowCacheKey.class));
+    Mockito.doAnswer(invocation -> {
+      // Write the row without another barrier, as the barrier above stands for this mutation
+      region.setRowCache(null);
+      try {
+        region.put(new Put(rowKey).addColumn(CF1, Q1, "v2".getBytes()));
+      } finally {
+        region.setRowCache(spy);
+      }
+      spy.removeRowLevelBarrier(rowCacheKey);
+      return invocation.callRealMethod();
+    }).when(spy).cache(Mockito.<List<Cell>> any(), Mockito.any(RowCacheKey.class), Mockito.any());
+    region.setRowCache(spy);
+    try {
+      assertArrayEquals("v1".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+    } finally {
+      region.setRowCache(rowCache);
+    }
+
+    // The old value read by the get is not cached
+    assertArrayEquals("v2".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
   }
 }
