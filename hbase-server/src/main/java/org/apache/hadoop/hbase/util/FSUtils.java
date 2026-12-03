@@ -113,30 +113,40 @@ public final class FSUtils {
   private static final String THREAD_POOLSIZE = "hbase.client.localityCheck.threadPoolSize";
   private static final int DEFAULT_THREAD_POOLSIZE = 2;
 
-  private static final ClassValue<Boolean> OPEN_FILE_SUPPORT_BY_CLASS = new ClassValue<Boolean>() {
-    @Override
-    protected Boolean computeValue(Class<?> type) {
-      if (!FilterFileSystem.class.isAssignableFrom(type)) {
-        return true;
-      }
-      try {
-        boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
-            != FilterFileSystem.class;
-        boolean overridesOpenFile =
-          type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
-        if (overridesOpen && !overridesOpenFile) {
-          LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
-            + "using legacy open() instead of the faster openFile() path", type.getName());
-          return false;
+  private enum OpenFileSupport {
+    SUPPORTED,
+    LEGACY_OPEN,
+    TRANSPARENT
+  }
+
+  private static final ClassValue<OpenFileSupport> OPEN_FILE_SUPPORT_BY_CLASS =
+    new ClassValue<OpenFileSupport>() {
+      @Override
+      protected OpenFileSupport computeValue(Class<?> type) {
+        if (!FilterFileSystem.class.isAssignableFrom(type)) {
+          return OpenFileSupport.SUPPORTED;
         }
-        return true;
-      } catch (NoSuchMethodException e) {
-        // Both methods exist in the Hadoop version supported. Keep the fallback
-        // for an unexpected or incompatible Hadoop runtime.
-        return false;
+        try {
+          boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
+              != FilterFileSystem.class;
+          boolean overridesOpenFile =
+            type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
+          if (overridesOpenFile) {
+            return OpenFileSupport.SUPPORTED;
+          }
+          if (overridesOpen) {
+            LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
+              + "using legacy open() instead of the faster openFile() path", type.getName());
+            return OpenFileSupport.LEGACY_OPEN;
+          }
+          return OpenFileSupport.TRANSPARENT;
+        } catch (NoSuchMethodException e) {
+          // Both methods exist in the Hadoop version supported. Keep the fallback
+          // for an unexpected or incompatible Hadoop runtime.
+          return OpenFileSupport.LEGACY_OPEN;
+        }
       }
-    }
-  };
+    };
 
   /** Set to true on Windows platforms */
   // currently only used in testing. TODO refactor into a test class
@@ -298,7 +308,19 @@ public final class FSUtils {
    */
   private static boolean supportsOpenFile(FileSystem fs) throws IOException {
     FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
-    return OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
+    while (true) {
+      OpenFileSupport support = OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
+      if (support == OpenFileSupport.SUPPORTED) {
+        return true;
+      }
+      if (support == OpenFileSupport.LEGACY_OPEN) {
+        return false;
+      }
+      effectiveFs = ((FilterFileSystem) effectiveFs).getRawFileSystem();
+      if (effectiveFs == null) {
+        return false;
+      }
+    }
   }
 
   /**

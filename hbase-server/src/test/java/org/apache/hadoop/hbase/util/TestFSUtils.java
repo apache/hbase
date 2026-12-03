@@ -842,6 +842,25 @@ public class TestFSUtils {
   }
 
   @Test
+  public void testOpenForReadPreservesNestedLegacyOpenOverride() throws IOException {
+    Path testPath =
+      new Path(htu.getDataTestDir("openForReadNestedLegacyWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", TransparentFileSystemWrapper.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    TransparentFileSystemWrapper wrapper = (TransparentFileSystemWrapper) hfs.getBackingFs();
+    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, rawFs.getFileStatus(testPath))) {
+      assertNotNull(in);
+    }
+    assertEquals(1, wrapper.delegate.legacyOpenCount.get());
+  }
+
+  @Test
   public void testOpenForReadPropagatesInterrupt() throws IOException {
     Path testPath = new Path(htu.getDataTestDir("openForReadInterrupt").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
@@ -904,6 +923,20 @@ public class TestFSUtils {
     }
 
     private NoOpFileSystemWrapper(OpenForReadTrackingFileSystem delegate) {
+      super(delegate);
+      this.delegate = delegate;
+    }
+  }
+
+  public static final class TransparentFileSystemWrapper extends FilterFileSystem {
+
+    private final LegacyOpenOnlyFileSystem delegate;
+
+    public TransparentFileSystemWrapper(FileSystem fs, Configuration conf) {
+      this(new LegacyOpenOnlyFileSystem(fs, conf));
+    }
+
+    private TransparentFileSystemWrapper(LegacyOpenOnlyFileSystem delegate) {
       super(delegate);
       this.delegate = delegate;
     }
