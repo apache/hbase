@@ -108,7 +108,19 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void createRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.computeIfAbsent(key, k -> new AtomicInteger(0)).incrementAndGet();
+    rowLevelBarrierMap.compute(key, RowCache::incrementBarrier);
+  }
+
+  /**
+   * Increments a barrier counter. It must run inside {@code compute} so that a concurrent removal
+   * cannot drop the counter from the map between the lookup and the increment.
+   */
+  private static <K> AtomicInteger incrementBarrier(K key, AtomicInteger counter) {
+    if (counter == null) {
+      return new AtomicInteger(1);
+    }
+    counter.incrementAndGet();
+    return counter;
   }
 
   <R> R mutateWithRowCacheBarrier(HRegion region, List<Mutation> mutations,
@@ -244,8 +256,7 @@ public class RowCache {
   }
 
   void createRegionLevelBarrier(String encodedRegionName) {
-    regionLevelBarrierMap.computeIfAbsent(encodedRegionName, k -> new AtomicInteger(0))
-      .incrementAndGet();
+    regionLevelBarrierMap.compute(encodedRegionName, RowCache::incrementBarrier);
   }
 
   void increaseRowCacheSeqNum(HRegion region) {
