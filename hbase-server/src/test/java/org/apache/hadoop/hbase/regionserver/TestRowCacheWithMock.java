@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.HBaseConfiguration;
@@ -81,7 +82,10 @@ public class TestRowCacheWithMock {
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);
 
     RpcCallContext context = Mockito.mock(RpcCallContext.class);
-    Mockito.when(context.getBlockBytesScanned()).thenReturn(1L);
+    // Each read scans a block
+    AtomicLong blockBytesScanned = new AtomicLong();
+    Mockito.when(context.getBlockBytesScanned())
+      .thenAnswer(invocation -> blockBytesScanned.getAndIncrement());
 
     Configuration conf = HBaseConfiguration.create();
     conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
@@ -318,7 +322,10 @@ public class TestRowCacheWithMock {
     Mockito.when(td.getColumnFamilies()).thenReturn(new ColumnFamilyDescriptor[] { cfd });
 
     RpcCallContext context = Mockito.mock(RpcCallContext.class);
-    Mockito.when(context.getBlockBytesScanned()).thenReturn(1L);
+    // Each read scans a block
+    AtomicLong blockBytesScanned = new AtomicLong();
+    Mockito.when(context.getBlockBytesScanned())
+      .thenAnswer(invocation -> blockBytesScanned.getAndIncrement());
 
     byte[] rowKey = "row".getBytes();
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);

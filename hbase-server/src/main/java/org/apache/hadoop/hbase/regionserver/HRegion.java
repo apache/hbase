@@ -3384,10 +3384,12 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
     Object loadToken = rowCache.startLoad(key);
     try {
+      // The context may be shared by the actions of a multi request, so take the difference
+      long blockBytesScannedBefore = context.getBlockBytesScanned();
       RegionScannerImpl scanner = getScannerWithResults(scan, results);
 
       // When results came from memstore only, do not populate the row cache
-      boolean readFromMemStoreOnly = context.getBlockBytesScanned() < 1;
+      boolean readFromMemStoreOnly = context.getBlockBytesScanned() - blockBytesScannedBefore < 1;
       if (!readFromMemStoreOnly) {
         rowCache.cache(results, key, loadToken);
       }

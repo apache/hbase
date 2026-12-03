@@ -940,4 +940,20 @@ public class TestRowCache {
     }
   }
 
+  @Test
+  public void testMultiGetDoesNotCacheMemStoreOnlyRow() throws IOException {
+    // The memstore row is outside the key range of the HFile, so its Get scans no block
+    byte[] flushedRow = "flushed".getBytes();
+    byte[] memStoreRow = "memstore".getBytes();
+    table.put(new Put(flushedRow).addColumn(CF1, Q1, "v".getBytes()));
+    admin.flush(tableName);
+    table.put(new Put(memStoreRow).addColumn(CF1, Q1, "v".getBytes()));
+
+    // In one multi request, the get of the flushed row scans blocks before the other get
+    table.get(List.of(new Get(flushedRow), new Get(memStoreRow)));
+
+    assertNotNull(rowCache.getRow(new RowCacheKey(region, flushedRow)));
+    assertNull(rowCache.getRow(new RowCacheKey(region, memStoreRow)));
+  }
+
 }
