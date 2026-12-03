@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -62,6 +63,7 @@ import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Row;
 import org.apache.hadoop.hbase.client.RowMutations;
+import org.apache.hadoop.hbase.client.Scan;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
@@ -70,6 +72,7 @@ import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
 import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
 import org.apache.hadoop.hbase.coprocessor.RegionObserver;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
+import org.apache.hadoop.hbase.ipc.RpcCallContext;
 import org.apache.hadoop.hbase.test.MetricsAssertHelper;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
@@ -914,6 +917,27 @@ public class TestRowCache {
     // The row written by the coprocessor is invalidated
     assertNull(rowCache.getRow(rowCacheKey));
     assertArrayEquals("v2".getBytes(), table.get(new Get(addedRow)).getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testCacheHitChecksRegionState() throws Exception {
+    byte[] rowKey = "row".getBytes();
+    RowCacheKey rowCacheKey = new RowCacheKey(region, rowKey);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "v".getBytes()));
+    admin.flush(tableName);
+    table.get(new Get(rowKey));
+    assertNotNull(rowCache.getRow(rowCacheKey));
+
+    // A region that does not serve reads does not serve the cached row either
+    Get get = new Get(rowKey);
+    region.prepareGet(get);
+    region.setReadsEnabled(false);
+    try {
+      assertThrows(IOException.class, () -> region.getScannerWithResults(get, new Scan(get),
+        new ArrayList<>(), Mockito.mock(RpcCallContext.class)));
+    } finally {
+      region.setReadsEnabled(true);
+    }
   }
 
 }

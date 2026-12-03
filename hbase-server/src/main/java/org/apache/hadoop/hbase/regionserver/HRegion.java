@@ -3366,14 +3366,20 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
     // Try get from row cache
     RowCacheKey key = new RowCacheKey(this, get.getRow());
-    if (rowCache.tryGetFromCache(key, get, results)) {
-      addReadRequestsCount(1);
-      if (getMetrics() != null) {
-        getMetrics().updateReadRequestCount();
-      }
+    // Check the state of the region as opening a scanner does, since a hit opens no scanner
+    startRegionOperation(Operation.GET);
+    try {
+      if (rowCache.tryGetFromCache(key, get, results)) {
+        addReadRequestsCount(1);
+        if (getMetrics() != null) {
+          getMetrics().updateReadRequestCount();
+        }
 
-      // Cache is hit, and then no scanner is created
-      return null;
+        // Cache is hit, and then no scanner is created
+        return null;
+      }
+    } finally {
+      closeRegionOperation(Operation.GET);
     }
 
     Object loadToken = rowCache.startLoad(key);
