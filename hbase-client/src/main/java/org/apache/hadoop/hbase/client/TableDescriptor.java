@@ -350,5 +350,9 @@ public interface TableDescriptor {
    * @return {@code true} if row caching is enabled, {@code false} if disabled, or {@code null} if
    *         not explicitly set
    */
-  Boolean getRowCacheEnabled();
+  @edu.umd.cs.findbugs.annotations.SuppressWarnings(value = "NP_BOOLEAN_RETURN_NULL",
+      justification = "null means that the table does not set the row cache")
+  default Boolean getRowCacheEnabled() {
+    return null;
+  }
 }
