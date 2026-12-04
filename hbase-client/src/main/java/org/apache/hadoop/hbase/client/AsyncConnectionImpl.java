@@ -316,7 +316,7 @@ public class AsyncConnectionImpl implements AsyncConnection {
           future.completeExceptionally(error);
         } else if (addr == null) {
           future.completeExceptionally(new MasterNotRunningException(
-            "ZooKeeper available but no active master location found"));
+            "Connection registry available but no active master location found"));
         } else {
           LOG.debug("The fetched master address is {}", addr);
           try {
