@@ -250,18 +250,53 @@ public class TestMetaCache {
           table.mutateRow(mutations);
         } catch (IOException ex) {
           // Only keep track of the last exception that updated the meta cache
-          if (ClientExceptionsUtil.isMetaClearingException(ex) || success) {
+          if (isExpectedToClearMetaCache(ex) || success) {
             exp = ex;
           }
         }
         // Do not test if we did not touch the meta cache in this iteration.
-        if (exp != null && ClientExceptionsUtil.isMetaClearingException(exp)) {
+        if (exp != null && isExpectedToClearMetaCache(exp)) {
           assertNull(locator.getRegionLocationInCache(TABLE_NAME, row));
         } else if (success) {
           assertNotNull(locator.getRegionLocationInCache(TABLE_NAME, row));
         }
       }
     }
+  }
+
+  /**
+   * Verify that RegionOpeningException preserves the cached region location so retries continue
+   * targeting the opening server without unnecessary meta lookups.
+   */
+  @Test
+  public void testPreserveMetaCacheOnRegionOpening() throws Exception {
+    ((FakeRSRpcServices) badRS.getRSRpcServices())
+      .setExceptionInjector(new RegionOpeningExceptionInjector());
+    setupConnection(0);
+    try (Table table = conn.getTable(TABLE_NAME)) {
+      byte[] row = Bytes.toBytes("row1");
+      Put put = new Put(row);
+      put.addColumn(FAMILY, QUALIFIER, Bytes.toBytes(10));
+      table.put(put);
+      assertNotNull(locator.getRegionLocationInCache(TABLE_NAME, row));
+      try {
+        table.get(new Get(row));
+        fail("Expected RegionOpeningException");
+      } catch (IOException e) {
+        assertTrue(ClientExceptionsUtil.findException(e) instanceof RegionOpeningException,
+          "Unexpected exception " + e);
+      }
+      assertNotNull(locator.getRegionLocationInCache(TABLE_NAME, row));
+    }
+  }
+
+  private static boolean isExpectedToClearMetaCache(Throwable error) {
+    Throwable cause = ClientExceptionsUtil.findException(error);
+    if (cause == null) {
+      return true;
+    }
+    return metaCachePreservingExceptions().stream()
+      .noneMatch(e -> e.getClass() == cause.getClass());
   }
 
   @Test
@@ -433,6 +468,29 @@ public class TestMetaCache {
       Throwable t =
         metaCachePreservingExceptions.get(expCount % metaCachePreservingExceptions.size());
       throw new ServiceException(t);
+    }
+  }
+
+  /**
+   * Throws RegionOpeningException for all gets.
+   */
+  public static class RegionOpeningExceptionInjector extends ExceptionInjector {
+    @Override
+    public void throwOnGet(FakeRSRpcServices rpcServices, ClientProtos.GetRequest request)
+      throws ServiceException {
+      if (isTestTable(rpcServices, request.getRegion())) {
+        throw new ServiceException(new RegionOpeningException("Region is opening"));
+      }
+    }
+
+    @Override
+    public void throwOnMutate(FakeRSRpcServices rpcServices, ClientProtos.MutateRequest request)
+      throws ServiceException {
+    }
+
+    @Override
+    public void throwOnScan(FakeRSRpcServices rpcServices, ClientProtos.ScanRequest request)
+      throws ServiceException {
     }
   }
 
