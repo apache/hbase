@@ -35,6 +35,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
 import java.util.function.Function;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.hbase.CompoundConfiguration;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 
@@ -52,6 +54,108 @@ public class ReflectionUtils {
     } catch (NoSuchMethodException e) {
       throw new UnsupportedOperationException(
         "Unable to find suitable constructor for class " + className, e);
+    }
+  }
+
+  /**
+   * Instantiates the named class using a constructor matching {@code ctorArgTypes} after verifying
+   * assignability to {@code expectedType} without initializing the class, preventing static
+   * initializers and constructors from running for incompatible types.
+   * @param key          configuration key or attribute naming the class, used in error messages
+   *                     (may be {@code null})
+   * @param className    fully qualified class name
+   * @param expectedType required superclass or interface
+   * @param ctorArgTypes constructor parameter types
+   * @param ctorArgs     constructor arguments
+   * @throws UnsupportedOperationException if the class or constructor cannot be found or invoked
+   * @throws IllegalArgumentException      if the loaded class is not assignable to
+   *                                       {@code expectedType}
+   */
+  public static <T> T instantiateWithCustomCtor(String key, String className, Class<T> expectedType,
+    Class<?>[] ctorArgTypes, Object[] ctorArgs) {
+    Class<? extends T> resultType;
+    try {
+      resultType = loadClass(key, className, expectedType, ReflectionUtils.class.getClassLoader());
+    } catch (ClassNotFoundException e) {
+      throw new UnsupportedOperationException("Unable to find " + className, e);
+    }
+    try {
+      Constructor<? extends T> ctor = resultType.getDeclaredConstructor(ctorArgTypes);
+      return instantiate(className, ctor, ctorArgs);
+    } catch (NoSuchMethodException e) {
+      throw new UnsupportedOperationException(
+        "Unable to find suitable constructor for class " + className, e);
+    }
+  }
+
+  /**
+   * Loads {@code className} without running static initializers and verifies that it is assignable
+   * to {@code expectedType}, deferring class initialization until first active use.
+   * @param key          configuration key or attribute naming the class, used in error messages
+   *                     (may be {@code null})
+   * @param className    fully qualified class name
+   * @param expectedType required superclass or interface
+   * @param classLoader  class loader used to resolve {@code className}
+   * @return the validated class narrowed to {@code expectedType}
+   * @throws ClassNotFoundException   if the class cannot be found
+   * @throws IllegalArgumentException if the loaded class is not assignable to {@code expectedType}
+   */
+  public static <T> Class<? extends T> loadClass(String key, String className,
+    Class<T> expectedType, ClassLoader classLoader) throws ClassNotFoundException {
+    return checkClass(key, Class.forName(className, false, classLoader), expectedType);
+  }
+
+  /**
+   * Verifies that {@code clazz} is assignable to {@code expectedType} without triggering class
+   * initialization.
+   * @param key          configuration key or attribute naming the class, used in error messages
+   *                     (may be {@code null})
+   * @param clazz        class to validate
+   * @param expectedType required superclass or interface
+   * @return {@code clazz} narrowed to {@code expectedType}
+   * @throws IllegalArgumentException if {@code clazz} is not assignable to {@code expectedType}
+   */
+  public static <T> Class<? extends T> checkClass(String key, Class<?> clazz,
+    Class<T> expectedType) {
+    if (!expectedType.isAssignableFrom(clazz)) {
+      throw new IllegalArgumentException(
+        "Class " + clazz.getName() + (key != null ? " configured by '" + key + "'" : "")
+          + " is not a subtype of " + expectedType.getName());
+    }
+    return clazz.asSubclass(expectedType);
+  }
+
+  /**
+   * Resolves the class configured under {@code key}, behaving like
+   * {@link Configuration#getClass(String, Class, Class)} while validating assignability to
+   * {@code expectedType} before class initialization. Uses the highest priority configuration's
+   * class loader for a {@link CompoundConfiguration} (see
+   * {@link CompoundConfiguration#getClassByNameClassLoader()}) and {@code conf.getClassLoader()}
+   * otherwise.
+   * @param conf         configuration source
+   * @param key          configuration key
+   * @param defaultValue class returned when {@code key} is unset
+   * @param expectedType required superclass or interface
+   * @return the configured class, or {@code defaultValue} if {@code key} is unset
+   * @throws RuntimeException         if the configured class cannot be found
+   * @throws IllegalArgumentException if the loaded class is not assignable to {@code expectedType}
+   */
+  public static <T> Class<? extends T> getConfiguredClass(Configuration conf, String key,
+    Class<? extends T> defaultValue, Class<T> expectedType) {
+    String className = conf.getTrimmed(key);
+    if (className == null) {
+      return defaultValue;
+    }
+    ClassLoader classLoader = conf instanceof CompoundConfiguration
+      ? ((CompoundConfiguration) conf).getClassByNameClassLoader()
+      : conf.getClassLoader();
+    try {
+      if (classLoader == null) {
+        throw new ClassNotFoundException(className);
+      }
+      return loadClass(key, className, expectedType, classLoader);
+    } catch (ClassNotFoundException e) {
+      throw new RuntimeException(e);
     }
   }
 
