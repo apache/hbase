@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.HConstants;
@@ -89,6 +90,9 @@ public class RowCache {
 
   private final boolean enabledByConf;
   private final RowCacheStrategy rowCacheStrategy;
+  // A Get that finds a row whose cell has expired reads the region, so it is counted as a miss
+  private final LongAdder hitCount = new LongAdder();
+  private final LongAdder missCount = new LongAdder();
 
   /**
    * A row of a region, without the row cache sequence number.
@@ -282,16 +286,19 @@ public class RowCache {
     RowCells row = rowCacheStrategy.getRow(key, get.getCacheBlocks());
 
     if (row == null) {
+      missCount.increment();
       return false;
     }
 
     if (row.isExpired(EnvironmentEdgeManager.currentTime())) {
       // A cell in the cached row has expired by its cell-level TTL. Drop the row from the cache
       // and treat this as a miss so the caller falls back to the normal read path.
+      missCount.increment();
       evictRow(key);
       return false;
     }
 
+    hitCount.increment();
     results.addAll(row.getCells());
     return true;
   }
@@ -413,11 +420,11 @@ public class RowCache {
   }
 
   long getHitCount() {
-    return rowCacheStrategy.getHitCount();
+    return hitCount.sum();
   }
 
   long getMissCount() {
-    return rowCacheStrategy.getMissCount();
+    return missCount.sum();
   }
 
   long getSize() {

@@ -65,22 +65,10 @@ public interface RowCacheStrategy {
   long getEvictedRowCount();
 
   /**
-   * Get the hit count.
-   * @return the hit count
-   */
-  long getHitCount();
-
-  /**
    * Get the maximum size of the cache in bytes.
    * @return the maximum size of the cache in bytes
    */
   long getMaxSize();
-
-  /**
-   * Get the miss count.
-   * @return the miss count
-   */
-  long getMissCount();
 
   /**
    * Get the specified row from the cache.

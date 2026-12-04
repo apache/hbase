@@ -244,7 +244,7 @@ public class TestRowCache {
     assertNotNull(rowCache.getRow(rowCacheKey));
     table.put(put);
     recomputeMetrics();
-    assertCounterDiff(ROW_CACHE_HIT_COUNT, 1);
+    assertCounterDiff(ROW_CACHE_HIT_COUNT, 0);
     assertCounterDiff(ROW_CACHE_MISS_COUNT, 0);
     assertCounterDiff(ROW_CACHE_EVICTED_ROW_COUNT, 1);
 
@@ -321,8 +321,13 @@ public class TestRowCache {
     try {
       // Cache hit detects expiration, evicts the row, and falls back to the read path. The
       // storage path also filters the expired cell, so the result is empty.
+      long hitCount = rowCache.getHitCount();
+      long missCount = rowCache.getMissCount();
       Result second = table.get(new Get(rowKey));
       assertTrue(second.isEmpty());
+      // The expired row is counted as a miss, not as a hit
+      assertEquals(hitCount, rowCache.getHitCount());
+      assertEquals(missCount + 1, rowCache.getMissCount());
       assertNull(rowCache.getRow(rowCacheKey));
     } finally {
       EnvironmentEdgeManager.reset();
