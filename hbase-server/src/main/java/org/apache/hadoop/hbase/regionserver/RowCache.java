@@ -68,16 +68,17 @@ public class RowCache {
   /**
    * A barrier that prevents the row cache from being populated during row mutations. It is
    * implemented as a counter to address issues that arise when the same row is mutated
-   * concurrently.
+   * concurrently. Keyed by the row regardless of the row cache sequence number, so that a mutation
+   * still blocks the row after the sequence number of the region changes.
    */
-  private final Map<RowCacheKey, AtomicInteger> rowLevelBarrierMap = new ConcurrentHashMap<>();
+  private final Map<RowKey, AtomicInteger> rowLevelBarrierMap = new ConcurrentHashMap<>();
   /**
    * Tokens of Gets that are reading rows to populate the row cache. A mutation removes the token of
    * the row, so that a Get which read the row before the mutation does not cache the stale row.
    * Registering a token, removing it for a mutation and consuming it for caching run inside
    * {@code compute} of {@link #rowLevelBarrierMap} for the same key, so they do not interleave.
    */
-  private final Map<RowCacheKey, Object> loadTokenMap = new ConcurrentHashMap<>();
+  private final Map<RowKey, Object> loadTokenMap = new ConcurrentHashMap<>();
   /**
    * Source of the row cache sequence numbers of the regions on this region server. A region takes a
    * new number whenever it opens, and whenever a bulk load or a refresh changes the store files it
@@ -88,6 +89,34 @@ public class RowCache {
 
   private final boolean enabledByConf;
   private final RowCacheStrategy rowCacheStrategy;
+
+  /**
+   * A row of a region, without the row cache sequence number.
+   */
+  private static final class RowKey {
+    private final String encodedRegionName;
+    private final byte[] row;
+    private final int hash;
+
+    RowKey(RowCacheKey key) {
+      this.encodedRegionName = key.getEncodedRegionName();
+      this.row = key.getRowKey();
+      this.hash = 31 * encodedRegionName.hashCode() + Arrays.hashCode(row);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      if (!(o instanceof RowKey other)) {
+        return false;
+      }
+      return encodedRegionName.equals(other.encodedRegionName) && Arrays.equals(row, other.row);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
+    }
+  }
 
   @FunctionalInterface
   interface RowOperation<R> {
@@ -112,7 +141,7 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void removeRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.computeIfPresent(key, (k, counter) -> {
+    rowLevelBarrierMap.computeIfPresent(new RowKey(key), (k, counter) -> {
       int remaining = counter.decrementAndGet();
       return (remaining <= 0) ? null : counter;
     });
@@ -123,7 +152,7 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void createRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.compute(key, (k, counter) -> {
+    rowLevelBarrierMap.compute(new RowKey(key), (k, counter) -> {
       loadTokenMap.remove(k);
       return incrementBarrier(k, counter);
     });
@@ -263,7 +292,7 @@ public class RowCache {
   Object startLoad(RowCacheKey key) {
     Object token = new Object();
     boolean[] registered = new boolean[1];
-    rowLevelBarrierMap.compute(key, (k, counter) -> {
+    rowLevelBarrierMap.compute(new RowKey(key), (k, counter) -> {
       if (counter == null) {
         registered[0] = loadTokenMap.putIfAbsent(k, token) == null;
       }
@@ -279,7 +308,7 @@ public class RowCache {
    */
   void endLoad(RowCacheKey key, Object token) {
     if (token != null) {
-      loadTokenMap.remove(key, token);
+      loadTokenMap.remove(new RowKey(key), token);
     }
   }
 
@@ -310,9 +339,9 @@ public class RowCache {
     // The row cache is populated only when no region level barriers remain
     regionLevelBarrierMap.computeIfAbsent(key.getEncodedRegionName(), t -> {
       // The row cache is populated only when no row level barriers remain
-      rowLevelBarrierMap.computeIfAbsent(key, k -> {
+      rowLevelBarrierMap.computeIfAbsent(new RowKey(key), k -> {
         if (loadTokenMap.remove(k, token)) {
-          rowCacheStrategy.cacheRow(k, rowCells);
+          rowCacheStrategy.cacheRow(key, rowCells);
         }
         return null;
       });
@@ -364,7 +393,7 @@ public class RowCache {
 
   // For testing only
   AtomicInteger getRowLevelBarrier(RowCacheKey key) {
-    return rowLevelBarrierMap.get(key);
+    return rowLevelBarrierMap.get(new RowKey(key));
   }
 
   // For testing only

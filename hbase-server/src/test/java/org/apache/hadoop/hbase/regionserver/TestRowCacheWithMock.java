@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.regionserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -389,4 +390,34 @@ public class TestRowCacheWithMock {
     Mockito.verify(rowCache, Mockito.never()).createRowLevelBarrier(Mockito.any());
     Mockito.verify(rowCache, Mockito.never()).evictRow(Mockito.any());
   }
+
+  @Test
+  public void testRowLevelBarrierIgnoresRowCacheSeqNum() throws IOException {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = new RowCache(conf);
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    // A bulk load changes the row cache sequence number of the region between the two keys
+    Mockito.when(region.getRowCacheSeqNum()).thenReturn(1L, 2L);
+    RowCacheKey keyBefore = new RowCacheKey(region, "row".getBytes());
+    RowCacheKey keyAfter = new RowCacheKey(region, "row".getBytes());
+    assertNotEquals(keyBefore, keyAfter);
+
+    // A mutation that started before the change blocks a Get that starts after it
+    rowCache.createRowLevelBarrier(keyBefore);
+    assertNull(rowCache.startLoad(keyAfter));
+    rowCache.removeRowLevelBarrier(keyBefore);
+
+    // A mutation that starts before the Get caches the row removes the token of the Get
+    Object token = rowCache.startLoad(keyAfter);
+    assertNotNull(token);
+    rowCache.createRowLevelBarrier(keyBefore);
+    rowCache.removeRowLevelBarrier(keyBefore);
+    rowCache.cache(List.of(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1")), keyAfter, token);
+    assertNull(rowCache.getRow(keyAfter));
+  }
+
 }
