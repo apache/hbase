@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.http;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.Locale;
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
@@ -41,6 +42,7 @@ import org.apache.hbase.thirdparty.org.eclipse.jetty.servlet.ServletHolder;
 public class InfoServer {
   private static final String HBASE_APP_DIR = "hbase-webapps";
   private final org.apache.hadoop.hbase.http.HttpServer httpServer;
+  private final boolean uiAuthenticationInstalled;
 
   private static final String HADOOP_WEB_TLS_CONFIG_PREFIX = "ssl.server.";
   private static final String HBASE_WEB_TLS_CONFIG_PREFIX = "hbase.ui.ssl.";
@@ -85,7 +87,8 @@ public class InfoServer {
         .setExcludeCiphers(getTLSProperty(c, "exclude.cipher.list"));
     }
 
-    final String httpAuthType = c.get(HttpServer.HTTP_UI_AUTHENTICATION, "").toLowerCase();
+    final String httpAuthType =
+      c.get(HttpServer.HTTP_UI_AUTHENTICATION, "").toLowerCase(Locale.ROOT);
     // Enable SPNEGO authentication
     if ("kerberos".equals(httpAuthType)) {
       builder.setUsernameConfKey(HttpServer.HTTP_SPNEGO_AUTHENTICATION_PRINCIPAL_KEY)
@@ -101,7 +104,32 @@ public class InfoServer {
       builder.setACL(acl);
     }
 
+    this.uiAuthenticationInstalled = computeUIAuthenticationInstalled(httpAuthType);
     this.httpServer = builder.build();
+  }
+
+  /**
+   * Computes whether the Web UI authentication was actually installed when this info server was
+   * created. Only Kerberos (SPNEGO) is recognized; it is installed by this class itself. Other UI
+   * authentication types are treated as not installed so that the authorization decision fails
+   * closed. The check is done once at construction so that a configuration reload cannot make the
+   * authorization decision disagree with the Jetty filter chain that is actually serving requests.
+   * @param httpAuthType the configured UI authentication type, lower-cased but not trimmed
+   * @return true when requests are authenticated by the installed Kerberos filter
+   */
+  static boolean computeUIAuthenticationInstalled(String httpAuthType) {
+    return "kerberos".equals(httpAuthType);
+  }
+
+  /**
+   * Returns whether the Web UI authentication filter chain installed at construction time
+   * authenticates requests. Callers must not trust {@code HttpServletRequest#getRemoteUser()}
+   * when this returns false.
+   * @return true when the Web UI authentication was actually installed
+   */
+  @InterfaceAudience.Private
+  public boolean isUIAuthenticationInstalled() {
+    return uiAuthenticationInstalled;
   }
 
   private String getTLSPassword(Configuration c, String postfix) throws IOException {

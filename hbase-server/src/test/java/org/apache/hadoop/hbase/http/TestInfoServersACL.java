@@ -19,6 +19,9 @@ package org.apache.hadoop.hbase.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -35,7 +38,16 @@ import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.LocalHBaseCluster;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.Waiter;
+import org.apache.hadoop.hbase.client.BalancerRejection;
 import org.apache.hadoop.hbase.coprocessor.CoprocessorHost;
+import org.apache.hadoop.hbase.master.HMaster;
+import org.apache.hadoop.hbase.master.balancer.BaseLoadBalancer;
+import org.apache.hadoop.hbase.master.hbck.HbckReport;
+import org.apache.hadoop.hbase.master.janitor.CatalogJanitorReport;
+import org.apache.hadoop.hbase.namequeues.BalancerRejectionDetails;
+import org.apache.hadoop.hbase.namequeues.NamedQueueRecorder;
+import org.apache.hadoop.hbase.namequeues.request.NamedQueueGetRequest;
+import org.apache.hadoop.hbase.namequeues.response.NamedQueueGetResponse;
 import org.apache.hadoop.hbase.security.HBaseKerberosUtils;
 import org.apache.hadoop.hbase.security.token.TokenProvider;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -68,6 +80,8 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos;
+
 /**
  * Testing info servers for admin acl.
  */
@@ -90,8 +104,14 @@ public class TestInfoServersACL {
   // user/group present in hbase.admin.acl
   private static final String USER_ADMIN_STR = "admin";
 
+  // user in the Web UI admin list but not an HBase superuser
+  private static final String USER_UI_ADMIN_STR = "uiadmin";
+
   // user with no permissions
   private static final String USER_NONE_STR = "none";
+
+  // canary placed into the master named queue to detect data leakage
+  private static final String CANARY_REASON = "hbase-canary-rejection";
 
   @BeforeAll
   public static void beforeClass() throws Exception {
@@ -101,7 +121,8 @@ public class TestInfoServersACL {
     PRINCIPAL = USERNAME + "/" + HOST;
     HTTP_PRINCIPAL = "HTTP/" + HOST;
     // Create principals for services and the test users
-    KDC.createPrincipal(KEYTAB_FILE, PRINCIPAL, HTTP_PRINCIPAL, USER_ADMIN_STR, USER_NONE_STR);
+    KDC.createPrincipal(KEYTAB_FILE, PRINCIPAL, HTTP_PRINCIPAL, USER_ADMIN_STR, USER_UI_ADMIN_STR,
+      USER_NONE_STR);
     UTIL.startMiniZKCluster();
 
     HBaseKerberosUtils.setSecuredConfiguration(conf, PRINCIPAL + "@" + KDC.getRealm(),
@@ -123,10 +144,15 @@ public class TestInfoServersACL {
     conf.set(HttpServer.HTTP_SPNEGO_AUTHENTICATION_PRINCIPAL_KEY, HTTP_PRINCIPAL);
     conf.set(HttpServer.HTTP_SPNEGO_AUTHENTICATION_KEYTAB_KEY, KEYTAB_FILE.getAbsolutePath());
 
+    // Enable the balancer rejection ring buffer so the test can inject a canary record.
+    conf.setBoolean(BaseLoadBalancer.BALANCER_REJECTION_BUFFER_ENABLED, true);
     // ACL lists work only when "hadoop.security.authorization" is set to true
     conf.setBoolean(CommonConfigurationKeys.HADOOP_SECURITY_AUTHORIZATION, true);
-    // only user admin will have acl access
-    conf.set(HttpServer.HTTP_SPNEGO_AUTHENTICATION_ADMIN_USERS_KEY, USER_ADMIN_STR);
+    // only user admin and uiadmin will have UI write access
+    conf.set(HttpServer.HTTP_SPNEGO_AUTHENTICATION_ADMIN_USERS_KEY,
+      USER_ADMIN_STR + "," + USER_UI_ADMIN_STR);
+    // operationDetails.jsp checks HBase global ADMIN; make the UI admin an HBase superuser
+    conf.set("hbase.superuser", USER_ADMIN_STR);
     // conf.set(HttpServer.FILTER_INITIALIZERS_PROPERTY, "");
 
     CLUSTER = new LocalHBaseCluster(conf, 1);
@@ -216,6 +242,14 @@ public class TestInfoServersACL {
   public void testHbckPagePermissions() throws Exception {
     final String readOnlyMessage =
       "This master UI is read-only or you are not authorized to modify it";
+    HMaster master = CLUSTER.getActiveMaster();
+    HbckReport hbckBeforeAdmin = master.getHbckChore().getLastReport();
+    CatalogJanitorReport cjBeforeAdmin = master.getCatalogJanitor().getLastReport();
+    NamedQueueRecorder namedQueueRecorder = master.getNamedQueueRecorder();
+    assertNotNull(namedQueueRecorder, "named queue recorder should be available");
+    namedQueueRecorder.addRecord(new BalancerRejectionDetails(
+      new BalancerRejection.Builder().setReason(CANARY_REASON).build()));
+    UTIL.waitFor(10000, (Waiter.Predicate<Exception>) () -> isCanaryInNamedQueue());
     UserGroupInformation admin = UserGroupInformation
       .loginUserFromKeytabAndReturnUGI(USER_ADMIN_STR, KEYTAB_FILE.getAbsolutePath());
     admin.doAs(new PrivilegedExceptionAction<Void>() {
@@ -229,18 +263,68 @@ public class TestInfoServersACL {
           "admin page should not show an error, content=" + pair.getSecond());
         assertFalse(pair.getSecond().contains("Insufficient permissions"),
           "admin page should not have ACL errors, content=" + pair.getSecond());
+        assertFalse(pair.getSecond().contains("does not have HBase global ADMIN permission"),
+          "admin should have HBase ADMIN on the HBCK page, content=" + pair.getSecond());
         assertFalse(pair.getSecond().contains("No Report created."),
           "admin page should have generated a report, content=" + pair.getSecond());
         Pair<Integer, String> opDetailsPair = getOperationDetailsPage();
         assertEquals(HttpURLConnection.HTTP_OK, opDetailsPair.getFirst().intValue());
         assertTrue(opDetailsPair.getSecond().contains("Operations Details"),
           "expected Operations Details, content=" + opDetailsPair.getSecond());
+        assertTrue(opDetailsPair.getSecond().contains(CANARY_REASON),
+          "admin should see the named queue canary, content=" + opDetailsPair.getSecond());
         assertFalse(opDetailsPair.getSecond().contains("Insufficient permissions"),
           "operation details page should not have ACL errors, content="
+            + opDetailsPair.getSecond());
+        assertFalse(
+          opDetailsPair.getSecond().contains("does not have HBase global ADMIN permission"),
+          "admin should have HBase ADMIN on operation details, content="
             + opDetailsPair.getSecond());
         return null;
       }
     });
+
+    assertNotSame(hbckBeforeAdmin, master.getHbckChore().getLastReport(),
+      "admin should have run the HBCK chore");
+    assertNotSame(cjBeforeAdmin, master.getCatalogJanitor().getLastReport(),
+      "admin should have run the catalog janitor");
+    HbckReport hbckAfterAdmin = master.getHbckChore().getLastReport();
+    CatalogJanitorReport cjAfterAdmin = master.getCatalogJanitor().getLastReport();
+
+    UserGroupInformation uiAdmin = UserGroupInformation
+      .loginUserFromKeytabAndReturnUGI(USER_UI_ADMIN_STR, KEYTAB_FILE.getAbsolutePath());
+    uiAdmin.doAs(new PrivilegedExceptionAction<Void>() {
+      @Override
+      public Void run() throws Exception {
+        Pair<Integer, String> pair = getHbckPage();
+        assertEquals(HttpURLConnection.HTTP_OK, pair.getFirst().intValue());
+        assertFalse(pair.getSecond().contains(readOnlyMessage),
+          "ui admin should pass the UI gate, content=" + pair.getSecond());
+        assertTrue(pair.getSecond().contains("does not have HBase global ADMIN permission"),
+          "ui admin without HBase ADMIN must not trigger HBCK chores, content="
+            + pair.getSecond());
+        assertFalse(pair.getSecond().contains("alert-danger"),
+          "ui admin page should not show an error, content=" + pair.getSecond());
+        assertFalse(pair.getSecond().contains("Insufficient permissions"),
+          "ui admin page should not have ACL errors, content=" + pair.getSecond());
+        Pair<Integer, String> opDetailsPair = getOperationDetailsPage();
+        assertEquals(HttpURLConnection.HTTP_OK, opDetailsPair.getFirst().intValue());
+        assertTrue(
+          opDetailsPair.getSecond().contains("does not have HBase global ADMIN permission"),
+          "ui admin without HBase ADMIN must not see operation details, content="
+            + opDetailsPair.getSecond());
+        assertFalse(opDetailsPair.getSecond().contains(CANARY_REASON),
+          "ui admin must not see the named queue canary, content=" + opDetailsPair.getSecond());
+        assertFalse(opDetailsPair.getSecond().contains("Insufficient permissions"),
+          "operation details page should show an info message, not a stack trace");
+        return null;
+      }
+    });
+
+    assertSame(hbckAfterAdmin, master.getHbckChore().getLastReport(),
+      "ui admin must not run the HBCK chore");
+    assertSame(cjAfterAdmin, master.getCatalogJanitor().getLastReport(),
+      "ui admin must not run the catalog janitor");
 
     UserGroupInformation nonAdmin = UserGroupInformation
       .loginUserFromKeytabAndReturnUGI(USER_NONE_STR, KEYTAB_FILE.getAbsolutePath());
@@ -253,9 +337,24 @@ public class TestInfoServersACL {
           "non-admin should see the read-only/cached report message, content=" + pair.getSecond());
         assertFalse(pair.getSecond().contains("alert-danger"),
           "non-admin page should not show an error, content=" + pair.getSecond());
+        Pair<Integer, String> opDetailsPair = getOperationDetailsPage();
+        assertEquals(HttpURLConnection.HTTP_OK, opDetailsPair.getFirst().intValue());
+        assertTrue(
+          opDetailsPair.getSecond().contains("does not have HBase global ADMIN permission"),
+          "non-admin should be denied on operation details, content="
+            + opDetailsPair.getSecond());
+        assertFalse(opDetailsPair.getSecond().contains(CANARY_REASON),
+          "non-admin must not see the named queue canary, content=" + opDetailsPair.getSecond());
+        assertFalse(opDetailsPair.getSecond().contains("Insufficient permissions"),
+          "operation details page should show an info message, not a stack trace");
         return null;
       }
     });
+
+    assertSame(hbckAfterAdmin, master.getHbckChore().getLastReport(),
+      "non-admin must not run the HBCK chore");
+    assertSame(cjAfterAdmin, master.getCatalogJanitor().getLastReport(),
+      "non-admin must not run the catalog janitor");
   }
 
   @Test
@@ -439,6 +538,20 @@ public class TestInfoServersACL {
   private Pair<Integer, String> getTablePage(TableName tn) throws Exception {
     URL url = new URL(getInfoServerHostAndPort() + "/table.jsp?name=" + tn.getNameAsString());
     return getUrlContent(url);
+  }
+
+  private boolean isCanaryInNamedQueue() {
+    NamedQueueGetRequest request = new NamedQueueGetRequest();
+    request.setNamedQueueEvent(BalancerRejectionDetails.BALANCER_REJECTION_EVENT);
+    request.setBalancerRejectionsRequest(
+      MasterProtos.BalancerRejectionsRequest.getDefaultInstance());
+    NamedQueueGetResponse response =
+      CLUSTER.getActiveMaster().getNamedQueueRecorder().getNamedQueueRecords(request);
+    if (response == null || response.getBalancerRejections() == null) {
+      return false;
+    }
+    return response.getBalancerRejections().stream()
+      .anyMatch(rejection -> CANARY_REASON.equals(rejection.getReason()));
   }
 
   private Pair<Integer, String> getHbckPage() throws Exception {

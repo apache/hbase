@@ -21,7 +21,7 @@
   import="java.util.Collections"
   import="java.util.List"
   import="org.apache.hadoop.hbase.master.HMaster"
-  import="org.apache.hadoop.util.StringUtils"
+  import="org.apache.hadoop.hbase.master.http.MasterUIAuthorization"
   import="org.apache.hadoop.hbase.namequeues.BalancerDecisionDetails"
   import="org.apache.hadoop.hbase.namequeues.BalancerRejectionDetails"
   import="org.apache.hadoop.hbase.namequeues.NamedQueueRecorder"
@@ -29,33 +29,44 @@
   import="org.apache.hadoop.hbase.namequeues.response.NamedQueueGetResponse"
   import="org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos"
   import="org.apache.hadoop.hbase.shaded.protobuf.generated.RecentLogs"
+  import="org.apache.hadoop.util.StringUtils"
 %>
 <%
   HMaster master = (HMaster)getServletContext().getAttribute(HMaster.MASTER);
   pageContext.setAttribute("pageTitle", "HBase Master Operation Details: " + master.getServerName());
+  final MasterUIAuthorization uiAuth = MasterUIAuthorization.forMaster(master);
+  String authorizationMessage = null;
+  boolean authorizationError = false;
   List<RecentLogs.BalancerRejection> logList = Collections.emptyList();
   List<RecentLogs.BalancerDecision> decisionList = Collections.emptyList();
   if (master.isInitialized()) {
-    NamedQueueRecorder namedQueueRecorder = master.getNamedQueueRecorder();
-    if (namedQueueRecorder != null) {
-      NamedQueueGetRequest rejectionRequest = new NamedQueueGetRequest();
-      rejectionRequest.setNamedQueueEvent(BalancerRejectionDetails.BALANCER_REJECTION_EVENT);
-      rejectionRequest.setBalancerRejectionsRequest(
-        MasterProtos.BalancerRejectionsRequest.newBuilder().setLimit(250).build());
-      NamedQueueGetResponse rejectionResponse =
-        namedQueueRecorder.getNamedQueueRecords(rejectionRequest);
-      if (rejectionResponse != null && rejectionResponse.getBalancerRejections() != null) {
-        logList = rejectionResponse.getBalancerRejections();
-      }
+    final MasterUIAuthorization.Result authResult =
+      uiAuth.requireGlobalAdmin(request, "getLogEntries");
+    if (!authResult.isAllowed()) {
+      authorizationMessage = authResult.getMessage();
+      authorizationError = authResult.isError();
+    } else {
+      NamedQueueRecorder namedQueueRecorder = master.getNamedQueueRecorder();
+      if (namedQueueRecorder != null) {
+        NamedQueueGetRequest rejectionRequest = new NamedQueueGetRequest();
+        rejectionRequest.setNamedQueueEvent(BalancerRejectionDetails.BALANCER_REJECTION_EVENT);
+        rejectionRequest.setBalancerRejectionsRequest(
+          MasterProtos.BalancerRejectionsRequest.newBuilder().setLimit(250).build());
+        NamedQueueGetResponse rejectionResponse =
+          namedQueueRecorder.getNamedQueueRecords(rejectionRequest);
+        if (rejectionResponse != null && rejectionResponse.getBalancerRejections() != null) {
+          logList = rejectionResponse.getBalancerRejections();
+        }
 
-      NamedQueueGetRequest decisionRequest = new NamedQueueGetRequest();
-      decisionRequest.setNamedQueueEvent(BalancerDecisionDetails.BALANCER_DECISION_EVENT);
-      decisionRequest.setBalancerDecisionsRequest(
-        MasterProtos.BalancerDecisionsRequest.newBuilder().setLimit(250).build());
-      NamedQueueGetResponse decisionResponse =
-        namedQueueRecorder.getNamedQueueRecords(decisionRequest);
-      if (decisionResponse != null && decisionResponse.getBalancerDecisions() != null) {
-        decisionList = decisionResponse.getBalancerDecisions();
+        NamedQueueGetRequest decisionRequest = new NamedQueueGetRequest();
+        decisionRequest.setNamedQueueEvent(BalancerDecisionDetails.BALANCER_DECISION_EVENT);
+        decisionRequest.setBalancerDecisionsRequest(
+          MasterProtos.BalancerDecisionsRequest.newBuilder().setLimit(250).build());
+        NamedQueueGetResponse decisionResponse =
+          namedQueueRecorder.getNamedQueueRecords(decisionRequest);
+        if (decisionResponse != null && decisionResponse.getBalancerDecisions() != null) {
+          decisionList = decisionResponse.getBalancerDecisions();
+        }
       }
     }
   }
@@ -74,6 +85,11 @@
     This page list all operation details retrieve from these ring buffers</p>
     </div>
     </div>
+<% if (authorizationMessage != null) { %>
+<div class="alert <%= authorizationError ? "alert-danger" : "alert-info" %>" role="alert">
+  <%= authorizationMessage %>
+</div>
+<% } %>
 <div class="tabbable">
   <ul class="nav nav-pills" role="tablist">
     <li class="nav-item">

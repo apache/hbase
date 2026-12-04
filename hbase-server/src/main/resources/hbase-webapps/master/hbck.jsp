@@ -40,15 +40,16 @@
 <%@ page import="java.util.Optional" %>
 <%@ page import="org.apache.hadoop.hbase.util.EnvironmentEdgeManager" %>
 <%@ page import="java.io.IOException" %>
-<%@ page import="org.apache.hadoop.hbase.http.InfoServer" %>
+<%@ page import="org.apache.hadoop.hbase.master.http.MasterUIAuthorization" %>
 <%
   final String cacheParameterValue = request.getParameter("cache");
   final HMaster master = (HMaster) getServletContext().getAttribute(HMaster.MASTER);
   pageContext.setAttribute("pageTitle", "HBase Master HBCK Report: " + master.getServerName());
-  final boolean canModifyUI =
-    InfoServer.canUserModifyUI(request, getServletContext(), master.getConfiguration());
+  final MasterUIAuthorization uiAuth = MasterUIAuthorization.forMaster(master);
+  final boolean canModifyUI = uiAuth.canModifyUI(request, getServletContext());
   String catalogJanitorErrorMessage = null;
   String triggerSkippedMessage = null;
+  String triggerErrorMessage = null;
   final HbckChore hbckChore = master.getHbckChore();
   final CatalogJanitor cj = master.getCatalogJanitor();
   if (!Boolean.parseBoolean(cacheParameterValue) && master.isInitialized()) {
@@ -57,15 +58,27 @@
         + "showing cached reports. Run hbck_chore_run and catalogjanitor_run from the HBase shell "
         + "as an authorized user to generate new reports.";
     } else {
-      // Run the two reporters inline w/ drawing of the page. If exception, will show in page draw.
-      if (hbckChore != null) {
-        hbckChore.runChore();
-      }
-      if (cj != null) {
-        try {
-          cj.scan();
-        } catch (IOException ioe) {
-          catalogJanitorErrorMessage = "Failed generating a new catalogjanitor report; using cache; try again or run catalogjanitor_run in the shell: " + ioe.getMessage();
+      final MasterUIAuthorization.Result adminResult =
+        uiAuth.requireGlobalAdmin(request, "runHbckChore");
+      if (!adminResult.isAllowed()) {
+        if (adminResult.isError()) {
+          triggerErrorMessage = adminResult.getMessage();
+        } else {
+          triggerSkippedMessage = adminResult.getMessage()
+            + " Showing cached reports. Run hbck_chore_run and catalogjanitor_run from the HBase "
+            + "shell as an authorized user to generate new reports.";
+        }
+      } else {
+        // Run the two reporters inline w/ drawing of the page. If exception, will show in page draw.
+        if (hbckChore != null) {
+          hbckChore.runChore();
+        }
+        if (cj != null) {
+          try {
+            cj.scan();
+          } catch (IOException ioe) {
+            catalogJanitorErrorMessage = "Failed generating a new catalogjanitor report; using cache; try again or run catalogjanitor_run in the shell: " + ioe.getMessage();
+          }
         }
       }
     }
@@ -115,6 +128,11 @@
   <% if (triggerSkippedMessage != null) { %>
   <div class="alert alert-info" role="alert">
     <%= triggerSkippedMessage %>
+  </div>
+  <% } %>
+  <% if (triggerErrorMessage != null) { %>
+  <div class="alert alert-danger" role="alert">
+    <%= triggerErrorMessage %>
   </div>
   <% } %>
   <div class="row">

@@ -3934,6 +3934,16 @@ public class HRegionServer extends Thread
     return rpcServices.getAccessChecker();
   }
 
+  /**
+   * Returns the user provider of this server. The master Web UI reuses it to map an authenticated
+   * Web UI user to an HBase user instead of creating a new provider for every request.
+   * @return the user provider
+   */
+  @InterfaceAudience.Private
+  public UserProvider getUserProvider() {
+    return userProvider;
+  }
+
   @Override
   public ZKPermissionWatcher getZKPermissionWatcher() {
     return rpcServices.getZkPermissionWatcher();
