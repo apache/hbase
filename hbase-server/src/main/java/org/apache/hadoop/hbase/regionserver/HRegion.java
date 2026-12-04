@@ -2085,11 +2085,10 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       return;
     }
 
-    if (!(rsServices instanceof HRegionServer regionServer)) {
+    if (rowCache == null) {
       return;
     }
 
-    RowCache rowCache = regionServer.getRSRpcServices().getServer().getRowCache();
     rowCache.evictRowsByRegion(getRegionInfo().getEncodedName());
   }
 
