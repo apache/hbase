@@ -24,7 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.util.Map;
+import java.util.Collections;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableDescriptors;
@@ -52,7 +52,8 @@ public class TestMobFileCleanerChore {
     TableName tableName = TableName.valueOf("nonMobTable");
     TableDescriptor table = TableDescriptorBuilder.newBuilder(tableName)
       .setColumnFamily(ColumnFamilyDescriptorBuilder.of("family")).build();
-    when(descriptors.getAll()).thenReturn(Map.of(tableName.getNameAsString(), table));
+    when(descriptors.getAll())
+      .thenReturn(Collections.singletonMap(tableName.getNameAsString(), table));
 
     MobFileCleanerChore chore = new MobFileCleanerChore(master);
     try {
