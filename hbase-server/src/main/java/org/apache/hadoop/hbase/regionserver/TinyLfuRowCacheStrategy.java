@@ -41,7 +41,8 @@ public class TinyLfuRowCacheStrategy implements RowCacheStrategy {
 
   private final Cache<@NonNull RowCacheKey, RowCells> cache;
 
-  // Cache.stats() does not provide eviction count for entries, so we maintain our own counter.
+  // Cache.stats().evictionCount() does not count explicit removals, so we maintain our own counter
+  // that also counts rows invalidated by mutations.
   private final LongAdder evictedRowCount = new LongAdder();
 
   public TinyLfuRowCacheStrategy(Configuration conf) {
