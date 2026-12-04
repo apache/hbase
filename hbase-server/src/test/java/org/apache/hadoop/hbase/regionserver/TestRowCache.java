@@ -31,16 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
@@ -754,44 +751,32 @@ public class TestRowCache {
     table.put(new Put(rowKey).addColumn(CF1, Q1, "old".getBytes()));
     admin.flush(tableName);
 
-    // Bulk load a single family, so that the bulk load does not take the region write lock that
-    // the get waiting below would block
+    // Bulk load a single family, so that the bulk load takes the region read lock and the get
+    // below runs during it
     Path dir = TEST_UTIL.getDataTestDirOnTestFS(tableName.getNameAsString());
     TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(),
       new Path(new Path(dir, Bytes.toString(CF1)), "hfile"), CF1, Q1, "new".getBytes(), 1);
 
-    // A get that starts during the bulk load reads the row before the bulk-loaded file is added,
-    // and populates the row cache after the bulk load has finished
-    CountDownLatch getReachedCache = new CountDownLatch(1);
-    CountDownLatch bulkLoadFinished = new CountDownLatch(1);
-    RowCache spy = Mockito.spy(rowCache);
-    Mockito.doAnswer(invocation -> {
-      getReachedCache.countDown();
-      bulkLoadFinished.await();
-      return invocation.callRealMethod();
-    }).when(spy).cache(Mockito.<List<Cell>> any(), Mockito.any(RowCacheKey.class), Mockito.any());
-    region.setRowCache(spy);
-    ExecutorService executor = Executors.newSingleThreadExecutor();
-    AtomicReference<Future<Result>> getDuringBulkLoad = new AtomicReference<>();
+    // A get during the bulk load reads the row before the bulk-loaded file is added, and does not
+    // populate the row cache
+    AtomicReference<Result> getDuringBulkLoad = new AtomicReference<>();
+    AtomicReference<RowCells> rowCachedDuringBulkLoad = new AtomicReference<>();
     BulkLoadHook.onPreCommitStoreFile = () -> {
       BulkLoadHook.onPreCommitStoreFile = null;
-      getDuringBulkLoad.set(executor.submit(() -> table.get(new Get(rowKey))));
       try {
-        getReachedCache.await();
-      } catch (InterruptedException e) {
-        throw new RuntimeException(e);
+        getDuringBulkLoad.set(table.get(new Get(rowKey)));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
       }
+      rowCachedDuringBulkLoad.set(rowCache.getRow(new RowCacheKey(region, rowKey)));
     };
     try {
       new BulkLoadHFilesTool(TEST_UTIL.getConfiguration()).bulkLoad(tableName, dir);
-      bulkLoadFinished.countDown();
-      assertArrayEquals("old".getBytes(), getDuringBulkLoad.get().get().getValue(CF1, Q1));
     } finally {
       BulkLoadHook.onPreCommitStoreFile = null;
-      bulkLoadFinished.countDown();
-      region.setRowCache(rowCache);
-      executor.shutdownNow();
     }
+    assertArrayEquals("old".getBytes(), getDuringBulkLoad.get().getValue(CF1, Q1));
+    assertNull(rowCachedDuringBulkLoad.get());
 
     // The old row read during the bulk load is not served from the row cache
     assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
@@ -827,6 +812,55 @@ public class TestRowCache {
     }
     assertNotNull(getDuringBulkLoad.get());
     assertArrayEquals("new".getBytes(), getDuringBulkLoad.get().getValue(CF1, Q1));
+  }
+
+  @Test
+  public void testGetAfterBulkLoadAddsFilesDoesNotServeRowCachedDuringBulkLoad() throws Exception {
+    addCoprocessor(BulkLoadHook.class);
+
+    byte[] rowKey = TestHRegionServerBulkLoad.rowkey(0);
+    table.put(new Put(rowKey).addColumn(CF1, Q1, "old".getBytes()));
+    admin.flush(tableName);
+    HStore store = region.getStore(CF1);
+    int storeFileCount = store.getStorefilesCount();
+
+    // A single family bulk load takes the region read lock, so gets run during it
+    Path dir = TEST_UTIL.getDataTestDirOnTestFS(tableName.getNameAsString());
+    TestHRegionServerBulkLoad.createHFile(TEST_UTIL.getTestFileSystem(),
+      new Path(new Path(dir, Bytes.toString(CF1)), "hfile"), CF1, Q1, "new".getBytes(), 1);
+
+    // A get before the bulk-loaded file is added reads the old row, and a get after the file is
+    // added, before the bulk load finishes, must read the new row rather than the old one
+    AtomicReference<Result> getBeforeFileAdded = new AtomicReference<>();
+    AtomicReference<Result> getAfterFileAdded = new AtomicReference<>();
+    BulkLoadHook.onPreCommitStoreFile = () -> {
+      BulkLoadHook.onPreCommitStoreFile = null;
+      try {
+        getBeforeFileAdded.set(table.get(new Get(rowKey)));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    };
+    RowCache spy = Mockito.spy(rowCache);
+    Mockito.doAnswer(invocation -> {
+      if (store.getStorefilesCount() > storeFileCount && getAfterFileAdded.get() == null) {
+        getAfterFileAdded.set(table.get(new Get(rowKey)));
+      }
+      return invocation.callRealMethod();
+    }).when(spy).increaseRowCacheSeqNum(Mockito.any(HRegion.class));
+    region.setRowCache(spy);
+    try {
+      new BulkLoadHFilesTool(TEST_UTIL.getConfiguration()).bulkLoad(tableName, dir);
+    } finally {
+      BulkLoadHook.onPreCommitStoreFile = null;
+      region.setRowCache(rowCache);
+    }
+    assertArrayEquals("old".getBytes(), getBeforeFileAdded.get().getValue(CF1, Q1));
+    assertArrayEquals("new".getBytes(), getAfterFileAdded.get().getValue(CF1, Q1));
+
+    // The region uses the row cache again after the bulk load
+    assertArrayEquals("new".getBytes(), table.get(new Get(rowKey)).getValue(CF1, Q1));
+    assertNotNull(rowCache.getRow(new RowCacheKey(region, rowKey)));
   }
 
   @Test

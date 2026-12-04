@@ -109,7 +109,6 @@ public class TestRowCacheWithMock {
       Mockito.anyList(), Mockito.any())).thenCallRealMethod();
 
     RowCacheKey key = new RowCacheKey(region, rowKey);
-    String encodedRegionName = region.getRegionInfo().getEncodedName();
 
     // Verify that row cache populated before creating a row level barrier
     region.getScannerWithResults(get, scan, new ArrayList<>(), context);
@@ -132,26 +131,9 @@ public class TestRowCacheWithMock {
     rowCache.removeRowLevelBarrier(key);
     assertNull(rowCache.getRowLevelBarrier(key));
 
-    // Verify that row cache populated before creating a table level barrier
+    // Verify that the row cache is populated after the row level barrier is removed
     region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key));
-    assertNull(rowCache.getRegionLevelBarrier(encodedRegionName));
-
-    // Evict the row cache
-    rowCache.evictRow(key);
-    assertNull(rowCache.getRow(key));
-
-    // Create a table level barrier for the row key
-    rowCache.createRegionLevelBarrier(encodedRegionName);
-    assertEquals(1, rowCache.getRegionLevelBarrier(encodedRegionName).get());
-
-    // Verify that no row cache populated after creating a table level barrier
-    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
-    assertNull(rowCache.getRow(key));
-
-    // Remove the table level barrier
-    rowCache.removeRegionLevelBarrier(encodedRegionName);
-    assertNull(rowCache.getRegionLevelBarrier(encodedRegionName));
   }
 
   @Test
@@ -297,15 +279,17 @@ public class TestRowCacheWithMock {
     @SuppressWarnings("unchecked")
     RowCache.RowOperation<Void> regionOperation = Mockito.mock(RowCache.RowOperation.class);
     Mockito.clearInvocations(rowCache);
-    inOrder = Mockito.inOrder(rowCache, regionOperation);
-    rowCache.mutateRegionWithRowCacheBarrier(region, regionOperation);
+    inOrder = Mockito.inOrder(rowCache, regionOperation, region);
+    rowCache.invalidateRowCacheAround(region, regionOperation);
     // Verify the sequence of method calls. The sequence number is changed before and after the
-    // operation, so that rows read during the operation are not served from the row cache.
-    inOrder.verify(rowCache, Mockito.times(1)).createRegionLevelBarrier(Mockito.any());
+    // operation, so that rows read during the operation are not served from the row cache. The
+    // region stops using the row cache before the first change and resumes after the second, so
+    // that a Get whose key has the number taken during the operation does not use the row cache.
+    inOrder.verify(region, Mockito.times(1)).startRowCacheInvalidation();
     inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
     inOrder.verify(regionOperation, Mockito.times(1)).execute();
     inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).removeRegionLevelBarrier(Mockito.any());
+    inOrder.verify(region, Mockito.times(1)).endRowCacheInvalidation();
   }
 
   @Test

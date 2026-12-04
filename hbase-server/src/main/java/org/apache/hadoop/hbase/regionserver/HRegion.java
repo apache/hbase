@@ -455,6 +455,14 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   private final AtomicLong rowCacheSeqNum = new AtomicLong(HConstants.NO_SEQNUM);
 
   /**
+   * Number of operations in progress that change the store files of this region outside mutations,
+   * such as bulk loads. The region does not use the row cache while it is positive, because a Get
+   * that read the region before the store files changed could cache the old row under a key that is
+   * still current until the operation ends.
+   */
+  private final AtomicInteger rowCacheInvalidationsInProgress = new AtomicInteger();
+
+  /**
    * The setting for whether to enable row cache for this region.
    */
   private final boolean isRowCacheEnabled;
@@ -3367,6 +3375,11 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
     // Try get from row cache
     RowCacheKey key = new RowCacheKey(this, get.getRow());
+    // Read after the key, so that a Get whose key has the sequence number taken during a bulk load
+    // or a refresh of the store files sees the operation
+    if (isRowCacheInvalidationInProgress()) {
+      return getScannerWithResults(scan, results);
+    }
     // Check the state of the region as opening a scanner does, since a hit opens no scanner
     startRegionOperation(Operation.GET);
     try {
@@ -7565,7 +7578,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   public Map<byte[], List<Path>> bulkLoadHFiles(Collection<Pair<byte[], String>> familyPaths,
     boolean assignSeqId, BulkLoadListener bulkLoadListener, boolean copyFile,
     List<String> clusterIds, boolean replicate) throws IOException {
-    return mutateRegionWithRowCacheBarrier(() -> bulkLoadHFilesInternal(familyPaths, assignSeqId,
+    return invalidateRowCacheAround(() -> bulkLoadHFilesInternal(familyPaths, assignSeqId,
       bulkLoadListener, copyFile, clusterIds, replicate));
   }
 
@@ -9029,13 +9042,36 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   /**
    * Runs an operation that changes the store files of the region without mutations, such as a bulk
    * load or a refresh of the store files, so that the row cache does not serve the rows cached
-   * before the change.
+   * before the change. The region does not use the row cache during the operation.
    */
-  <R> R mutateRegionWithRowCacheBarrier(RowCache.RowOperation<R> operation) throws IOException {
+  <R> R invalidateRowCacheAround(RowCache.RowOperation<R> operation) throws IOException {
     if (rowCache == null) {
       return operation.execute();
     }
-    return rowCache.mutateRegionWithRowCacheBarrier(this, operation);
+    return rowCache.invalidateRowCacheAround(this, operation);
+  }
+
+  /**
+   * Marks the start of an operation that changes the store files of the region outside mutations.
+   * Call it before changing the row cache sequence number for the operation.
+   */
+  void startRowCacheInvalidation() {
+    rowCacheInvalidationsInProgress.incrementAndGet();
+  }
+
+  /**
+   * Returns whether an operation started by {@link #startRowCacheInvalidation()} is in progress.
+   */
+  boolean isRowCacheInvalidationInProgress() {
+    return rowCacheInvalidationsInProgress.get() > 0;
+  }
+
+  /**
+   * Marks the end of an operation started by {@link #startRowCacheInvalidation()}. Call it after
+   * changing the row cache sequence number for the operation.
+   */
+  void endRowCacheInvalidation() {
+    rowCacheInvalidationsInProgress.decrementAndGet();
   }
 
   /**

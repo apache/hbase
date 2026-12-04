@@ -531,7 +531,7 @@ public class HStore
 
   @Override
   public void refreshStoreFiles() throws IOException {
-    region.mutateRegionWithRowCacheBarrier(() -> {
+    region.invalidateRowCacheAround(() -> {
       storeEngine.refreshStoreFiles();
       postRefreshStoreFiles();
       return null;
@@ -543,7 +543,7 @@ public class HStore
    * region replicas to keep up to date with the primary region files.
    */
   public void refreshStoreFiles(Collection<String> newFiles) throws IOException {
-    region.mutateRegionWithRowCacheBarrier(() -> {
+    region.invalidateRowCacheAround(() -> {
       storeEngine.refreshStoreFiles(newFiles);
       postRefreshStoreFiles();
       return null;
