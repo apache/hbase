@@ -861,6 +861,44 @@ public class TestFSUtils {
   }
 
   @Test
+  public void testOpenForReadPreservesInheritedLegacyOpenOverride() throws IOException {
+    Path testPath =
+      new Path(htu.getDataTestDir("openForReadInheritedLegacyWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", LegacyOpenChildFileSystem.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    LegacyOpenChildFileSystem wrapper = (LegacyOpenChildFileSystem) hfs.getBackingFs();
+    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, rawFs.getFileStatus(testPath))) {
+      assertNotNull(in);
+    }
+    assertEquals(1, wrapper.legacyOpenCount.get());
+  }
+
+  @Test
+  public void testOpenForReadPreservesOpenPathOverride() throws IOException {
+    Path testPath = new Path(htu.getDataTestDir("openForReadPathOnlyWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", PathOpenOnlyFileSystem.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    PathOpenOnlyFileSystem wrapper = (PathOpenOnlyFileSystem) hfs.getNoChecksumFs();
+    try (FSDataInputStream in =
+      FSUtils.openForRead(hfs.getNoChecksumFs(), testPath, rawFs.getFileStatus(testPath))) {
+      assertNotNull(in);
+    }
+    assertEquals(1, wrapper.legacyOpenCount.get());
+  }
+
+  @Test
   public void testOpenForReadPropagatesInterrupt() throws IOException {
     Path testPath = new Path(htu.getDataTestDir("openForReadInterrupt").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
@@ -893,6 +931,48 @@ public class TestFSUtils {
     };
     assertTrue(trackingFs.pendingOpen.complete(lateStream));
     assertEquals(1, closeCount.get());
+  }
+
+  public static class BuilderAwareFileSystem extends FilterFileSystem {
+
+    BuilderAwareFileSystem(FileSystem fs) {
+      super(fs);
+    }
+
+    @Override
+    public FutureDataInputStreamBuilder openFile(Path path) throws IOException {
+      return super.openFile(path);
+    }
+  }
+
+  public static final class LegacyOpenChildFileSystem extends BuilderAwareFileSystem {
+
+    final AtomicInteger legacyOpenCount = new AtomicInteger();
+
+    public LegacyOpenChildFileSystem(FileSystem fs, Configuration conf) {
+      super(fs);
+    }
+
+    @Override
+    public FSDataInputStream open(Path p, int bufferSize) throws IOException {
+      legacyOpenCount.incrementAndGet();
+      return super.open(p, bufferSize);
+    }
+  }
+
+  public static final class PathOpenOnlyFileSystem extends FilterFileSystem {
+
+    final AtomicInteger legacyOpenCount = new AtomicInteger();
+
+    public PathOpenOnlyFileSystem(FileSystem fs, Configuration conf) {
+      super(fs);
+    }
+
+    @Override
+    public FSDataInputStream open(Path p) throws IOException {
+      legacyOpenCount.incrementAndGet();
+      return super.open(p);
+    }
   }
 
   /**
