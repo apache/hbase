@@ -448,7 +448,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   private long openSeqNum = HConstants.NO_SEQNUM;
 
   /**
-   * Basically the same as openSeqNum, but it is updated when bulk load is done.
+   * Part of the row cache keys of this region. It changes whenever the region opens, and whenever a
+   * bulk load or a refresh changes the store files it reads, so that rows cached for an earlier
+   * state are not served. Flushes and compactions do not change what the region reads.
    */
   private final AtomicLong rowCacheSeqNum = new AtomicLong(HConstants.NO_SEQNUM);
 
@@ -8150,7 +8152,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       LOG.debug("checking classloading for " + this.getRegionInfo().getEncodedName());
       TableDescriptorChecker.checkClassLoading(cConfig, htableDescriptor);
       this.openSeqNum = initialize(reporter);
-      this.rowCacheSeqNum.set(this.openSeqNum);
+      // Unlike openSeqNum, the number from the row cache is unique across the lifetimes of the
+      // region, for example when the region is recreated by truncate_region
+      this.rowCacheSeqNum.set(rowCache != null ? rowCache.nextRowCacheSeqNum() : this.openSeqNum);
       this.mvcc.advanceTo(openSeqNum);
       // The openSeqNum must be increased every time when a region is assigned, as we rely on it to
       // determine whether a region has been successfully reopened. So here we always write open
@@ -8989,10 +8993,11 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   }
 
   /**
-   * This is used to invalidate the row cache of the bulk-loaded region.
+   * This is used to invalidate the row cache of the region when its store files change outside
+   * mutations.
    */
-  public void increaseRowCacheSeqNum() {
-    this.rowCacheSeqNum.incrementAndGet();
+  public void setRowCacheSeqNum(long rowCacheSeqNum) {
+    this.rowCacheSeqNum.set(rowCacheSeqNum);
   }
 
   @Override

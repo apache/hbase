@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.HConstants;
@@ -77,6 +78,13 @@ public class RowCache {
    * {@code compute} of {@link #rowLevelBarrierMap} for the same key, so they do not interleave.
    */
   private final Map<RowCacheKey, Object> loadTokenMap = new ConcurrentHashMap<>();
+  /**
+   * Source of the row cache sequence numbers of the regions on this region server. A region takes a
+   * new number whenever it opens, and whenever a bulk load or a refresh changes the store files it
+   * reads, so the number is unique across the lifetimes of a region, unlike the open sequence
+   * number.
+   */
+  private final AtomicLong rowCacheSeqNumGenerator = new AtomicLong();
 
   private final boolean enabledByConf;
   private final RowCacheStrategy rowCacheStrategy;
@@ -316,8 +324,15 @@ public class RowCache {
     regionLevelBarrierMap.compute(encodedRegionName, RowCache::incrementBarrier);
   }
 
+  /**
+   * Returns a row cache sequence number that no region on this region server has used.
+   */
+  long nextRowCacheSeqNum() {
+    return rowCacheSeqNumGenerator.incrementAndGet();
+  }
+
   void increaseRowCacheSeqNum(HRegion region) {
-    region.increaseRowCacheSeqNum();
+    region.setRowCacheSeqNum(nextRowCacheSeqNum());
   }
 
   void removeRegionLevelBarrier(String encodedRegionName) {
