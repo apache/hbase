@@ -23,8 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.util.Collections;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.ServerName;
+import org.apache.hadoop.hbase.TableDescriptors;
+import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
+import org.apache.hadoop.hbase.client.TableDescriptor;
+import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.testclassification.MasterTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
@@ -34,6 +41,28 @@ import org.junit.jupiter.api.Test;
 @Tag(MasterTests.TAG)
 @Tag(SmallTests.TAG)
 public class TestMobFileCleanerChore {
+
+  @Test
+  public void testDoesNotSubmitTasksForNonMobTables() throws IOException {
+    HMaster master = mock(HMaster.class);
+    when(master.getServerName()).thenReturn(ServerName.valueOf("localhost", 12345, 1));
+    when(master.getConfiguration()).thenReturn(new Configuration());
+    TableDescriptors descriptors = mock(TableDescriptors.class);
+    when(master.getTableDescriptors()).thenReturn(descriptors);
+    TableName tableName = TableName.valueOf("nonMobTable");
+    TableDescriptor table = TableDescriptorBuilder.newBuilder(tableName)
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of("family")).build();
+    when(descriptors.getAll())
+      .thenReturn(Collections.singletonMap(tableName.getNameAsString(), table));
+
+    MobFileCleanerChore chore = new MobFileCleanerChore(master);
+    try {
+      chore.chore();
+      assertEquals(0L, chore.getExecutor().getTaskCount());
+    } finally {
+      chore.shutdown();
+    }
+  }
 
   @Test
   public void testOnConfigurationChangeResizesExecutor() {
