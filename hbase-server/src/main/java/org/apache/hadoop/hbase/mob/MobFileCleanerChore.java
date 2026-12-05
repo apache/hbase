@@ -121,8 +121,11 @@ public class MobFileCleanerChore extends ScheduledChore implements Configuration
       LOG.error("MobFileCleanerChore failed", e);
       return;
     }
-    List<Future<?>> futureList = new ArrayList<>(map.size());
+    List<Future<?>> futureList = new ArrayList<>();
     for (TableDescriptor htd : map.values()) {
+      if (!MobUtils.hasMobColumns(htd)) {
+        continue;
+      }
       Future<?> future = executor.submit(() -> handleOneTable(htd));
       futureList.add(future);
     }
