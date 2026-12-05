@@ -379,6 +379,16 @@ public class BackupManager implements Closeable {
     systemTable.writeRegionServerLogTimestamp(tables, newTimestamps, backupInfo.getBackupRootDir());
   }
 
+  Map<TableName, Long> getLastBackupBeforeTableDelete(Set<TableName> tables) throws IOException {
+    return systemTable.getLastBackupBeforeTableDelete(tables);
+  }
+
+  void writeIncrementalLogTimestamp(Set<TableName> tables, Map<String, Long> newTimestamps,
+    Map<TableName, Map<String, Long>> previousTimestamps) throws IOException {
+    systemTable.writeRegionServerLogTimestamp(tables, newTimestamps, previousTimestamps,
+      backupInfo.getBackupRootDir());
+  }
+
   /**
    * Read the timestamp for each region server log after the last successful backup. Each table has
    * its own set of the timestamps.

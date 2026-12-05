@@ -30,6 +30,7 @@ import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.backup.impl.BackupManager;
 import org.apache.hadoop.hbase.backup.impl.BackupSystemTable;
 import org.apache.hadoop.hbase.backup.impl.BulkLoad;
+import org.apache.hadoop.hbase.backup.impl.ExclusiveOperationException;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
 import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.client.ConnectionFactory;
@@ -54,6 +55,26 @@ public class BackupMasterObserver implements MasterCoprocessor, MasterObserver {
   @Override
   public Optional<MasterObserver> getMasterObserver() {
     return Optional.of(this);
+  }
+
+  @Override
+  public void preDeleteTableAction(ObserverContext<MasterCoprocessorEnvironment> ctx,
+    TableName tableName) throws IOException {
+    Configuration conf = ctx.getEnvironment().getConfiguration();
+    if (
+      !BackupManager.isBackupEnabled(conf) || tableName.equals(BackupSystemTable.getTableName(conf))
+        || tableName.equals(BackupSystemTable.getTableNameForBulkLoadedData(conf))
+    ) {
+      return;
+    }
+
+    try {
+      BackupSystemTable.removeTableFromIncrementalBackup(ctx.getEnvironment().getConnection(),
+        tableName);
+    } catch (ExclusiveOperationException e) {
+      throw new IOException("Cannot delete " + tableName
+        + " while a backup operation is active. Retry after it finishes.", e);
+    }
   }
 
   @Override
