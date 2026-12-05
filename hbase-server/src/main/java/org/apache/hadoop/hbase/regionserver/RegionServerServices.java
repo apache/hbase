@@ -308,4 +308,6 @@ public interface RegionServerServices
   List<HRegion> getRegions();
 
   boolean isRpcThrottleEnabled() throws IOException;
+
+  RowCache getRowCache();
 }
