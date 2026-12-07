@@ -269,7 +269,7 @@ public class BackupManager implements Closeable {
     if (ongoingBackupId != null) {
       LOG.info("There is a ongoing backup {}"
         + ". Can not launch new backup until no ongoing backup remains.", ongoingBackupId);
-      throw new BackupException("There is ongoing backup seesion.");
+      throw new BackupException("There is ongoing backup session.");
     }
   }
 

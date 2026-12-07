@@ -484,7 +484,7 @@ public class WALPrettyPrinter {
       Path file = new Path((String) f);
       FileSystem fs = file.getFileSystem(conf);
       if (!fs.exists(file)) {
-        System.err.println("ERROR, file doesnt exist: " + file);
+        System.err.println("ERROR, file doesn't exist: " + file);
         return;
       }
       printer.processFile(conf, file);

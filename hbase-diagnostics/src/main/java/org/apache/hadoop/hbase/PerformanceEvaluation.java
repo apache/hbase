@@ -2825,7 +2825,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     System.err.println();
     System.err.println("Class:");
     System.err.println("To run any custom implementation of PerformanceEvaluation.Test, "
-      + "provide the classname of the implementaion class in place of "
+      + "provide the classname of the implementation class in place of "
       + "command name and it will be loaded at runtime from classpath.:");
     System.err.println("Please consider to contribute back "
       + "this custom test impl into a builtin PE command for the benefit of the community");

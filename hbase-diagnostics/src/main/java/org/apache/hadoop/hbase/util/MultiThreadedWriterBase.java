@@ -158,7 +158,7 @@ public abstract class MultiThreadedWriterBase extends MultiThreadedAction {
           wroteKeyQueueSize.set(wroteKeys.size() + sortedKeys.size());
         }
       } catch (Exception ex) {
-        LOG.error("Error in inserted/updaed key tracker", ex);
+        LOG.error("Error in inserted/updated key tracker", ex);
       } finally {
         numThreadsWorking.decrementAndGet();
       }
