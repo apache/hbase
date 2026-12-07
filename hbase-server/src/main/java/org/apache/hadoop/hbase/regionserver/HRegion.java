@@ -2859,6 +2859,12 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * applied to this region. The returned id does not refer to an actual edit. The returned id can
    * be used for say installing a bulk loaded file just ahead of the last hfile that was the result
    * of this flush, etc.
+   * <p>
+   * If a store still holds a snapshot from an earlier flush that failed in its prepare phase, that
+   * snapshot is flushed first, in a round of its own (see {@link #flushRetainedSnapshots}), and
+   * then the requested stores are flushed as usual. Each round writes its own files, so per-flush
+   * side effects (store coprocessor preFlush/postFlush, flush metrics, log lines) happen once per
+   * round, i.e. twice in such a call.
    * @param wal           Null if we're NOT to go via wal.
    * @param myseqid       The seqid to use if <code>wal</code> is null writing out flush file.
    * @param storesToFlush The list of stores to flush.
@@ -2879,9 +2885,6 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       if (retryResult != null && !retryResult.isFlushSucceeded()) {
         return retryResult;
       }
-      if (retryResult != null && this.memStoreSizing.getDataSize() <= 0) {
-        return retryResult;
-      }
     }
     PrepareFlushResult result =
       internalPrepareFlushCache(wal, myseqid, storesToFlush, status, writeFlushWalMarker, tracker);
@@ -2891,10 +2894,19 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     } else {
       flushResult = result.result; // early exit due to failure from prepare stage
     }
-    if (
-      retryResult != null && flushResult.isFlushSucceeded() && retryResult.isCompactionNeeded()
-        && !flushResult.isCompactionNeeded()
-    ) {
+    if (retryResult == null) {
+      return flushResult;
+    }
+    // The retained snapshots were flushed. Report that, with the sequence id of this flush (not the
+    // retained one, which belongs to an edit that is already in use), and ask for a compaction if
+    // either round did.
+    boolean compactionNeeded = retryResult.isCompactionNeeded() || flushResult.isCompactionNeeded();
+    if (flushResult.getResult() == FlushResult.Result.CANNOT_FLUSH_MEMSTORE_EMPTY) {
+      return new FlushResultImpl(compactionNeeded
+        ? FlushResult.Result.FLUSHED_COMPACTION_NEEDED
+        : FlushResult.Result.FLUSHED_NO_COMPACTION_NEEDED, flushResult.flushSequenceId);
+    }
+    if (flushResult.isFlushSucceeded() && compactionNeeded && !flushResult.isCompactionNeeded()) {
       return new FlushResultImpl(FlushResult.Result.FLUSHED_COMPACTION_NEEDED,
         flushResult.flushSequenceId);
     }
@@ -2906,8 +2918,12 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * was taken. Only the stores with a retained snapshot are flushed. No new snapshot is cut and no
    * START_FLUSH marker is written; the files are stamped with, and the COMMIT_FLUSH marker carries,
    * the sequence id the snapshots were cut at, so anything written since stays unflushed as far as
-   * the WAL, the master and the region replicas are concerned.
+   * the WAL, the master and the region replicas are concerned. Note this round does not go through
+   * {@link #internalPrepareFlushCache}, so subclasses overriding that hook do not see it.
    * @return the flush result, or null if no store retains a snapshot
+   * @throws IOException if a retained snapshot has no known sequence id; only the test-only no-arg
+   *                     {@link MemStore#snapshot()} can leave one, and such a region cannot be
+   *                     closed with a flush either
    */
   private FlushResultImpl flushRetainedSnapshots(WAL wal, MonitoredTask status,
     FlushLifeCycleTracker tracker) throws IOException {
@@ -2919,15 +2935,18 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       }
       long seqId = store.getRetainedSnapshotSeqId();
       if (seqId == HConstants.NO_SEQNUM) {
-        LOG.warn(
-          "{} store {} retains a snapshot of unknown sequence id, not flushing it separately", this,
-          store);
-        return null;
+        // Flushing it along with newer edits would stamp it with a sequence id it does not cover.
+        throw new IOException(this + " store " + store
+          + " retains a snapshot of unknown sequence id, refusing to flush");
       }
       if (retained == null) {
         retained = new ArrayList<>();
       }
       retained.add(store);
+      if (retainedSeqId != Long.MAX_VALUE && retainedSeqId != seqId) {
+        LOG.warn("{} retained snapshots have different sequence ids, using the lowest: {} and {}",
+          this, retainedSeqId, seqId);
+      }
       retainedSeqId = Math.min(retainedSeqId, seqId);
     }
     if (retained == null) {

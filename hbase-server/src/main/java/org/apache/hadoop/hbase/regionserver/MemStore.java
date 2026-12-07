@@ -38,8 +38,9 @@ public interface MemStore extends Closeable {
 
   /**
    * Creates a snapshot of the current memstore. Snapshot must be cleared by call to
-   * {@link #clearSnapshot(long)}. The snapshot does not know which sequence id it covers; prefer
-   * {@link #snapshot(long)}.
+   * {@link #clearSnapshot(long)}. The snapshot does not know which sequence id it covers, so
+   * HRegion refuses to flush a retained one taken this way; use {@link #snapshot(long)}, this is
+   * for tests.
    * @return {@link MemStoreSnapshot}
    */
   default MemStoreSnapshot snapshot() {
@@ -135,9 +136,6 @@ public interface MemStore extends Closeable {
    *         new cut, so this is the lowest sequence id of the edits not in that snapshot.
    */
   long preFlushSeqIDEstimation();
-
-  /** Returns true if a snapshot is currently held, i.e. not yet cleared by a successful flush. */
-  boolean hasSnapshot();
 
   /**
    * Returns the sequence id covered by the snapshot currently held, or {@link HConstants#NO_SEQNUM}

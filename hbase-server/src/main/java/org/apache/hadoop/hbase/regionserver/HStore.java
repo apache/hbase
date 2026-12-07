@@ -1983,6 +1983,12 @@ public class HStore
     public MemStoreSize prepare() {
       // passing the current sequence number of the wal - to allow bookkeeping in the memstore
       this.snapshot = memstore.snapshot(cacheFlushSeqNum);
+      if (snapshot.isRetained() && snapshot.getSeqId() == HConstants.NO_SEQNUM) {
+        // Cannot know what the snapshot covers, and stamping it with the current sequence id would
+        // wrongly mark newer edits as flushed. HRegion refuses to get here; fail closed.
+        throw new IllegalStateException(
+          "Retained snapshot of unknown sequence id in " + HStore.this + ", refusing to flush it");
+      }
       if (snapshot.getSeqId() != HConstants.NO_SEQNUM) {
         // Stamp the file with what the snapshot really covers. For a retained snapshot that is the
         // sequence id of the failed flush's cut, not the current one: edits in the active segment
@@ -2425,7 +2431,7 @@ public class HStore
    * not persist.
    */
   public boolean hasRetainedSnapshot() {
-    return memstore.hasSnapshot();
+    return memstore.getSnapshotSize().getDataSize() > 0;
   }
 
   /**

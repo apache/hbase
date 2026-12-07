@@ -253,8 +253,8 @@ public abstract class AbstractMemStore implements MemStore {
     oldSnapshot.close();
   }
 
-  @Override
-  public boolean hasSnapshot() {
+  /** Returns true if a snapshot is currently held, i.e. not yet cleared by a successful flush. */
+  protected boolean hasSnapshot() {
     return !this.snapshot.isEmpty();
   }
 
