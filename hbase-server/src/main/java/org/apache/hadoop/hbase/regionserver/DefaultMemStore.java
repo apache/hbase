@@ -85,14 +85,18 @@ public class DefaultMemStore extends AbstractMemStore {
    * {@link #clearSnapshot(long)}
    */
   @Override
-  public MemStoreSnapshot snapshot() {
+  public MemStoreSnapshot snapshot(long flushSeqId) {
     // If snapshot currently has entries, then flusher failed or didn't call
-    // cleanup. Log a warning.
+    // cleanup. Log a warning and hand the old snapshot back, flagged as retained, with the
+    // sequence id it was originally cut at. Edits written since stay in the active segment.
+    boolean retained = false;
     if (!this.snapshot.isEmpty()) {
       LOG.warn("Snapshot called again without clearing previous. "
         + "Doing nothing. Another ongoing flush or did we fail last attempt?");
+      retained = true;
     } else {
       this.snapshotId = EnvironmentEdgeManager.currentTime();
+      this.snapshotSeqId = flushSeqId;
       if (!getActive().isEmpty()) {
         // Record the ImmutableSegment' heap overhead when initialing
         MemStoreSizing memstoreAccounting = new NonThreadSafeMemStoreSizing();
@@ -109,7 +113,7 @@ public class DefaultMemStore extends AbstractMemStore {
         resetTimeOfOldestEdit();
       }
     }
-    return new MemStoreSnapshot(this.snapshotId, this.snapshot);
+    return new MemStoreSnapshot(this.snapshotId, this.snapshot, this.snapshotSeqId, retained);
   }
 
   @Override
@@ -188,6 +192,12 @@ public class DefaultMemStore extends AbstractMemStore {
 
   @Override
   public long preFlushSeqIDEstimation() {
+    if (hasSnapshot()) {
+      // The flush will not take a new cut: the retained snapshot is flushed and whatever is in the
+      // active segment stays in memory, so it must stay tracked.
+      long min = getActive().getMinSequenceId();
+      return min == Long.MAX_VALUE ? HConstants.NO_SEQNUM : min;
+    }
     return HConstants.NO_SEQNUM;
   }
 

@@ -24,6 +24,7 @@ import java.util.SortedSet;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.CellComparator;
 import org.apache.hadoop.hbase.ExtendedCell;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.exceptions.UnexpectedStateException;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.ClassSize;
@@ -47,6 +48,8 @@ public abstract class AbstractMemStore implements MemStore {
   // Snapshot of memstore. Made for flusher.
   protected volatile ImmutableSegment snapshot;
   protected volatile long snapshotId;
+  // Sequence id covered by the snapshot; in memory only. NO_SEQNUM when there is no snapshot.
+  protected volatile long snapshotSeqId = HConstants.NO_SEQNUM;
   // Used to track when to flush
   private volatile long timeOfOldestEdit;
 
@@ -55,7 +58,7 @@ public abstract class AbstractMemStore implements MemStore {
   // @formatter:off
   public final static long FIXED_OVERHEAD = (long) ClassSize.OBJECT
     + (5 * ClassSize.REFERENCE)
-    + (2 * Bytes.SIZEOF_LONG); // snapshotId, timeOfOldestEdit
+    + (3 * Bytes.SIZEOF_LONG); // snapshotId, snapshotSeqId, timeOfOldestEdit
   // @formatter:on
 
   public final static long DEEP_OVERHEAD = FIXED_OVERHEAD;
@@ -246,7 +249,18 @@ public abstract class AbstractMemStore implements MemStore {
       this.snapshot = SegmentFactory.instance().createImmutableSegment(this.comparator);
     }
     this.snapshotId = NO_SNAPSHOT_ID;
+    this.snapshotSeqId = HConstants.NO_SEQNUM;
     oldSnapshot.close();
+  }
+
+  @Override
+  public boolean hasSnapshot() {
+    return !this.snapshot.isEmpty();
+  }
+
+  @Override
+  public long getSnapshotSeqId() {
+    return hasSnapshot() ? this.snapshotSeqId : HConstants.NO_SEQNUM;
   }
 
   @Override

@@ -2869,20 +2869,97 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   protected FlushResultImpl internalFlushcache(WAL wal, long myseqid,
     Collection<HStore> storesToFlush, MonitoredTask status, boolean writeFlushWalMarker,
     FlushLifeCycleTracker tracker) throws IOException {
+    FlushResultImpl retryResult = null;
+    if (wal != null) {
+      // A previous flush may have failed after taking its snapshot, without aborting the server
+      // (e.g. the WAL sync in the prepare phase failed). That snapshot is still held by the store
+      // and covers only edits up to the sequence id it was cut at. Persist it first, on its own and
+      // stamped with that sequence id, so that it is never mistaken for the cut taken below.
+      retryResult = flushRetainedSnapshots(wal, status, tracker);
+      if (retryResult != null && !retryResult.isFlushSucceeded()) {
+        return retryResult;
+      }
+      if (retryResult != null && this.memStoreSizing.getDataSize() <= 0) {
+        return retryResult;
+      }
+    }
     PrepareFlushResult result =
       internalPrepareFlushCache(wal, myseqid, storesToFlush, status, writeFlushWalMarker, tracker);
+    FlushResultImpl flushResult;
     if (result.result == null) {
-      return internalFlushCacheAndCommit(wal, status, result, storesToFlush);
+      flushResult = internalFlushCacheAndCommit(wal, status, result, storesToFlush);
     } else {
-      return result.result; // early exit due to failure from prepare stage
+      flushResult = result.result; // early exit due to failure from prepare stage
     }
+    if (
+      retryResult != null && flushResult.isFlushSucceeded() && retryResult.isCompactionNeeded()
+        && !flushResult.isCompactionNeeded()
+    ) {
+      return new FlushResultImpl(FlushResult.Result.FLUSHED_COMPACTION_NEEDED,
+        flushResult.flushSequenceId);
+    }
+    return flushResult;
   }
 
-  @edu.umd.cs.findbugs.annotations.SuppressWarnings(value = "DLS_DEAD_LOCAL_STORE",
-      justification = "FindBugs seems confused about trxId")
+  /**
+   * Flush the snapshots that stores retained from an earlier flush that failed after the snapshot
+   * was taken. Only the stores with a retained snapshot are flushed. No new snapshot is cut and no
+   * START_FLUSH marker is written; the files are stamped with, and the COMMIT_FLUSH marker carries,
+   * the sequence id the snapshots were cut at, so anything written since stays unflushed as far as
+   * the WAL, the master and the region replicas are concerned.
+   * @return the flush result, or null if no store retains a snapshot
+   */
+  private FlushResultImpl flushRetainedSnapshots(WAL wal, MonitoredTask status,
+    FlushLifeCycleTracker tracker) throws IOException {
+    List<HStore> retained = null;
+    long retainedSeqId = Long.MAX_VALUE;
+    for (HStore store : stores.values()) {
+      if (!store.hasRetainedSnapshot()) {
+        continue;
+      }
+      long seqId = store.getRetainedSnapshotSeqId();
+      if (seqId == HConstants.NO_SEQNUM) {
+        LOG.warn(
+          "{} store {} retains a snapshot of unknown sequence id, not flushing it separately", this,
+          store);
+        return null;
+      }
+      if (retained == null) {
+        retained = new ArrayList<>();
+      }
+      retained.add(store);
+      retainedSeqId = Math.min(retainedSeqId, seqId);
+    }
+    if (retained == null) {
+      return null;
+    }
+    LOG.info("{} flushing snapshot retained from a failed flush, sequenceid={}, stores={}", this,
+      retainedSeqId, retained);
+    PrepareFlushResult prepared =
+      doPrepareFlushCache(wal, retainedSeqId, retained, status, false, tracker, true);
+    if (prepared.result != null) {
+      return prepared.result;
+    }
+    return internalFlushCacheAndCommit(wal, status, prepared, retained);
+  }
+
   protected PrepareFlushResult internalPrepareFlushCache(WAL wal, long myseqid,
     Collection<HStore> storesToFlush, MonitoredTask status, boolean writeFlushWalMarker,
     FlushLifeCycleTracker tracker) throws IOException {
+    return doPrepareFlushCache(wal, myseqid, storesToFlush, status, writeFlushWalMarker, tracker,
+      false);
+  }
+
+  /**
+   * @param retryRound true to flush snapshots retained from a failed flush: nothing is cut, the
+   *                   given {@code myseqid} (the sequence id of the retained snapshots) is used as
+   *                   the flush sequence id, and no START_FLUSH marker is written.
+   */
+  @edu.umd.cs.findbugs.annotations.SuppressWarnings(value = "DLS_DEAD_LOCAL_STORE",
+      justification = "FindBugs seems confused about trxId")
+  private PrepareFlushResult doPrepareFlushCache(WAL wal, long myseqid,
+    Collection<HStore> storesToFlush, MonitoredTask status, boolean writeFlushWalMarker,
+    FlushLifeCycleTracker tracker, boolean retryRound) throws IOException {
     if (this.rsServices != null && this.rsServices.isAborted()) {
       // Don't flush when server aborting, it's unsafe
       throw new IOException("Aborting flush because server is aborted...");
@@ -2893,7 +2970,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     // bulk loaded file between memory and existing hfiles. It wants a good seqeunceId that belongs
     // to no other that it can use to associate with the bulk load. Hence this little dance below
     // to go get one.
-    if (this.memStoreSizing.getDataSize() <= 0) {
+    if (!retryRound && this.memStoreSizing.getDataSize() <= 0) {
       // Take an update lock so no edits can come into memory just yet.
       this.updatesLock.writeLock().lock();
       WriteEntry writeEntry = null;
@@ -2970,7 +3047,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
           return new PrepareFlushResult(
             new FlushResultImpl(FlushResult.Result.CANNOT_FLUSH, msg, false), myseqid);
         }
-        flushOpSeqId = getNextSequenceId(wal);
+        flushOpSeqId = retryRound ? myseqid : getNextSequenceId(wal);
         // Back up 1, minus 1 from oldest sequence id in memstore to get last 'flushed' edit
         flushedSeqId = earliestUnflushedSequenceIdForTheRegion.longValue() == HConstants.NO_SEQNUM
           ? flushOpSeqId
@@ -2988,7 +3065,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       }
 
       // write the snapshot start to WAL
-      if (wal != null && !writestate.readOnly) {
+      if (wal != null && !writestate.readOnly && !retryRound) {
         FlushDescriptor desc = ProtobufUtil.toFlushDescriptor(FlushAction.START_FLUSH,
           getRegionInfo(), flushOpSeqId, committedFiles);
         // No sync. Sync is below where no updates lock and we do FlushAction.COMMIT_FLUSH
@@ -3003,7 +3080,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
         storeFlushableSize.put(name, snapshotSize);
       });
     } catch (IOException ex) {
-      doAbortFlushToWAL(wal, flushOpSeqId, committedFiles);
+      doAbortFlushToWAL(wal, flushOpSeqId, committedFiles, !retryRound);
       throw ex;
     } finally {
       this.updatesLock.writeLock().unlock();
@@ -3045,17 +3122,19 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   }
 
   private void doAbortFlushToWAL(final WAL wal, final long flushOpSeqId,
-    final Map<byte[], List<Path>> committedFiles) {
+    final Map<byte[], List<Path>> committedFiles, final boolean writeMarker) {
     if (wal == null) return;
-    try {
-      FlushDescriptor desc = ProtobufUtil.toFlushDescriptor(FlushAction.ABORT_FLUSH,
-        getRegionInfo(), flushOpSeqId, committedFiles);
-      WALUtil.writeFlushMarker(wal, this.getReplicationScope(), getRegionInfo(), desc, false, mvcc,
-        null);
-    } catch (Throwable t) {
-      LOG.warn("Received unexpected exception trying to write ABORT_FLUSH marker to WAL: {} in "
-        + " region {}", StringUtils.stringifyException(t), this);
-      // ignore this since we will be aborting the RS with DSE.
+    if (writeMarker) {
+      try {
+        FlushDescriptor desc = ProtobufUtil.toFlushDescriptor(FlushAction.ABORT_FLUSH,
+          getRegionInfo(), flushOpSeqId, committedFiles);
+        WALUtil.writeFlushMarker(wal, this.getReplicationScope(), getRegionInfo(), desc, false,
+          mvcc, null);
+      } catch (Throwable t) {
+        LOG.warn("Received unexpected exception trying to write ABORT_FLUSH marker to WAL: {} in "
+          + " region {}", StringUtils.stringifyException(t), this);
+        // ignore this since we will be aborting the RS with DSE.
+      }
     }
     // we have called wal.startCacheFlush(), now we have to abort it
     wal.abortCacheFlush(this.getRegionInfo().getEncodedNameAsBytes());

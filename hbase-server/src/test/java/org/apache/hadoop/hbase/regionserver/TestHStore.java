@@ -2860,8 +2860,8 @@ public class TestHStore {
     }
 
     @Override
-    public MemStoreSnapshot snapshot() {
-      MemStoreSnapshot result = super.snapshot();
+    public MemStoreSnapshot snapshot(long flushSeqId) {
+      MemStoreSnapshot result = super.snapshot(flushSeqId);
       this.snapshotImmutableSegment = snapshot;
       return result;
     }

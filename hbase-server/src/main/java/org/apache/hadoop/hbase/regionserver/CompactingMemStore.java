@@ -173,14 +173,35 @@ public class CompactingMemStore extends AbstractMemStore {
    */
   @Override
   public long preFlushSeqIDEstimation() {
+    if (hasSnapshot()) {
+      // Retained snapshot: no new cut will be taken, everything in the pipeline and active stays.
+      return minSeqIdOf(null);
+    }
     if (compositeSnapshot) {
       return HConstants.NO_SEQNUM;
     }
-    Segment segment = getLastSegment();
-    if (segment == null) {
-      return HConstants.NO_SEQNUM;
+    // Only the tail is flushed (the active segment if the pipeline is empty); the rest stays.
+    List<? extends Segment> segments = pipeline.getSegments();
+    return minSeqIdOf(segments.isEmpty() ? getActive() : segments.get(segments.size() - 1));
+  }
+
+  /**
+   * @param excluded segment about to be flushed, ignored; null to consider all segments
+   * @return the lowest sequence id in the pipeline and active segments except {@code excluded}, or
+   *         {@link HConstants#NO_SEQNUM} if none holds an edit
+   */
+  private long minSeqIdOf(Segment excluded) {
+    long min = Long.MAX_VALUE;
+    for (Segment s : pipeline.getSegments()) {
+      if (s != excluded) {
+        min = Math.min(min, s.getMinSequenceId());
+      }
     }
-    return segment.getMinSequenceId();
+    Segment active = getActive();
+    if (active != excluded) {
+      min = Math.min(min, active.getMinSequenceId());
+    }
+    return min == Long.MAX_VALUE ? HConstants.NO_SEQNUM : min;
   }
 
   @Override
@@ -195,12 +216,14 @@ public class CompactingMemStore extends AbstractMemStore {
    * @return {@link MemStoreSnapshot}
    */
   @Override
-  public MemStoreSnapshot snapshot() {
+  public MemStoreSnapshot snapshot(long flushSeqId) {
     // If snapshot currently has entries, then flusher failed or didn't call
-    // cleanup. Log a warning.
+    // cleanup. Log a warning and hand the old snapshot back, flagged as retained.
+    boolean retained = false;
     if (!this.snapshot.isEmpty()) {
       LOG.warn("Snapshot called again without clearing previous. "
         + "Doing nothing. Another ongoing flush or did we fail last attempt?");
+      retained = true;
     } else {
       LOG.debug("FLUSHING TO DISK {}, store={}",
         getRegionServices().getRegionInfo().getEncodedName(), getFamilyName());
@@ -216,9 +239,15 @@ public class CompactingMemStore extends AbstractMemStore {
       } else {
         pushTailToSnapshot();
       }
+      // Seqids of the segments left in the pipeline (non-composite mode) may interleave with the
+      // tail's, so the snapshot only covers what is below all of them.
+      long remainingMin = minSeqIdOf(null);
+      snapshotSeqId = flushSeqId == HConstants.NO_SEQNUM || remainingMin == HConstants.NO_SEQNUM
+        ? flushSeqId
+        : Math.min(flushSeqId, remainingMin - 1);
       compactor.resetStats();
     }
-    return new MemStoreSnapshot(snapshotId, this.snapshot);
+    return new MemStoreSnapshot(snapshotId, this.snapshot, snapshotSeqId, retained);
   }
 
   @Override
@@ -510,12 +539,6 @@ public class CompactingMemStore extends AbstractMemStore {
       LOG.warn("Unable to run in-memory compaction on {}/{}; exception={}",
         getRegionServices().getRegionInfo().getEncodedName(), getFamilyName(), e);
     }
-  }
-
-  private Segment getLastSegment() {
-    Segment localActive = getActive();
-    Segment tail = pipeline.getTail();
-    return tail == null ? localActive : tail;
   }
 
   private byte[] getFamilyNameInBytes() {
