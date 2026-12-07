@@ -127,16 +127,26 @@ public final class FSUtils {
           return OpenFileSupport.SUPPORTED;
         }
         try {
-          boolean overridesOpen = type.getMethod("open", Path.class, int.class).getDeclaringClass()
-              != FilterFileSystem.class;
-          boolean overridesOpenFile =
-            type.getMethod("openFile", Path.class).getDeclaringClass() != FilterFileSystem.class;
-          if (overridesOpenFile) {
+          Class<?> openClass = type.getMethod("open", Path.class).getDeclaringClass();
+          Class<?> bufferedOpenClass =
+            type.getMethod("open", Path.class, int.class).getDeclaringClass();
+          Class<?> openFileClass = type.getMethod("openFile", Path.class).getDeclaringClass();
+          boolean overridesOpen =
+            openClass != FilterFileSystem.class.getMethod("open", Path.class).getDeclaringClass()
+              || bufferedOpenClass != FilterFileSystem.class
+                .getMethod("open", Path.class, int.class).getDeclaringClass();
+          boolean overridesOpenFile = openFileClass
+              != FilterFileSystem.class.getMethod("openFile", Path.class).getDeclaringClass();
+          if (
+            overridesOpenFile && openClass.isAssignableFrom(openFileClass)
+              && bufferedOpenClass.isAssignableFrom(openFileClass)
+          ) {
             return OpenFileSupport.SUPPORTED;
           }
           if (overridesOpen) {
-            LOG.info("FileSystem wrapper {} overrides open(Path, int) but not openFile(Path); "
-              + "using legacy open() instead of the faster openFile() path", type.getName());
+            LOG.info("FileSystem wrapper {} has a legacy open() override more derived than its "
+              + "openFile(Path) implementation; using legacy open() instead of the faster "
+              + "openFile() path", type.getName());
             return OpenFileSupport.LEGACY_OPEN;
           }
           return OpenFileSupport.TRANSPARENT;
