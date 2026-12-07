@@ -1633,7 +1633,7 @@ public final class RequestConverter {
       default:
         break;
     }
-    throw new UnsupportedOperationException("Unsupport switch type:" + switchType);
+    throw new UnsupportedOperationException("Unsupported switch type:" + switchType);
   }
 
   public static ReplicationProtos.AddReplicationPeerRequest buildAddReplicationPeerRequest(

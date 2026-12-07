@@ -47,7 +47,7 @@ public class CreateSnapshot extends AbstractHBaseTool {
   protected void addOptions() {
     this.addRequiredOptWithArg("t", "table", "The name of the table");
     this.addRequiredOptWithArg("n", "name", "The name of the created snapshot");
-    this.addOptWithArg("s", "snapshot_type", "Snapshot Type. FLUSH is default. Posible values are "
+    this.addOptWithArg("s", "snapshot_type", "Snapshot Type. FLUSH is default. Possible values are "
       + Arrays.toString(SnapshotType.values()));
   }
 
