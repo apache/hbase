@@ -218,7 +218,7 @@ public class TestPerformanceEvaluation {
   @Test
   public void testParseOptsRejectsInvalidRowZipfOpsPerSecAndIntendedLatency() {
     for (String[] args : new String[][] { { "--rowZipf=-0.5" }, { "--rowZipf=NaN" },
-      { "--opsPerSec=-1" }, { "--intendedLatency" },
+      { "--opsPerSec=-1" }, { "--opsPerSec=1000000001" }, { "--intendedLatency" },
       { "--rows=" + (Integer.MAX_VALUE + 1L), "--rowZipf=1.2" } }) {
       Queue<String> opts = new LinkedList<>(Arrays.asList(args));
       opts.offer("randomRead");
@@ -226,6 +226,13 @@ public class TestPerformanceEvaluation {
       assertThrows(IllegalArgumentException.class, () -> PerformanceEvaluation.parseOpts(opts),
         Arrays.toString(args));
     }
+  }
+
+  @Test
+  public void testParseOptsAcceptsOpsPerSecOfOnePerNanosecond() {
+    Queue<String> opts =
+      new LinkedList<>(Arrays.asList("--opsPerSec=1000000000", "randomRead", "1"));
+    assertEquals(1000000000, PerformanceEvaluation.parseOpts(opts).getOpsPerSec());
   }
 
   @Test

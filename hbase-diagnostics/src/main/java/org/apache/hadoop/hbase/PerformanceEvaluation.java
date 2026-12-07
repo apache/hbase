@@ -2898,7 +2898,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     System.err.println(" cycles          How many times to cycle the test. Defaults: 1.");
     System.err.println(" opsPerSec       Rows each client runs per second at most. A client that is"
       + " ahead of this rate waits before the next row, and one that is behind does not wait."
-      + " 0 means no limit. Default: 0");
+      + " 0 means no limit, and at most 1000000000. Default: 0");
     System.err.println(" intendedLatency With opsPerSec, measure latency from when a row was due"
       + " instead of when it was sent, so that time spent behind the schedule counts."
       + " Default: false");
@@ -3171,6 +3171,11 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     if (opts.opsPerSec < 0) {
       throw new IllegalArgumentException("opsPerSec must not be negative");
+    }
+    // testTimed waits a whole number of nanoseconds between rows; a faster rate gives no wait
+    if (opts.opsPerSec > TimeUnit.SECONDS.toNanos(1)) {
+      throw new IllegalArgumentException(
+        "opsPerSec must be at most " + TimeUnit.SECONDS.toNanos(1));
     }
 
     if (opts.intendedLatency && opts.opsPerSec == 0) {
