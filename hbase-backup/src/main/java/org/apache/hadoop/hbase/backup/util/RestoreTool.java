@@ -509,11 +509,11 @@ public class RestoreTool {
       if (admin.tableExists(targetTableName)) {
         if (truncateIfExists) {
           LOG.info(
-            "Truncating exising target table '" + targetTableName + "', preserving region splits");
+            "Truncating existing target table '" + targetTableName + "', preserving region splits");
           admin.disableTable(targetTableName);
           admin.truncateTable(targetTableName, true);
         } else {
-          LOG.info("Using exising target table '" + targetTableName + "'");
+          LOG.info("Using existing target table '" + targetTableName + "'");
         }
       } else {
         createNew = true;

@@ -715,7 +715,7 @@ public class BackupAdminImpl implements BackupAdmin {
 
       if (bInfo.getState() != BackupState.COMPLETE) {
         throw new IOException("Backup image " + backupId
-          + " can not be merged becuase of its state: " + bInfo.getState());
+          + " can not be merged because of its state: " + bInfo.getState());
       }
       allBackups.add(backupId);
       allTables.addAll(bInfo.getTableNames());

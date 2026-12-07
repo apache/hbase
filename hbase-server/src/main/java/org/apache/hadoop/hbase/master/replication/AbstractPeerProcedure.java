@@ -154,7 +154,7 @@ public abstract class AbstractPeerProcedure<TState> extends AbstractPeerNoLockPr
     ReplicationQueueStorage queueStorage = env.getReplicationPeerManager().getQueueStorage();
     Connection conn = env.getMasterServices().getConnection();
     if (!needSetLastPushedSequenceId(tsm, tableName)) {
-      LOG.debug("Skip settting last pushed sequence id for {}", tableName);
+      LOG.debug("Skip setting last pushed sequence id for {}", tableName);
       return;
     }
     for (Pair<String, Long> name2Barrier : ReplicationBarrierFamilyFormat

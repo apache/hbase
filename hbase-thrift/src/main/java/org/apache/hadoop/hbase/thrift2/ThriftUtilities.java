@@ -422,7 +422,7 @@ public final class ThriftUtilities {
       case DeleteFamilyVersion:
         return TDeleteType.DELETE_FAMILY_VERSION;
       default:
-        throw new IllegalArgumentException("Unknow delete type " + type);
+        throw new IllegalArgumentException("Unknown delete type " + type);
     }
   }
 

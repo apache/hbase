@@ -92,7 +92,7 @@ public class MajorCompactionTTLRequest extends MajorCompactionRequest {
     for (StoreFileInfo storeFile : storeFiles) {
       // Lets only compact when all files are older than TTL
       if (storeFile.getModificationTime() >= ts) {
-        LOG.info("There is atleast one file in store: " + family + " file: " + storeFile.getPath()
+        LOG.info("There is at least one file in store: " + family + " file: " + storeFile.getPath()
           + " with timestamp " + storeFile.getModificationTime() + " for region: "
           + fileSystem.getRegionInfo().getEncodedName() + " older than TTL: " + ts);
         return false;

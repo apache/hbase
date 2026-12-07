@@ -1597,7 +1597,7 @@ public final class BackupSystemTable implements Closeable {
   }
 
   public void finishDeleteOperation() throws IOException {
-    LOG.trace("Finsih delete operation for backup ids");
+    LOG.trace("Finish delete operation for backup ids");
 
     Delete delete = createDeleteForBackupDeleteOperation();
     try (Table table = connection.getTable(tableName)) {

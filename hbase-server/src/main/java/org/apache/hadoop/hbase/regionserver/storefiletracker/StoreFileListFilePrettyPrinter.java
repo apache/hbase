@@ -201,7 +201,7 @@ public class StoreFileListFilePrettyPrinter extends Configured implements Tool {
   private int print(FileSystem fs, Path path) throws IOException {
     try {
       if (!fs.exists(path)) {
-        err.println("ERROR, file doesnt exist: " + path);
+        err.println("ERROR, file doesn't exist: " + path);
         return 2;
       }
     } catch (IOException e) {
