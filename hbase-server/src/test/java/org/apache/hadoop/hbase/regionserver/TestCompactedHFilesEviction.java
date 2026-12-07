@@ -82,9 +82,7 @@ public class TestCompactedHFilesEviction {
 
   @AfterEach
   public void tearDown() throws Exception {
-    if (region != null && !region.isClosed()) {
-      region.close();
-    }
+    HBaseTestingUtil.closeRegionAndWAL(region);
     testUtil.cleanupTestDir();
   }
 
