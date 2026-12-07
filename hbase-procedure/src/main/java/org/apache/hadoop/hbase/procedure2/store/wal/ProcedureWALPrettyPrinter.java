@@ -71,7 +71,7 @@ public class ProcedureWALPrettyPrinter extends Configured implements Tool {
 
     FileSystem fs = p.getFileSystem(conf);
     if (!fs.exists(p)) {
-      System.err.println("ERROR, file doesnt exist: " + p);
+      System.err.println("ERROR, file doesn't exist: " + p);
       return;
     }
     if (!fs.isFile(p)) {
