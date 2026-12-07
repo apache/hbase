@@ -1378,7 +1378,6 @@ public class Bytes implements Comparable<Bytes> {
       }
     }
 
-
     enum PureJavaComparer implements Comparer<byte[]> {
       INSTANCE;
 
