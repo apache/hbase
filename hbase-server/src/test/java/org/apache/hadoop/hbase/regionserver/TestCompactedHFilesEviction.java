@@ -54,8 +54,8 @@ import org.mockito.Mockito;
 
 /**
  * Checks how many times the block cache is asked to evict the blocks of each compacted store file
- * when the compacted files are closed and archived. Each call scans the whole cache for the on-heap
- * implementations, so a compacted file must not be evicted more than once.
+ * when the compacted files are closed and archived. A compacted file must be evicted once when
+ * evict-on-close applies and not at all otherwise.
  */
 @Tag(RegionServerTests.TAG)
 @Tag(SmallTests.TAG)
