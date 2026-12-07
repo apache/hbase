@@ -841,6 +841,79 @@ public class TestHRegionReplayEvents {
     verifyData(primaryRegion, 0, numRows, cq, families);
   }
 
+  /**
+   * A flush whose prepare phase failed leaves its snapshot retained in the primary's memstore. The
+   * retry round then writes only a COMMIT_FLUSH carrying the retained snapshot's seqId, after edits
+   * that are newer than that snapshot. Those newer edits must survive the commit on the secondary.
+   * The WAL order is simulated by replaying START_FLUSH, the newer edits, then COMMIT_FLUSH.
+   */
+  @Test
+  public void testReplayFlushCommitAfterNewerEditsKeepsThemWithFlushStartMarker()
+    throws IOException {
+    testReplayFlushCommitAfterNewerEdits(true);
+  }
+
+  /**
+   * Same as above, but the secondary never saw the START_FLUSH marker (e.g. it opened after it).
+   */
+  @Test
+  public void testReplayFlushCommitAfterNewerEditsKeepsThemWithoutFlushStartMarker()
+    throws IOException {
+    testReplayFlushCommitAfterNewerEdits(false);
+  }
+
+  private void testReplayFlushCommitAfterNewerEdits(boolean replayStart) throws IOException {
+    // rows [0, 100) are covered by the flush, rows [100, 200) are written after its snapshot
+    putData(primaryRegion, Durability.SYNC_WAL, 0, 100, cq, families);
+    primaryRegion.flush(true);
+    putData(primaryRegion, Durability.SYNC_WAL, 100, 100, cq, families);
+
+    List<WAL.Entry> olderEdits = new ArrayList<>();
+    List<WAL.Entry> newerEdits = new ArrayList<>();
+    FlushDescriptor startDesc = null;
+    FlushDescriptor commitDesc = null;
+    reader = createWALReaderForPrimary();
+    for (WAL.Entry entry = reader.next(); entry != null; entry = reader.next()) {
+      FlushDescriptor desc = WALEdit.getFlushDescriptor(entry.getEdit().getCells().get(0));
+      if (desc == null) {
+        (commitDesc == null ? olderEdits : newerEdits).add(entry);
+      } else if (desc.getAction() == FlushAction.START_FLUSH) {
+        startDesc = desc;
+      } else if (desc.getAction() == FlushAction.COMMIT_FLUSH) {
+        commitDesc = desc;
+      }
+    }
+    assertNotNull(startDesc);
+    assertNotNull(commitDesc);
+    assertFalse(newerEdits.isEmpty());
+
+    for (WAL.Entry entry : olderEdits) {
+      replayEdit(secondaryRegion, entry);
+    }
+    if (replayStart) {
+      assertNull(secondaryRegion.replayWALFlushStartMarker(startDesc).result);
+      assertNotNull(secondaryRegion.getPrepareFlushResult());
+    }
+    for (WAL.Entry entry : newerEdits) {
+      replayEdit(secondaryRegion, entry);
+    }
+    // the commit marker carries the snapshot's seqId, which is below every newer edit
+    for (WAL.Entry entry : newerEdits) {
+      assertTrue(entry.getKey().getSequenceId() > commitDesc.getFlushSequenceNumber());
+    }
+    verifyData(secondaryRegion, 0, 200, cq, families);
+
+    secondaryRegion.replayWALFlushCommitMarker(commitDesc);
+
+    assertNull(secondaryRegion.getPrepareFlushResult());
+    for (HStore store : secondaryRegion.getStores()) {
+      assertEquals(1, store.getStorefilesCount());
+    }
+    // the newer edits are neither flushed nor dropped
+    assertTrue(secondaryRegion.getMemStoreDataSize() > 0);
+    verifyData(secondaryRegion, 0, 200, cq, families);
+  }
+
   private FlushDescriptor clone(FlushDescriptor flush, long flushSeqId) {
     return FlushDescriptor.newBuilder(flush).setFlushSequenceNumber(flushSeqId).build();
   }
