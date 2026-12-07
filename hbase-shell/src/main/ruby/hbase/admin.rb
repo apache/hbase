@@ -1016,7 +1016,7 @@ module Hbase
                            source_load.getReplicationLag.to_s
       else
         r_source_string << "\n           "
-        r_source_string << 'No Reader/Shipper threads runnning yet.'
+        r_source_string << 'No Reader/Shipper threads running yet.'
       end
     end
 

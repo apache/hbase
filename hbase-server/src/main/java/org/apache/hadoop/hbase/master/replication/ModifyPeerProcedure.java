@@ -239,7 +239,7 @@ public abstract class ModifyPeerProcedure extends AbstractPeerProcedure<PeerModi
     ReplicationQueueStorage queueStorage = env.getReplicationPeerManager().getQueueStorage();
     Connection conn = env.getMasterServices().getConnection();
     if (!needSetLastPushedSequenceId(tsm, tableName)) {
-      LOG.debug("Skip settting last pushed sequence id for {}", tableName);
+      LOG.debug("Skip setting last pushed sequence id for {}", tableName);
       return;
     }
     for (Pair<String, Long> name2Barrier : MetaTableAccessor

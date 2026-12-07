@@ -454,7 +454,7 @@ public final class BucketAllocator {
     if (bsi == null) {
       throw new BucketAllocatorException("Allocation too big size=" + blockSize
         + "; adjust BucketCache sizes " + BlockCacheFactory.BUCKET_CACHE_BUCKETS_KEY
-        + " to accomodate if size seems reasonable and you want it cached.");
+        + " to accommodate if size seems reasonable and you want it cached.");
     }
     long offset = bsi.allocateBlock(blockSize);
 

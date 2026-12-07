@@ -263,7 +263,7 @@ public class RpcRetryingCallerWithReadReplicas {
       cs.cancelAll();
     }
 
-    LOG.error("Imposible? Arrive at an unreachable line..."); // unreachable
+    LOG.error("Impossible? Arrive at an unreachable line..."); // unreachable
     return null; // unreachable
   }
 

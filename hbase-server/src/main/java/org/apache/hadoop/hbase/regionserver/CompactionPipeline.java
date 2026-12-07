@@ -324,7 +324,7 @@ public class CompactionPipeline {
     }
     if (pipeline.size() < suffix.size()) {
       throw new IllegalStateException(
-        "CODE-BUG:pipleine size:[" + pipeline.size() + "],suffix size:[" + suffix.size()
+        "CODE-BUG:pipeline size:[" + pipeline.size() + "],suffix size:[" + suffix.size()
           + "],pipeline size must greater than or equals suffix size");
     }
 
@@ -336,7 +336,7 @@ public class CompactionPipeline {
       Segment pipelineSegment = pipelineIterator.previous();
       if (suffixSegment != pipelineSegment) {
         throw new IllegalStateException("CODE-BUG:suffix last:[" + count + "]" + suffixSegment
-          + " is not pipleline segment:[" + pipelineSegment + "]");
+          + " is not pipeline segment:[" + pipelineSegment + "]");
       }
       count++;
     }

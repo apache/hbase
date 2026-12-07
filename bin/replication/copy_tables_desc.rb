@@ -56,7 +56,7 @@ def copy(src, dst, table)
     return
   end
 
-  puts format('Schema for table "%s" was succesfully copied to remote cluster.', table)
+  puts format('Schema for table "%s" was successfully copied to remote cluster.', table)
 end
 
 # disable debug/info logging on this script for clarity

@@ -171,7 +171,7 @@ public class AsyncClientExample extends Configured implements Tool {
                 int v = Bytes.toInt(result.getValue(FAMILY, QUAL));
                 if (v != i) {
                   LOG.warn("get failed for " + i + ", the value of " + Bytes.toString(FAMILY) + ":"
-                    + Bytes.toString(QUAL) + " is " + v + ", exected " + i);
+                    + Bytes.toString(QUAL) + " is " + v + ", expected " + i);
                 } else {
                   LOG.info("get for " + i + " succeeded");
                 }

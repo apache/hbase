@@ -116,7 +116,7 @@ public class RefreshPeerProcedure extends ServerRemoteProcedure
       LOG.warn("Refresh peer {} for {} on {} failed", peerId, type, targetServer, error);
       return false;
     } else {
-      LOG.info("Refresh peer {} for {} on {} suceeded", peerId, type, targetServer);
+      LOG.info("Refresh peer {} for {} on {} succeeded", peerId, type, targetServer);
       return true;
     }
   }
