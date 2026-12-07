@@ -126,7 +126,7 @@ The rest of the store properties have the same names as before with the new pref
 | ------ | -------------------------------------- | ---------------------------------------- | ---------------------------------------- |
 | Server | `hbase.rest.ssl.server.keystore.store` | `hbase.rest.ssl.server.truststore.store` | `hbase.rest.ssl.server.client.auth.mode` |
 
-The rest of the store properties have the same names as before with the new prefix, e.g. `hbase.rest.ssl.server.keystore.password`. When a server specific location is not set, that store is configured with the `hbase.rest.ssl.*` properties.
+The rest of the store properties have the same names as before with the new prefix, e.g. `hbase.rest.ssl.server.keystore.password`. Each store is configured either entirely from the `hbase.rest.ssl.server.*` properties or entirely from the `hbase.rest.ssl.*` properties, depending on whether its server specific location is set, see [Migrating to role specific properties](#tls-single-eku-migration).
 
 ```xml
 <property>
@@ -157,11 +157,16 @@ The client auth mode of the Web UI, REST and Thrift servers controls whether the
   the JDK's default trust store for verifying client certificates.
 </Callout>
 
-### Migrating to role specific properties
+### Migrating to role specific properties [#tls-single-eku-migration]
 
 The role specific properties are optional, existing configurations keep working without any change.
 
-For RPC, REST and Thrift a store is always read entirely from one prefix, selected by its location. For example, if `hbase.rpc.tls.server.keystore.location` is set, the password and type of that store are read from `hbase.rpc.tls.server.keystore.*` only, never from `hbase.rpc.tls.keystore.*`. The old properties can be left in place while migrating; HBase logs a warning listing the ones which are not used anymore.
+For RPC, REST and the Thrift key store, the location property of a store decides where the whole store is read from:
+
+- If the role specific location is set (e.g. `hbase.rest.ssl.server.keystore.store`), the store is configured only from the role specific properties (`hbase.rest.ssl.server.keystore.*`). There is no per-property fallback: a password or type which is not set under the role specific prefix is not taken from `hbase.rest.ssl.keystore.*`, it is treated the same way as a missing old property. Likewise, `hbase.rest.ssl.server.keystore.keypassword` defaults to `hbase.rest.ssl.server.keystore.password`.
+- If the role specific location is not set, the store is configured only from the old properties (`hbase.rest.ssl.keystore.*`), and the other role specific properties of that store must not be set either (see below).
+
+The old properties can be left in place while migrating; HBase logs a warning listing the ones which are not used anymore.
 
 <Callout type="warn">
   Setting a role specific password or type without the location of the same store (e.g.
