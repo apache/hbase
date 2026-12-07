@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.Optional;
 import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
+import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.Cacheable;
 import org.apache.hadoop.hbase.io.hfile.FirstLevelBlockCache;
 import org.apache.hadoop.hbase.testclassification.IOTests;
@@ -250,6 +251,36 @@ public class TestCombinedBlockCacheCompatibleTopologyBackedCacheAccessService {
       noPromotionPolicy());
 
     verify(l1).unsetVictimCache();
+  }
+
+  /**
+   * Verifies that IndexOnlyLRU preserves exclusive placement of data and index blocks.
+   */
+  @Test
+  void testIndexOnlyPolicyWithExclusiveTopology() {
+    BlockCache l1 = mock(BlockCache.class);
+    BlockCache l2 = mock(BlockCache.class);
+
+    BlockCacheKey dataKey = new BlockCacheKey("file", 1L);
+    BlockCacheKey indexKey = new BlockCacheKey("file", 2L);
+
+    Cacheable dataBlock = mock(Cacheable.class);
+    Cacheable indexBlock = mock(Cacheable.class);
+
+    when(dataBlock.getBlockType()).thenReturn(BlockType.DATA);
+    when(indexBlock.getBlockType()).thenReturn(BlockType.ROOT_INDEX);
+
+    TopologyBackedCacheAccessService service =
+      service(l1, l2, IndexOnlyCachePlacementAdmissionPolicy.INSTANCE);
+
+    service.cacheBlock(dataKey, dataBlock, writeContext());
+    service.cacheBlock(indexKey, indexBlock, writeContext());
+
+    verify(l1, never()).cacheBlock(dataKey, dataBlock, false, false);
+    verify(l2).cacheBlock(dataKey, dataBlock, false, false);
+
+    verify(l1).cacheBlock(indexKey, indexBlock, false, false);
+    verify(l2, never()).cacheBlock(indexKey, indexBlock, false, false);
   }
 
   private static TopologyBackedCacheAccessService service(BlockCache l1, BlockCache l2,
