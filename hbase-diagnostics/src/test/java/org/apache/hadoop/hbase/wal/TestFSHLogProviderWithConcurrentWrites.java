@@ -101,9 +101,10 @@ public class TestFSHLogProviderWithConcurrentWrites {
    */
   @Test
   public void testTraceFreqIsIgnored() throws Exception {
-    String[][] argsList = { { "-threads", "1", "-iterations", "100", "-traceFreq", "0.5" },
-      { "-threads", "1", "-iterations", "100", "-traceFreq", "-1" },
-      { "-threads", "1", "-iterations", "100", "-traceFreq" } };
+    String[][] argsList =
+      { { "-threads", "1", "-iterations", "100", "-noclosefs", "-traceFreq", "0.5" },
+        { "-threads", "1", "-iterations", "100", "-noclosefs", "-traceFreq", "-1" },
+        { "-threads", "1", "-iterations", "100", "-noclosefs", "-traceFreq" } };
     for (String[] args : argsList) {
       assertEquals(0,
         WALPerformanceEvaluation.innerMain(new Configuration(TEST_UTIL.getConfiguration()), args));
