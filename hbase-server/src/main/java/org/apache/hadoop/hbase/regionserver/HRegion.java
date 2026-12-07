@@ -2921,9 +2921,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * the WAL, the master and the region replicas are concerned. Note this round does not go through
    * {@link #internalPrepareFlushCache}, so subclasses overriding that hook do not see it.
    * @return the flush result, or null if no store retains a snapshot
-   * @throws IOException if a retained snapshot has no known sequence id; only the test-only no-arg
-   *                     {@link MemStore#snapshot()} can leave one, and such a region cannot be
-   *                     closed with a flush either
+   * @throws DroppedSnapshotException if a retained snapshot has no known sequence id, which makes
+   *                                  the caller abort the server and replay the WAL. Only the
+   *                                  test-only no-arg {@link MemStore#snapshot()} can leave one.
    */
   private FlushResultImpl flushRetainedSnapshots(WAL wal, MonitoredTask status,
     FlushLifeCycleTracker tracker) throws IOException {
@@ -2936,7 +2936,10 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       long seqId = store.getRetainedSnapshotSeqId();
       if (seqId == HConstants.NO_SEQNUM) {
         // Flushing it along with newer edits would stamp it with a sequence id it does not cover.
-        throw new IOException(this + " store " + store
+        // Not retryable, every further flush would hit this again. Abort the server so that the
+        // WAL,
+        // which still holds all of the snapshot's edits, is replayed.
+        throw new DroppedSnapshotException(this + " store " + store
           + " retains a snapshot of unknown sequence id, refusing to flush");
       }
       if (retained == null) {

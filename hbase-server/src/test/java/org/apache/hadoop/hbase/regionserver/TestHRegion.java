@@ -1550,7 +1550,7 @@ public class TestHRegion {
     region
       .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
 
-    assertThrows(IOException.class, () -> region.flush(true));
+    assertThrows(DroppedSnapshotException.class, () -> region.flush(true));
     assertEquals(0, store.getStorefilesCount(), "nothing may be flushed");
     assertTrue(store.hasRetainedSnapshot());
 

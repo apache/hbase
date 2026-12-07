@@ -1985,7 +1985,9 @@ public class HStore
       this.snapshot = memstore.snapshot(cacheFlushSeqNum);
       if (snapshot.isRetained() && snapshot.getSeqId() == HConstants.NO_SEQNUM) {
         // Cannot know what the snapshot covers, and stamping it with the current sequence id would
-        // wrongly mark newer edits as flushed. HRegion refuses to get here; fail closed.
+        // wrongly mark newer edits as flushed. HRegion refuses to get here (it throws a
+        // DroppedSnapshotException, which aborts the server), so this is an assertion. Should it
+        // ever fire, the uncaught error also ends in a server abort and a WAL replay.
         throw new IllegalStateException(
           "Retained snapshot of unknown sequence id in " + HStore.this + ", refusing to flush it");
       }
