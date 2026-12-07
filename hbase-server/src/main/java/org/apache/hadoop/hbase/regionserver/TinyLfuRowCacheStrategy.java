@@ -41,7 +41,8 @@ public class TinyLfuRowCacheStrategy implements RowCacheStrategy {
 
   private final Cache<@NonNull RowCacheKey, RowCells> cache;
 
-  // Cache.stats() does not provide eviction count for entries, so we maintain our own counter.
+  // Cache.stats().evictionCount() does not count explicit removals, so we maintain our own counter
+  // that also counts rows invalidated by mutations.
   private final LongAdder evictedRowCount = new LongAdder();
 
   public TinyLfuRowCacheStrategy(Configuration conf) {
@@ -58,7 +59,7 @@ public class TinyLfuRowCacheStrategy implements RowCacheStrategy {
       Caffeine.newBuilder().maximumWeight(maxSizeBytes).removalListener(new EvictionListener())
         .weigher((RowCacheKey key,
           RowCells value) -> (int) Math.min(key.heapSize() + value.heapSize(), Integer.MAX_VALUE))
-        .recordStats().build();
+        .build();
   }
 
   @Override
@@ -87,19 +88,9 @@ public class TinyLfuRowCacheStrategy implements RowCacheStrategy {
   }
 
   @Override
-  public long getHitCount() {
-    return cache.stats().hitCount();
-  }
-
-  @Override
   public long getMaxSize() {
     Optional<Long> result = cache.policy().eviction().map(Policy.Eviction::getMaximum);
     return result.orElse(-1L);
-  }
-
-  @Override
-  public long getMissCount() {
-    return cache.stats().missCount();
   }
 
   @Override

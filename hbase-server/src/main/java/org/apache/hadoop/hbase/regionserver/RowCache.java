@@ -26,6 +26,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.HConstants;
@@ -59,20 +61,60 @@ import org.apache.hadoop.hbase.util.ReflectionUtils;
 @org.apache.yetus.audience.InterfaceAudience.Private
 public class RowCache {
   /**
-   * A barrier that prevents the row cache from being populated during region operations, such as
-   * bulk loads. It is implemented as a counter to address issues that arise when the same region is
-   * updated concurrently. Keyed by the encoded region name.
-   */
-  private final Map<String, AtomicInteger> regionLevelBarrierMap = new ConcurrentHashMap<>();
-  /**
    * A barrier that prevents the row cache from being populated during row mutations. It is
    * implemented as a counter to address issues that arise when the same row is mutated
-   * concurrently.
+   * concurrently. Keyed by the row regardless of the row cache sequence number, so that a mutation
+   * still blocks the row after the sequence number of the region changes.
    */
-  private final Map<RowCacheKey, AtomicInteger> rowLevelBarrierMap = new ConcurrentHashMap<>();
+  private final Map<RowKey, AtomicInteger> rowLevelBarrierMap = new ConcurrentHashMap<>();
+  /**
+   * Tokens of Gets that are reading rows to populate the row cache. A mutation removes the token of
+   * the row, so that a Get which read the row before the mutation does not cache the stale row.
+   * Registering a token, removing it for a mutation and consuming it for caching run inside
+   * {@code compute} of {@link #rowLevelBarrierMap} for the same key, so they do not interleave.
+   */
+  private final Map<RowKey, Object> loadTokenMap = new ConcurrentHashMap<>();
+  /**
+   * Source of the row cache sequence numbers of the regions on this region server. A region takes a
+   * new number whenever it opens, and whenever a bulk load or a refresh changes the store files it
+   * reads, so the number is unique across the lifetimes of a region, unlike the open sequence
+   * number.
+   */
+  private final AtomicLong rowCacheSeqNumGenerator = new AtomicLong();
 
   private final boolean enabledByConf;
   private final RowCacheStrategy rowCacheStrategy;
+  // A Get that finds a row whose cell has expired reads the region, so it is counted as a miss
+  private final LongAdder hitCount = new LongAdder();
+  private final LongAdder missCount = new LongAdder();
+
+  /**
+   * A row of a region, without the row cache sequence number.
+   */
+  private static final class RowKey {
+    private final String encodedRegionName;
+    private final byte[] row;
+    private final int hash;
+
+    RowKey(RowCacheKey key) {
+      this.encodedRegionName = key.getEncodedRegionName();
+      this.row = key.getRowKey();
+      this.hash = 31 * encodedRegionName.hashCode() + Arrays.hashCode(row);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      if (!(o instanceof RowKey other)) {
+        return false;
+      }
+      return encodedRegionName.equals(other.encodedRegionName) && Arrays.equals(row, other.row);
+    }
+
+    @Override
+    public int hashCode() {
+      return hash;
+    }
+  }
 
   @FunctionalInterface
   interface RowOperation<R> {
@@ -92,27 +134,28 @@ public class RowCache {
     rowCacheStrategy = ReflectionUtils.newInstance(strategyClass, conf);
   }
 
-  <R> R mutateWithRowCacheBarrier(HRegion region, byte[] row, RowOperation<R> operation)
-    throws IOException {
-    if (!region.isRowCacheEnabled()) {
-      return operation.execute();
+  /**
+   * Prepares a mutation of a row: creates the row level barrier and evicts the row. The caller must
+   * pass the returned key to {@link #removeRowLevelBarrier(RowCacheKey)} after the mutation.
+   * @return the cache key of the row, or null if the row cache does not apply to the region
+   */
+  RowCacheKey startRowMutation(HRegion region, byte[] row) {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
+      return null;
     }
-
     RowCacheKey key = new RowCacheKey(region, row);
-    try {
-      // Creates a barrier that prevents the row cache from being populated for this row
-      // during mutation. Reads for the row can instead be served from HFiles or the block cache.
-      createRowLevelBarrier(key);
+    startRowMutation(key);
+    return key;
+  }
 
-      // After creating the barrier, evict the existing row cache for this row,
-      // as it becomes invalid after the mutation
-      evictRow(key);
+  private void startRowMutation(RowCacheKey key) {
+    // Creates a barrier that prevents the row cache from being populated for this row
+    // during mutation. Reads for the row can instead be served from HFiles or the block cache.
+    createRowLevelBarrier(key);
 
-      return execute(operation);
-    } finally {
-      // Remove the barrier after mutation to allow the row cache to be populated again
-      removeRowLevelBarrier(key);
-    }
+    // After creating the barrier, evict the existing row cache for this row,
+    // as it becomes invalid after the mutation
+    evictRow(key);
   }
 
   /**
@@ -120,7 +163,7 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void removeRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.computeIfPresent(key, (k, counter) -> {
+    rowLevelBarrierMap.computeIfPresent(new RowKey(key), (k, counter) -> {
       int remaining = counter.decrementAndGet();
       return (remaining <= 0) ? null : counter;
     });
@@ -131,28 +174,34 @@ public class RowCache {
    * @param key the cache key of the row
    */
   void createRowLevelBarrier(RowCacheKey key) {
-    rowLevelBarrierMap.computeIfAbsent(key, k -> new AtomicInteger(0)).incrementAndGet();
+    rowLevelBarrierMap.compute(new RowKey(key), (k, counter) -> {
+      loadTokenMap.remove(k);
+      return incrementBarrier(k, counter);
+    });
+  }
+
+  /**
+   * Increments a barrier counter. It must run inside {@code compute} so that a concurrent removal
+   * cannot drop the counter from the map between the lookup and the increment.
+   */
+  private static <K> AtomicInteger incrementBarrier(K key, AtomicInteger counter) {
+    if (counter == null) {
+      return new AtomicInteger(1);
+    }
+    counter.incrementAndGet();
+    return counter;
   }
 
   <R> R mutateWithRowCacheBarrier(HRegion region, List<Mutation> mutations,
     RowOperation<R> operation) throws IOException {
-    if (!region.isRowCacheEnabled()) {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
       return operation.execute();
     }
 
     Set<RowCacheKey> rowCacheKeys = new HashSet<>(mutations.size());
     try {
-      // Evict the entire row cache
       mutations.forEach(mutation -> rowCacheKeys.add(new RowCacheKey(region, mutation.getRow())));
-      rowCacheKeys.forEach(key -> {
-        // Creates a barrier that prevents the row cache from being populated for this row
-        // during mutation. Reads for the row can instead be served from HFiles or the block cache.
-        createRowLevelBarrier(key);
-
-        // After creating the barrier, evict the existing row cache for this row,
-        // as it becomes invalid after the mutation
-        evictRow(key);
-      });
+      rowCacheKeys.forEach(this::startRowMutation);
 
       return execute(operation);
     } finally {
@@ -184,8 +233,10 @@ public class RowCache {
    *    - ColumnFamilyTimeRange
    *    - Consistency
    *    - MaxResultsPerColumnFamily
+   *    - MaxVersions
    *    - ReplicaId
    *    - RowOffsetPerColumnFamily
+   *    - TimeRange
    * @param get the Get request
    * @param region the Region
    * @return true if the row can be cached, false otherwise
@@ -196,8 +247,9 @@ public class RowCache {
       && get.getFilter() == null && isRetrieveAllCells(get, region) && isDefaultTtl(region)
       && get.getAttributesMap().isEmpty() && !get.isCheckExistenceOnly()
       && get.getColumnFamilyTimeRange().isEmpty() && get.getConsistency() == Consistency.STRONG
-      && get.getMaxResultsPerColumnFamily() == -1 && get.getReplicaId() == -1
-      && get.getRowOffsetPerColumnFamily() == 0 && get.getTimeRange().isAllTime();
+      && get.getMaxResultsPerColumnFamily() == -1 && get.getMaxVersions() == 1
+      && get.getReplicaId() == -1 && get.getRowOffsetPerColumnFamily() == 0
+      && get.getTimeRange().isAllTime();
   }
 
   private static boolean isRetrieveAllCells(Get get, Region region) {
@@ -228,63 +280,129 @@ public class RowCache {
     RowCells row = rowCacheStrategy.getRow(key, get.getCacheBlocks());
 
     if (row == null) {
+      missCount.increment();
       return false;
     }
 
     if (row.isExpired(EnvironmentEdgeManager.currentTime())) {
       // A cell in the cached row has expired by its cell-level TTL. Drop the row from the cache
       // and treat this as a miss so the caller falls back to the normal read path.
+      missCount.increment();
       evictRow(key);
       return false;
     }
 
+    hitCount.increment();
     results.addAll(row.getCells());
     return true;
   }
 
-  void cache(List<Cell> results, RowCacheKey key) {
+  /**
+   * Registers a Get that is about to read a row to populate the row cache. Call it before reading
+   * the row, and call {@link #endLoad(RowCacheKey, Object)} after the read regardless of its
+   * result.
+   * @param key the cache key of the row
+   * @return the token to pass to {@link #cache(List, RowCacheKey, Object)}, or null if a mutation
+   *         of the row is in progress or another Get is already loading the row
+   */
+  Object startLoad(RowCacheKey key) {
+    Object token = new Object();
+    boolean[] registered = new boolean[1];
+    rowLevelBarrierMap.compute(new RowKey(key), (k, counter) -> {
+      if (counter == null) {
+        registered[0] = loadTokenMap.putIfAbsent(k, token) == null;
+      }
+      return counter;
+    });
+    return registered[0] ? token : null;
+  }
+
+  /**
+   * Unregisters the Get registered by {@link #startLoad(RowCacheKey)}.
+   * @param key   the cache key of the row
+   * @param token the token returned by {@link #startLoad(RowCacheKey)}
+   */
+  void endLoad(RowCacheKey key, Object token) {
+    if (token != null) {
+      loadTokenMap.remove(new RowKey(key), token);
+    }
+  }
+
+  /**
+   * Caches the row read by a Get. The row is cached only if no mutation of the row has started
+   * since {@link #startLoad(RowCacheKey)} returned the token.
+   * @param results the cells of the row
+   * @param key     the cache key of the row
+   * @param token   the token returned by {@link #startLoad(RowCacheKey)}
+   */
+  void cache(List<Cell> results, RowCacheKey key, Object token) {
+    if (token == null) {
+      // A mutation of the row was in progress, or another Get is loading the row
+      return;
+    }
     if (results.isEmpty()) {
       // Nothing to cache; avoid creating an empty entry that would just be a cache hit returning
       // an empty row.
       return;
     }
-    // The row cache is populated only when no region level barriers remain
-    regionLevelBarrierMap.computeIfAbsent(key.getEncodedRegionName(), t -> {
-      // The row cache is populated only when no row level barriers remain
-      rowLevelBarrierMap.computeIfAbsent(key, k -> {
-        try {
-          rowCacheStrategy.cacheRow(key, new RowCells(results));
-        } catch (CloneNotSupportedException ignored) {
-          // Not able to cache row cells, ignore
-        }
-        return null;
-      });
+    RowCells rowCells;
+    try {
+      rowCells = new RowCells(results);
+    } catch (CloneNotSupportedException ignored) {
+      // Not able to cache row cells, ignore
+      return;
+    }
+    // The row cache is populated only when no row level barriers remain
+    rowLevelBarrierMap.computeIfAbsent(new RowKey(key), k -> {
+      if (loadTokenMap.remove(k, token)) {
+        rowCacheStrategy.cacheRow(key, rowCells);
+      }
       return null;
     });
   }
 
-  void createRegionLevelBarrier(String encodedRegionName) {
-    regionLevelBarrierMap.computeIfAbsent(encodedRegionName, k -> new AtomicInteger(0))
-      .incrementAndGet();
+  /**
+   * Returns a row cache sequence number that no region on this region server has used.
+   */
+  long nextRowCacheSeqNum() {
+    return rowCacheSeqNumGenerator.incrementAndGet();
   }
 
   void increaseRowCacheSeqNum(HRegion region) {
-    region.increaseRowCacheSeqNum();
+    region.setRowCacheSeqNum(nextRowCacheSeqNum());
   }
 
-  void removeRegionLevelBarrier(String encodedRegionName) {
-    regionLevelBarrierMap.computeIfPresent(encodedRegionName, (k, counter) -> {
-      int remaining = counter.decrementAndGet();
-      return (remaining <= 0) ? null : counter;
-    });
+  /**
+   * Runs an operation that changes the store files of a region outside mutations, such as a bulk
+   * load or a refresh of the store files, so that the rows cached before the operation are not
+   * served afterwards. The region does not use the row cache during the operation, since a Get
+   * could cache a row read before the store files change for a Get that comes after.
+   */
+  <R> R invalidateRowCacheAround(HRegion region, RowOperation<R> operation) throws IOException {
+    if (!enabledByConf || !region.isRowCacheEnabled()) {
+      return operation.execute();
+    }
+    region.startRowCacheInvalidation();
+    try {
+      // We do not invalidate the entire row cache directly, as it contains a large number of
+      // entries and takes a long time. Instead, we change rowCacheSeqNum, which is used when
+      // constructing a RowCacheKey, thereby making the existing row cache entries stale.
+      increaseRowCacheSeqNum(region);
+      return execute(operation);
+    } finally {
+      // Change it again, so that no row cached under the number taken during the operation is
+      // served afterwards
+      increaseRowCacheSeqNum(region);
+      region.endRowCacheInvalidation();
+    }
   }
 
   long getHitCount() {
-    return rowCacheStrategy.getHitCount();
+    return hitCount.sum();
   }
 
   long getMissCount() {
-    return rowCacheStrategy.getMissCount();
+    return missCount.sum();
   }
 
   long getSize() {
@@ -301,11 +419,7 @@ public class RowCache {
 
   // For testing only
   AtomicInteger getRowLevelBarrier(RowCacheKey key) {
-    return rowLevelBarrierMap.get(key);
+    return rowLevelBarrierMap.get(new RowKey(key));
   }
 
-  // For testing only
-  AtomicInteger getRegionLevelBarrier(String encodedRegionName) {
-    return regionLevelBarrierMap.get(encodedRegionName);
-  }
 }

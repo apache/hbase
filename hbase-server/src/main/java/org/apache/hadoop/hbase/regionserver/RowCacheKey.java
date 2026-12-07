@@ -41,6 +41,10 @@ public class RowCacheKey implements HeapSize {
     this.rowCacheSeqNum = region.getRowCacheSeqNum();
   }
 
+  byte[] getRowKey() {
+    return rowKey;
+  }
+
   String getEncodedRegionName() {
     return encodedRegionName;
   }

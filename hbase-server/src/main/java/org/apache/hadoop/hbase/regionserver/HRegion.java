@@ -448,9 +448,19 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   private long openSeqNum = HConstants.NO_SEQNUM;
 
   /**
-   * Basically the same as openSeqNum, but it is updated when bulk load is done.
+   * Part of the row cache keys of this region. It changes whenever the region opens, and whenever a
+   * bulk load or a refresh changes the store files it reads, so that rows cached for an earlier
+   * state are not served. Flushes and compactions do not change what the region reads.
    */
   private final AtomicLong rowCacheSeqNum = new AtomicLong(HConstants.NO_SEQNUM);
+
+  /**
+   * Number of operations in progress that change the store files of this region outside mutations,
+   * such as bulk loads. The region does not use the row cache while it is positive, because a Get
+   * that read the region before the store files changed could cache the old row under a key that is
+   * still current until the operation ends.
+   */
+  private final AtomicInteger rowCacheInvalidationsInProgress = new AtomicInteger();
 
   /**
    * The setting for whether to enable row cache for this region.
@@ -2085,11 +2095,10 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       return;
     }
 
-    if (!(rsServices instanceof HRegionServer regionServer)) {
+    if (rowCache == null) {
       return;
     }
 
-    RowCache rowCache = regionServer.getRSRpcServices().getServer().getRowCache();
     rowCache.evictRowsByRegion(getRegionInfo().getEncodedName());
   }
 
@@ -3359,31 +3368,50 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   RegionScannerImpl getScannerWithResults(Get get, Scan scan, List<Cell> results,
     RpcCallContext context) throws IOException {
-    if (!rowCache.canCacheRow(get, this)) {
+    // Cells that a coprocessor added before the read are not part of the row, so do not cache them
+    if (rowCache == null || !results.isEmpty() || !rowCache.canCacheRow(get, this)) {
       return getScannerWithResults(scan, results);
     }
 
     // Try get from row cache
     RowCacheKey key = new RowCacheKey(this, get.getRow());
-    if (rowCache.tryGetFromCache(key, get, results)) {
-      addReadRequestsCount(1);
-      if (getMetrics() != null) {
-        getMetrics().updateReadRequestCount();
+    // Read after the key, so that a Get whose key has the sequence number taken during a bulk load
+    // or a refresh of the store files sees the operation
+    if (isRowCacheInvalidationInProgress()) {
+      return getScannerWithResults(scan, results);
+    }
+    // Check the state of the region as opening a scanner does, since a hit opens no scanner
+    startRegionOperation(Operation.GET);
+    try {
+      if (rowCache.tryGetFromCache(key, get, results)) {
+        addReadRequestsCount(1);
+        if (getMetrics() != null) {
+          getMetrics().updateReadRequestCount();
+        }
+
+        // Cache is hit, and then no scanner is created
+        return null;
+      }
+    } finally {
+      closeRegionOperation(Operation.GET);
+    }
+
+    Object loadToken = rowCache.startLoad(key);
+    try {
+      // The context may be shared by the actions of a multi request, so take the difference
+      long blockBytesScannedBefore = context.getBlockBytesScanned();
+      RegionScannerImpl scanner = getScannerWithResults(scan, results);
+
+      // When results came from memstore only, do not populate the row cache
+      boolean readFromMemStoreOnly = context.getBlockBytesScanned() - blockBytesScannedBefore < 1;
+      if (!readFromMemStoreOnly) {
+        rowCache.cache(results, key, loadToken);
       }
 
-      // Cache is hit, and then no scanner is created
-      return null;
+      return scanner;
+    } finally {
+      rowCache.endLoad(key, loadToken);
     }
-
-    RegionScannerImpl scanner = getScannerWithResults(scan, results);
-
-    // When results came from memstore only, do not populate the row cache
-    boolean readFromMemStoreOnly = context.getBlockBytesScanned() < 1;
-    if (!readFromMemStoreOnly) {
-      rowCache.cache(results, key);
-    }
-
-    return scanner;
   }
 
   private RegionScannerImpl getScannerWithResults(Scan scan, List<Cell> results)
@@ -4039,6 +4067,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     private long nonce;
     protected boolean canProceed;
     private boolean regionReplicateEnable;
+    // Row cache keys of the rows that coprocessors added to the current mini batch
+    private final List<RowCacheKey> cpMutationRowCacheKeys = new ArrayList<>();
 
     public MutationBatchOperation(final HRegion region, Mutation[] operations, boolean atomic,
       long nonceGroup, long nonce) {
@@ -4596,6 +4626,12 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     @Override
     public void doPostOpCleanupForMiniBatch(MiniBatchOperationInProgress<Mutation> miniBatchOp,
       final WALEdit walEdit, boolean success) throws IOException {
+      // The mini batch has completed its writes, so the rows added by coprocessors can be cached
+      // again. The keys exist only when the region has a row cache.
+      for (RowCacheKey rowCacheKey : cpMutationRowCacheKeys) {
+        region.rowCache.removeRowLevelBarrier(rowCacheKey);
+      }
+      cpMutationRowCacheKeys.clear();
 
       super.doPostOpCleanupForMiniBatch(miniBatchOp, walEdit, success);
       if (miniBatchOp != null) {
@@ -4750,6 +4786,15 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
           // Acquire row locks. If not, the whole batch will fail.
           acquiredRowLocks.add(region.getRowLock(cpMutation.getRow(), true, null));
+
+          // The row cache barriers of the batch cover only the rows of its own mutations, so
+          // create one for the added row until the mini batch completes
+          if (region.rowCache != null) {
+            RowCacheKey rowCacheKey = region.rowCache.startRowMutation(region, cpMutation.getRow());
+            if (rowCacheKey != null) {
+              cpMutationRowCacheKeys.add(rowCacheKey);
+            }
+          }
 
           // Returned mutations from coprocessor correspond to the Mutation at index i. We can
           // directly add the cells from those mutations to the familyMaps of this mutation.
@@ -4920,12 +4965,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     // checkAndMutate.
     // * coprocessor calls (see ex. BulkDeleteEndpoint).
     // So nonces are not really ever used by HBase. They could be by coprocs, and checkAnd...
-    if (rowCache == null) {
-      return batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce));
-    }
-
-    return rowCache.mutateWithRowCacheBarrier(this, Arrays.asList(mutations),
-      () -> batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce)));
+    return batchMutate(new MutationBatchOperation(this, mutations, atomic, nonceGroup, nonce));
   }
 
   @Override
@@ -4992,6 +5032,21 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * @throws IOException if an IO problem is encountered
    */
   private OperationStatus[] batchMutate(BatchOperation<?> batchOp) throws IOException {
+    if (rowCache == null || !isRowCacheEnabled()) {
+      return batchMutateWithoutRowCacheBarrier(batchOp);
+    }
+    // Every row mutation of the region goes through here, so the row cache barriers are created
+    // here rather than in each public method
+    List<Mutation> mutations = new ArrayList<>(batchOp.size());
+    for (int i = 0; i < batchOp.size(); i++) {
+      mutations.add(batchOp.getMutation(i));
+    }
+    return rowCache.mutateWithRowCacheBarrier(this, mutations,
+      () -> batchMutateWithoutRowCacheBarrier(batchOp));
+  }
+
+  private OperationStatus[] batchMutateWithoutRowCacheBarrier(BatchOperation<?> batchOp)
+    throws IOException {
     boolean initialized = false;
     batchOp.startRegionOperation();
     try {
@@ -5224,24 +5279,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   public CheckAndMutateResult checkAndMutate(CheckAndMutate checkAndMutate, long nonceGroup,
     long nonce) throws IOException {
-    return TraceUtil.trace(() -> {
-      if (rowCache == null) {
-        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
-      }
-      return rowCache.mutateWithRowCacheBarrier(this, checkAndMutate.getRow(),
-        () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    }, () -> createRegionSpan("Region.checkAndMutate"));
-  }
-
-  public CheckAndMutateResult checkAndMutate(List<Mutation> mutations,
-    CheckAndMutate checkAndMutate, long nonceGroup, long nonce) throws IOException {
-    return TraceUtil.trace(() -> {
-      if (rowCache == null) {
-        return checkAndMutateInternal(checkAndMutate, nonceGroup, nonce);
-      }
-      return rowCache.mutateWithRowCacheBarrier(this, mutations,
-        () -> this.checkAndMutateInternal(checkAndMutate, nonceGroup, nonce));
-    }, () -> createRegionSpan("Region.checkAndMutate"));
+    return TraceUtil.trace(() -> checkAndMutateInternal(checkAndMutate, nonceGroup, nonce),
+      () -> createRegionSpan("Region.checkAndMutate"));
   }
 
   private CheckAndMutateResult checkAndMutateInternal(CheckAndMutate checkAndMutate,
@@ -5439,16 +5478,6 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   private OperationStatus mutate(Mutation mutation, boolean atomic, long nonceGroup, long nonce)
     throws IOException {
-    if (rowCache == null) {
-      return this.mutateInternal(mutation, atomic, nonceGroup, nonce);
-    }
-
-    return rowCache.mutateWithRowCacheBarrier(this, mutation.getRow(),
-      () -> this.mutateInternal(mutation, atomic, nonceGroup, nonce));
-  }
-
-  private OperationStatus mutateInternal(Mutation mutation, boolean atomic, long nonceGroup,
-    long nonce) throws IOException {
     OperationStatus[] status =
       this.batchMutate(new Mutation[] { mutation }, atomic, nonceGroup, nonce);
     if (status[0].getOperationStatusCode().equals(OperationStatusCode.SANITY_CHECK_FAILURE)) {
@@ -7549,6 +7578,14 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   public Map<byte[], List<Path>> bulkLoadHFiles(Collection<Pair<byte[], String>> familyPaths,
     boolean assignSeqId, BulkLoadListener bulkLoadListener, boolean copyFile,
     List<String> clusterIds, boolean replicate) throws IOException {
+    return invalidateRowCacheAround(() -> bulkLoadHFilesInternal(familyPaths, assignSeqId,
+      bulkLoadListener, copyFile, clusterIds, replicate));
+  }
+
+  private Map<byte[], List<Path>> bulkLoadHFilesInternal(
+    Collection<Pair<byte[], String>> familyPaths, boolean assignSeqId,
+    BulkLoadListener bulkLoadListener, boolean copyFile, List<String> clusterIds, boolean replicate)
+    throws IOException {
     long seqId = -1;
     Map<byte[], List<Path>> storeFiles = new TreeMap<>(Bytes.BYTES_COMPARATOR);
     Map<String, Long> storeFilesSizes = new HashMap<>();
@@ -8162,7 +8199,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       LOG.debug("checking classloading for " + this.getRegionInfo().getEncodedName());
       TableDescriptorChecker.checkClassLoading(cConfig, htableDescriptor);
       this.openSeqNum = initialize(reporter);
-      this.rowCacheSeqNum.set(this.openSeqNum);
+      // Unlike openSeqNum, the number from the row cache is unique across the lifetimes of the
+      // region, for example when the region is recreated by truncate_region
+      this.rowCacheSeqNum.set(rowCache != null ? rowCache.nextRowCacheSeqNum() : this.openSeqNum);
       this.mvcc.advanceTo(openSeqNum);
       // The openSeqNum must be increased every time when a region is assigned, as we rely on it to
       // determine whether a region has been successfully reopened. So here we always write open
@@ -9001,10 +9040,46 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   }
 
   /**
-   * This is used to invalidate the row cache of the bulk-loaded region.
+   * Runs an operation that changes the store files of the region without mutations, such as a bulk
+   * load or a refresh of the store files, so that the row cache does not serve the rows cached
+   * before the change. The region does not use the row cache during the operation.
    */
-  public void increaseRowCacheSeqNum() {
-    this.rowCacheSeqNum.incrementAndGet();
+  <R> R invalidateRowCacheAround(RowCache.RowOperation<R> operation) throws IOException {
+    if (rowCache == null) {
+      return operation.execute();
+    }
+    return rowCache.invalidateRowCacheAround(this, operation);
+  }
+
+  /**
+   * Marks the start of an operation that changes the store files of the region outside mutations.
+   * Call it before changing the row cache sequence number for the operation.
+   */
+  void startRowCacheInvalidation() {
+    rowCacheInvalidationsInProgress.incrementAndGet();
+  }
+
+  /**
+   * Returns whether an operation started by {@link #startRowCacheInvalidation()} is in progress.
+   */
+  boolean isRowCacheInvalidationInProgress() {
+    return rowCacheInvalidationsInProgress.get() > 0;
+  }
+
+  /**
+   * Marks the end of an operation started by {@link #startRowCacheInvalidation()}. Call it after
+   * changing the row cache sequence number for the operation.
+   */
+  void endRowCacheInvalidation() {
+    rowCacheInvalidationsInProgress.decrementAndGet();
+  }
+
+  /**
+   * This is used to invalidate the row cache of the region when its store files change outside
+   * mutations.
+   */
+  public void setRowCacheSeqNum(long rowCacheSeqNum) {
+    this.rowCacheSeqNum.set(rowCacheSeqNum);
   }
 
   @Override

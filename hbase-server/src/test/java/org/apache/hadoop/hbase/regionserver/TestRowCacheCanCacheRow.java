@@ -210,6 +210,17 @@ public class TestRowCacheCanCacheRow {
   }
 
   @Test
+  public void testMaxVersions() {
+    testWith(get -> {
+      try {
+        return get.readVersions(2);
+      } catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+    });
+  }
+
+  @Test
   public void testReplicaId() {
     testWith(get -> get.setReplicaId(1));
   }
