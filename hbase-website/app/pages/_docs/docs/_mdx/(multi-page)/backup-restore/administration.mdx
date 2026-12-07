@@ -153,6 +153,9 @@ the result of software errors or unhandled failure scenarios. While the backup i
 to correct all errors on its own, this tool may be necessary in the cases where the system cannot
 automatically recover on its own.
 
+Run this command only when no backup, delete or merge command is running. It assumes that any
+operation it finds unfinished has failed, and repairs it as such.
+
 ```bash
 $ hbase backup repair
 ```

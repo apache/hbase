@@ -140,7 +140,8 @@ public final class BackupCommands {
 
   public static final String DELETE_CMD_USAGE = "Usage: hbase backup delete [options]";
 
-  public static final String REPAIR_CMD_USAGE = "Usage: hbase backup repair\n";
+  public static final String REPAIR_CMD_USAGE = "Usage: hbase backup repair\n"
+    + "Run repair only when no backup, delete or merge command is running.\n";
 
   public static final String SET_CMD_USAGE = "Usage: hbase backup set COMMAND [name] [tables]\n"
     + "  name            Backup set name\n" + "  tables          Comma separated list of tables.\n"
@@ -1177,8 +1178,7 @@ public final class BackupCommands {
       throws IOException {
       if (sysTable.isBackupExclusiveOperationActive()) {
         System.out.println("REPAIR status: the backup exclusive lock is held, but no backup,"
-          + " delete or merge operation is recorded as running; releasing it. Run repair only"
-          + " when no backup, delete or merge command is running.");
+          + " delete or merge operation is recorded as running; releasing it.");
         sysTable.finishBackupExclusiveOperation();
       }
     }

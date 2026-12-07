@@ -109,7 +109,8 @@ public class TestRepairAfterLostBackupLockResponse extends TestBackupBase {
       assertNotEquals(0, runBackup(), "Backup should fail when the lock response is lost");
       assertEquals(1, DROPPED_RESPONSES.get());
       assertFalse(DROP_LOCK_RESPONSE.get());
-      // the backup failed before recording a session, so there is nothing for repair to fail
+      // the backup failed before recording a RUNNING session, so repair finds no session to mark
+      // as FAILED
       assertEquals(before, table.getBackupHistory().size());
 
       assertTrue(table.isBackupExclusiveOperationActive());
