@@ -2938,9 +2938,19 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
         // Flushing it along with newer edits would stamp it with a sequence id it does not cover.
         // Not retryable, every further flush would hit this again. Abort the server so that the
         // WAL,
-        // which still holds all of the snapshot's edits, is replayed.
-        throw new DroppedSnapshotException(this + " store " + store
+        // which still holds all of the snapshot's edits, is replayed. Same handling as a failed
+        // flush commit in internalFlushCacheAndCommit.
+        DroppedSnapshotException dse = new DroppedSnapshotException(this + " store " + store
           + " retains a snapshot of unknown sequence id, refusing to flush");
+        status.abort("Flush failed: " + dse.getMessage());
+        // We may hold the region read lock, so we cannot call close(true) here. Setting closing
+        // rejects all other region operations except close.
+        this.closing.set(true);
+        if (rsServices != null) {
+          // Safeguard for callers of flushcache() that do not abort on a DSE themselves
+          rsServices.abort("Replay of WAL required. Forcing server shutdown", dse);
+        }
+        throw dse;
       }
       if (retained == null) {
         retained = new ArrayList<>();

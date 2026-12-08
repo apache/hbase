@@ -1551,6 +1551,7 @@ public class TestHRegion {
       .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
 
     assertThrows(DroppedSnapshotException.class, () -> region.flush(true));
+    assertTrue(region.isClosing(), "other operations must be rejected until the server aborts");
     assertEquals(0, store.getStorefilesCount(), "nothing may be flushed");
     assertTrue(store.hasRetainedSnapshot());
 
