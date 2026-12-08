@@ -27,6 +27,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -39,6 +40,7 @@ import org.apache.hadoop.hbase.LocalHBaseCluster;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.master.ServerManager;
+import org.apache.hadoop.hbase.regionserver.HRegionServer;
 import org.apache.hadoop.hbase.testclassification.MiscTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.CommonFSUtils;
@@ -157,13 +159,20 @@ public class TestDebugDumpRedaction {
 
   @Test
   public void testMasterPasswordsAreRedacted() throws IOException {
+    HMaster master = CLUSTER.getActiveMaster();
+    Map<String, String> liveValues = getRedactedPropsValues(master.getConfiguration());
+
     String response = TestServerHttpUtils.getMasterPageContent(CLUSTER);
 
     // Verify this is the master server's debug dump
-    assertTrue(
-      response.startsWith("Master status for " + CLUSTER.getActiveMaster().getServerName()));
+    assertTrue(response.startsWith("Master status for " + master.getServerName()));
 
     verifyDebugDumpResponseConfig(response);
+
+    // The Debug Dump must not change the configuration of the server itself, so a second Debug
+    // Dump is redacted the same way.
+    assertEquals(liveValues, getRedactedPropsValues(master.getConfiguration()));
+    verifyDebugDumpResponseConfig(TestServerHttpUtils.getMasterPageContent(CLUSTER));
   }
 
   @Test
@@ -178,6 +187,8 @@ public class TestDebugDumpRedaction {
     ServerName regionServerName = onlineServersList.get(0);
     int regionServerInfoPort = master.getRegionServerInfoPort(regionServerName);
     String regionServerHostname = regionServerName.getHostname();
+    HRegionServer regionServer = CLUSTER.getRegionServer(0);
+    Map<String, String> liveValues = getRedactedPropsValues(regionServer.getConfiguration());
 
     String response =
       TestServerHttpUtils.getRegionServerPageContent(regionServerHostname, regionServerInfoPort);
@@ -186,6 +197,20 @@ public class TestDebugDumpRedaction {
     assertTrue(response.startsWith("RegionServer status for " + regionServerName));
 
     verifyDebugDumpResponseConfig(response);
+
+    // The Debug Dump must not change the configuration of the server itself, so a second Debug
+    // Dump is redacted the same way.
+    assertEquals(liveValues, getRedactedPropsValues(regionServer.getConfiguration()));
+    verifyDebugDumpResponseConfig(
+      TestServerHttpUtils.getRegionServerPageContent(regionServerHostname, regionServerInfoPort));
+  }
+
+  private static Map<String, String> getRedactedPropsValues(Configuration conf) {
+    Map<String, String> values = new HashMap<>();
+    for (String property : REDACTED_PROPS) {
+      values.put(property, conf.get(property));
+    }
+    return values;
   }
 
   private void verifyDebugDumpResponseConfig(String response) throws IOException {
