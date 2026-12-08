@@ -38,10 +38,8 @@ import org.apache.yetus.audience.InterfaceAudience;
  * {@link CacheEngine} adapter backed by an existing {@link BlockCache} implementation.
  * <p>
  * This adapter is a compatibility bridge for the pluggable block cache migration. It allows
- * existing {@link BlockCache} implementations such as {@code LruBlockCache}, {@code BucketCache},
- * {@code TinyLfuBlockCache}, or {@code LruAdaptiveBlockCache} to participate in
- * {@link CacheTopology} implementations before those caches are migrated to implement
- * {@link CacheEngine} directly.
+ * existing {@link BlockCache} implementations to participate in {@link CacheTopology}
+ * implementations before those caches are migrated to implement {@link CacheEngine} directly.
  * </p>
  * <p>
  * The adapter does not add placement, admission, promotion, or topology behavior. It delegates

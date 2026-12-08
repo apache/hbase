@@ -27,8 +27,6 @@ import java.io.IOException;
 import java.util.concurrent.Executor;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseConfiguration;
-import org.apache.hadoop.hbase.io.hfile.LruAdaptiveBlockCache;
-import org.apache.hadoop.hbase.io.hfile.TinyLfuBlockCache;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
@@ -99,37 +97,6 @@ public class TestCacheAccessServiceTestFactory {
   }
 
   @Test
-  void testLruAdaptiveServiceOnlyFactory() {
-    Configuration conf = HBaseConfiguration.create();
-    CacheAccessService service =
-      CacheAccessServiceTestFactory.lruAdaptive(MAX_SIZE, BLOCK_SIZE, true, conf);
-
-    try {
-      assertNotNull(service);
-      assertTrue(service.isCacheEnabled());
-    } finally {
-      service.shutdown();
-    }
-  }
-
-  @Test
-  void testLruAdaptiveInstanceFactory() {
-    Configuration conf = HBaseConfiguration.create();
-    CacheAccessServiceTestInstance<LruAdaptiveBlockCache> instance =
-      CacheAccessServiceTestFactory.lruAdaptiveInstance(MAX_SIZE, BLOCK_SIZE, true, conf);
-
-    try {
-      assertNotNull(instance);
-      assertNotNull(instance.blockCache());
-      assertNotNull(instance.service());
-      assertInstanceOf(LruAdaptiveBlockCache.class, instance.blockCache());
-      assertTrue(instance.service().isCacheEnabled());
-    } finally {
-      instance.service().shutdown();
-    }
-  }
-
-  @Test
   void testTinyLfuServiceOnlyFactory() {
     Configuration conf = HBaseConfiguration.create();
     CacheAccessService service =
@@ -146,14 +113,14 @@ public class TestCacheAccessServiceTestFactory {
   @Test
   void testTinyLfuInstanceFactory() {
     Configuration conf = HBaseConfiguration.create();
-    CacheAccessServiceTestInstance<TinyLfuBlockCache> instance =
+    CacheAccessServiceTestInstance<TinyLfuCacheEngine> instance =
       CacheAccessServiceTestFactory.tinyLfuInstance(MAX_SIZE, BLOCK_SIZE, DIRECT_EXECUTOR, conf);
 
     try {
       assertNotNull(instance);
-      assertNotNull(instance.blockCache());
+      assertNotNull(instance.cacheEngine());
       assertNotNull(instance.service());
-      assertInstanceOf(TinyLfuBlockCache.class, instance.blockCache());
+      assertInstanceOf(TinyLfuCacheEngine.class, instance.cacheEngine());
       assertTrue(instance.service().isCacheEnabled());
     } finally {
       instance.service().shutdown();

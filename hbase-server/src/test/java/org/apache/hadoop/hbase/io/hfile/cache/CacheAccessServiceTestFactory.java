@@ -23,24 +23,21 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.io.hfile.BlockCache;
-import org.apache.hadoop.hbase.io.hfile.LruAdaptiveBlockCache;
-import org.apache.hadoop.hbase.io.hfile.TinyLfuBlockCache;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.regionserver.HRegion;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * Test-only factory helpers for creating {@link CacheAccessService} instances backed by legacy
- * {@link BlockCache} implementations.
+ * Test-only factory helpers for creating {@link CacheAccessService} instances backed by native
+ * {@link CacheEngine} or legacy {@link BlockCache} implementations.
  * <p>
- * These helpers are intended to keep integration-style tests concise while the block cache
- * architecture migrates toward {@link CacheAccessService}. They deliberately do not replace
- * implementation-specific tests for {@link LruAdaptiveBlockCache}, {@link TinyLfuBlockCache},
+ * These helpers keep integration-style tests concise while the block cache architecture migrates
+ * toward native cache engines and topology-backed cache access services. They do not replace
+ * implementation-specific tests for {@link LruCacheEngine}, {@link TinyLfuCacheEngine},
  * {@link BucketCache}, or other concrete cache implementations.
  * </p>
  * <p>
- * Each helper mirrors a public constructor on one of the legacy cache implementations and returns
- * either:
+ * Each helper mirrors a public constructor on a concrete cache implementation and returns either:
  * </p>
  * <ul>
  * <li>a {@link CacheAccessService} facade backed by the constructed cache, or</li>
@@ -48,10 +45,8 @@ import org.apache.yetus.audience.InterfaceAudience;
  * facade.</li>
  * </ul>
  * <p>
- * The factory currently creates legacy {@link BlockCache} implementations and wraps them using
- * {@link CacheAccessServices#fromBlockCache(BlockCache)}. Later, when cache engines and topologies
- * are wired directly, the internals of this factory can change without forcing integration-style
- * tests to be rewritten again.
+ * Native cache engines are integrated directly into the cache topology. Legacy block cache
+ * implementations are integrated through compatibility adapters.
  * </p>
  */
 @InterfaceAudience.Private
@@ -258,191 +253,12 @@ public final class CacheAccessServiceTestFactory {
   }
 
   /**
-   * Creates a {@link CacheAccessService} backed by {@link LruAdaptiveBlockCache}.
-   * @param maxSize   maximum size of cache, in bytes
-   * @param blockSize approximate size of each block, in bytes
-   * @return cache access service backed by {@link LruAdaptiveBlockCache}
-   */
-  public static CacheAccessService lruAdaptive(long maxSize, long blockSize) {
-    return lruAdaptiveInstance(maxSize, blockSize).service();
-  }
-
-  /**
-   * Creates a test instance containing {@link LruAdaptiveBlockCache} and its
-   * {@link CacheAccessService} facade.
-   * @param maxSize   maximum size of cache, in bytes
-   * @param blockSize approximate size of each block, in bytes
-   * @return test instance
-   */
-  public static CacheAccessServiceTestInstance<LruAdaptiveBlockCache>
-    lruAdaptiveInstance(long maxSize, long blockSize) {
-    return new CacheAccessServiceTestInstance<>(new LruAdaptiveBlockCache(maxSize, blockSize));
-  }
-
-  /**
-   * Creates a {@link CacheAccessService} backed by {@link LruAdaptiveBlockCache}.
-   * @param maxSize        maximum size of cache, in bytes
-   * @param blockSize      approximate size of each block, in bytes
-   * @param evictionThread whether to start the eviction thread
-   * @return cache access service backed by {@link LruAdaptiveBlockCache}
-   */
-  public static CacheAccessService lruAdaptive(long maxSize, long blockSize,
-    boolean evictionThread) {
-    return lruAdaptiveInstance(maxSize, blockSize, evictionThread).service();
-  }
-
-  /**
-   * Creates a test instance containing {@link LruAdaptiveBlockCache} and its
-   * {@link CacheAccessService} facade.
-   * @param maxSize        maximum size of cache, in bytes
-   * @param blockSize      approximate size of each block, in bytes
-   * @param evictionThread whether to start the eviction thread
-   * @return test instance
-   */
-  public static CacheAccessServiceTestInstance<LruAdaptiveBlockCache>
-    lruAdaptiveInstance(long maxSize, long blockSize, boolean evictionThread) {
-    return new CacheAccessServiceTestInstance<>(
-      new LruAdaptiveBlockCache(maxSize, blockSize, evictionThread));
-  }
-
-  /**
-   * Creates a {@link CacheAccessService} backed by {@link LruAdaptiveBlockCache}.
-   * @param maxSize        maximum size of cache, in bytes
-   * @param blockSize      approximate size of each block, in bytes
-   * @param evictionThread whether to start the eviction thread
-   * @param conf           configuration used by the cache constructor
-   * @return cache access service backed by {@link LruAdaptiveBlockCache}
-   * @throws NullPointerException if {@code conf} is {@code null}
-   */
-  public static CacheAccessService lruAdaptive(long maxSize, long blockSize, boolean evictionThread,
-    Configuration conf) {
-    return lruAdaptiveInstance(maxSize, blockSize, evictionThread, conf).service();
-  }
-
-  /**
-   * Creates a test instance containing {@link LruAdaptiveBlockCache} and its
-   * {@link CacheAccessService} facade.
-   * @param maxSize        maximum size of cache, in bytes
-   * @param blockSize      approximate size of each block, in bytes
-   * @param evictionThread whether to start the eviction thread
-   * @param conf           configuration used by the cache constructor
-   * @return test instance
-   * @throws NullPointerException if {@code conf} is {@code null}
-   */
-  public static CacheAccessServiceTestInstance<LruAdaptiveBlockCache>
-    lruAdaptiveInstance(long maxSize, long blockSize, boolean evictionThread, Configuration conf) {
-    Objects.requireNonNull(conf, "conf must not be null");
-    return new CacheAccessServiceTestInstance<>(
-      new LruAdaptiveBlockCache(maxSize, blockSize, evictionThread, conf));
-  }
-
-  /**
-   * Creates a {@link CacheAccessService} backed by {@link LruAdaptiveBlockCache}.
-   * @param maxSize   maximum size of cache, in bytes
-   * @param blockSize approximate size of each block, in bytes
-   * @param conf      configuration used by the cache constructor
-   * @return cache access service backed by {@link LruAdaptiveBlockCache}
-   * @throws NullPointerException if {@code conf} is {@code null}
-   */
-  public static CacheAccessService lruAdaptive(long maxSize, long blockSize, Configuration conf) {
-    return lruAdaptiveInstance(maxSize, blockSize, conf).service();
-  }
-
-  /**
-   * Creates a test instance containing {@link LruAdaptiveBlockCache} and its
-   * {@link CacheAccessService} facade.
-   * @param maxSize   maximum size of cache, in bytes
-   * @param blockSize approximate size of each block, in bytes
-   * @param conf      configuration used by the cache constructor
-   * @return test instance
-   * @throws NullPointerException if {@code conf} is {@code null}
-   */
-  public static CacheAccessServiceTestInstance<LruAdaptiveBlockCache>
-    lruAdaptiveInstance(long maxSize, long blockSize, Configuration conf) {
-    Objects.requireNonNull(conf, "conf must not be null");
-    return new CacheAccessServiceTestInstance<>(
-      new LruAdaptiveBlockCache(maxSize, blockSize, conf));
-  }
-
-  /**
-   * Creates a {@link CacheAccessService} backed by a fully configured
-   * {@link LruAdaptiveBlockCache}.
-   * @param maxSize                          maximum size of this cache, in bytes
-   * @param blockSize                        expected average size of blocks, in bytes
-   * @param evictionThread                   whether to run evictions in a background thread
-   * @param mapInitialSize                   initial size of the backing concurrent map
-   * @param mapLoadFactor                    initial load factor of the backing concurrent map
-   * @param mapConcurrencyLevel              initial concurrency level of the backing concurrent map
-   * @param minFactor                        percentage of total size to evict down to
-   * @param acceptableFactor                 percentage of total size that triggers eviction
-   * @param singleFactor                     percentage of total size for single-access blocks
-   * @param multiFactor                      percentage of total size for multi-access blocks
-   * @param memoryFactor                     percentage of total size for in-memory blocks
-   * @param hardLimitFactor                  hard capacity limit factor
-   * @param forceInMemory                    whether in-memory HFile data blocks have higher
-   *                                         priority
-   * @param maxBlockSize                     maximum block size accepted by the cache
-   * @param heavyEvictionCountLimit          threshold count for heavy-eviction adaptive behavior
-   * @param heavyEvictionMbSizeLimit         threshold size for heavy-eviction adaptive behavior
-   * @param heavyEvictionOverheadCoefficient coefficient controlling adaptive reduction
-   *                                         aggressiveness
-   * @return cache access service backed by {@link LruAdaptiveBlockCache}
-   */
-  public static CacheAccessService lruAdaptive(long maxSize, long blockSize, boolean evictionThread,
-    int mapInitialSize, float mapLoadFactor, int mapConcurrencyLevel, float minFactor,
-    float acceptableFactor, float singleFactor, float multiFactor, float memoryFactor,
-    float hardLimitFactor, boolean forceInMemory, long maxBlockSize, int heavyEvictionCountLimit,
-    long heavyEvictionMbSizeLimit, float heavyEvictionOverheadCoefficient) {
-    return lruAdaptiveInstance(maxSize, blockSize, evictionThread, mapInitialSize, mapLoadFactor,
-      mapConcurrencyLevel, minFactor, acceptableFactor, singleFactor, multiFactor, memoryFactor,
-      hardLimitFactor, forceInMemory, maxBlockSize, heavyEvictionCountLimit,
-      heavyEvictionMbSizeLimit, heavyEvictionOverheadCoefficient).service();
-  }
-
-  /**
-   * Creates a test instance containing a fully configured {@link LruAdaptiveBlockCache} and its
-   * {@link CacheAccessService} facade.
-   * @param maxSize                          maximum size of this cache, in bytes
-   * @param blockSize                        expected average size of blocks, in bytes
-   * @param evictionThread                   whether to run evictions in a background thread
-   * @param mapInitialSize                   initial size of the backing concurrent map
-   * @param mapLoadFactor                    initial load factor of the backing concurrent map
-   * @param mapConcurrencyLevel              initial concurrency level of the backing concurrent map
-   * @param minFactor                        percentage of total size to evict down to
-   * @param acceptableFactor                 percentage of total size that triggers eviction
-   * @param singleFactor                     percentage of total size for single-access blocks
-   * @param multiFactor                      percentage of total size for multi-access blocks
-   * @param memoryFactor                     percentage of total size for in-memory blocks
-   * @param hardLimitFactor                  hard capacity limit factor
-   * @param forceInMemory                    whether in-memory HFile data blocks have higher
-   *                                         priority
-   * @param maxBlockSize                     maximum block size accepted by the cache
-   * @param heavyEvictionCountLimit          threshold count for heavy-eviction adaptive behavior
-   * @param heavyEvictionMbSizeLimit         threshold size for heavy-eviction adaptive behavior
-   * @param heavyEvictionOverheadCoefficient coefficient controlling adaptive reduction
-   *                                         aggressiveness
-   * @return test instance
-   */
-  public static CacheAccessServiceTestInstance<LruAdaptiveBlockCache> lruAdaptiveInstance(
-    long maxSize, long blockSize, boolean evictionThread, int mapInitialSize, float mapLoadFactor,
-    int mapConcurrencyLevel, float minFactor, float acceptableFactor, float singleFactor,
-    float multiFactor, float memoryFactor, float hardLimitFactor, boolean forceInMemory,
-    long maxBlockSize, int heavyEvictionCountLimit, long heavyEvictionMbSizeLimit,
-    float heavyEvictionOverheadCoefficient) {
-    return new CacheAccessServiceTestInstance<>(
-      new LruAdaptiveBlockCache(maxSize, blockSize, evictionThread, mapInitialSize, mapLoadFactor,
-        mapConcurrencyLevel, minFactor, acceptableFactor, singleFactor, multiFactor, memoryFactor,
-        hardLimitFactor, forceInMemory, maxBlockSize, heavyEvictionCountLimit,
-        heavyEvictionMbSizeLimit, heavyEvictionOverheadCoefficient));
-  }
-
-  /**
-   * Creates a {@link CacheAccessService} backed by {@link TinyLfuBlockCache}.
+   * Creates a {@link CacheAccessService} backed by {@link TinyLfuCacheEngine}.
    * @param maximumSizeInBytes maximum size of this cache, in bytes
    * @param avgBlockSize       expected average size of blocks, in bytes
    * @param executor           executor used by the underlying Caffeine cache
    * @param conf               configuration used by the cache constructor
-   * @return cache access service backed by {@link TinyLfuBlockCache}
+   * @return cache access service backed by {@link TinyLfuCacheEngine}
    * @throws NullPointerException if {@code executor} or {@code conf} is {@code null}
    */
   public static CacheAccessService tinyLfu(long maximumSizeInBytes, long avgBlockSize,
@@ -451,8 +267,8 @@ public final class CacheAccessServiceTestFactory {
   }
 
   /**
-   * Creates a test instance containing {@link TinyLfuBlockCache} and its {@link CacheAccessService}
-   * facade.
+   * Creates a test instance containing {@link TinyLfuCacheEngine} and its
+   * {@link CacheAccessService} facade.
    * @param maximumSizeInBytes maximum size of this cache, in bytes
    * @param avgBlockSize       expected average size of blocks, in bytes
    * @param executor           executor used by the underlying Caffeine cache
@@ -460,21 +276,21 @@ public final class CacheAccessServiceTestFactory {
    * @return test instance
    * @throws NullPointerException if {@code executor} or {@code conf} is {@code null}
    */
-  public static CacheAccessServiceTestInstance<TinyLfuBlockCache> tinyLfuInstance(
+  public static CacheAccessServiceTestInstance<TinyLfuCacheEngine> tinyLfuInstance(
     long maximumSizeInBytes, long avgBlockSize, Executor executor, Configuration conf) {
     Objects.requireNonNull(executor, "executor must not be null");
     Objects.requireNonNull(conf, "conf must not be null");
     return new CacheAccessServiceTestInstance<>(
-      new TinyLfuBlockCache(maximumSizeInBytes, avgBlockSize, executor, conf));
+      new TinyLfuCacheEngine(maximumSizeInBytes, avgBlockSize, executor, conf));
   }
 
   /**
-   * Creates a {@link CacheAccessService} backed by {@link TinyLfuBlockCache}.
+   * Creates a {@link CacheAccessService} backed by {@link TinyLfuCacheEngine}.
    * @param maximumSizeInBytes maximum size of this cache, in bytes
    * @param avgBlockSize       expected average size of blocks, in bytes
    * @param maxBlockSize       maximum size of a block, in bytes
    * @param executor           executor used by the underlying Caffeine cache
-   * @return cache access service backed by {@link TinyLfuBlockCache}
+   * @return cache access service backed by {@link TinyLfuCacheEngine}
    * @throws NullPointerException if {@code executor} is {@code null}
    */
   public static CacheAccessService tinyLfu(long maximumSizeInBytes, long avgBlockSize,
@@ -483,8 +299,8 @@ public final class CacheAccessServiceTestFactory {
   }
 
   /**
-   * Creates a test instance containing {@link TinyLfuBlockCache} and its {@link CacheAccessService}
-   * facade.
+   * Creates a test instance containing {@link TinyLfuCacheEngine} and its
+   * {@link CacheAccessService} facade.
    * @param maximumSizeInBytes maximum size of this cache, in bytes
    * @param avgBlockSize       expected average size of blocks, in bytes
    * @param maxBlockSize       maximum size of a block, in bytes
@@ -492,11 +308,11 @@ public final class CacheAccessServiceTestFactory {
    * @return test instance
    * @throws NullPointerException if {@code executor} is {@code null}
    */
-  public static CacheAccessServiceTestInstance<TinyLfuBlockCache> tinyLfuInstance(
+  public static CacheAccessServiceTestInstance<TinyLfuCacheEngine> tinyLfuInstance(
     long maximumSizeInBytes, long avgBlockSize, long maxBlockSize, Executor executor) {
     Objects.requireNonNull(executor, "executor must not be null");
     return new CacheAccessServiceTestInstance<>(
-      new TinyLfuBlockCache(maximumSizeInBytes, avgBlockSize, maxBlockSize, executor));
+      new TinyLfuCacheEngine(maximumSizeInBytes, avgBlockSize, maxBlockSize, executor));
   }
 
   /**
