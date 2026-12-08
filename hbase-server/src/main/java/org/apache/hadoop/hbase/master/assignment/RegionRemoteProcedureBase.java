@@ -78,6 +78,8 @@ public abstract class RegionRemoteProcedureBase extends Procedure<MasterProcedur
 
   private CompletableFuture<Void> future;
 
+  private boolean replayed;
+
   protected RegionRemoteProcedureBase() {
   }
 
@@ -429,7 +431,13 @@ public abstract class RegionRemoteProcedureBase extends Procedure<MasterProcedur
 
   @Override
   protected void afterReplay(MasterProcedureEnv env) {
+    replayed = true;
     getParent(env).attachRemoteProc(this);
+  }
+
+  /** Returns whether this procedure was loaded from the procedure store. */
+  public boolean wasReplayed() {
+    return replayed;
   }
 
   @Override
