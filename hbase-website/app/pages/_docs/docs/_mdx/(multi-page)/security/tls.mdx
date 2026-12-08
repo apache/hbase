@@ -78,7 +78,7 @@ Password is empty by default.
 
 By default every HBase process uses one key store and one trust store for both sides of every TLS connection: Master and Region Servers accept connections as servers, but they also connect to each other as clients. This works when the certificate has both the `clientAuth` and `serverAuth` Extended Key Usage (EKU), or no EKU restriction at all.
 
-Some Certificate Authorities only issue certificates with a single EKU. To use such certificates, configure a dedicated key store and trust store for each role: one certificate with `serverAuth` only and one with `clientAuth` only.
+Since [HBASE-30387](https://issues.apache.org/jira/browse/HBASE-30387) HBase supports certificates with a single EKU. Some Certificate Authorities only issue such certificates. To use them, configure a dedicated key store and trust store for each role: one certificate with `serverAuth` only and one with `clientAuth` only.
 
 ### RPC [#tls-single-eku-rpc]
 
@@ -152,9 +152,8 @@ These settings only apply to the HTTP transport of the Thrift server (`hbase.reg
 The client auth mode of the Web UI, REST and Thrift servers controls whether the server requests certificates from its clients (mutual TLS). Possible values are `NONE` (default), `WANT` (a certificate is requested and verified, but not required) and `NEED` (a certificate is required).
 
 <Callout type="warn">
-  `WANT` and `NEED` require a trust store to be configured, otherwise the server fails to start.
-  Without a trust store the underlying Jetty server would silently fall back to the key store or to
-  the JDK's default trust store for verifying client certificates.
+  `WANT` and `NEED` require a trust store to be configured. If the trust store is not configured,
+  the server fails to start.
 </Callout>
 
 ### Migrating to role specific properties [#tls-single-eku-migration]
