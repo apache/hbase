@@ -31,6 +31,11 @@ public class TestBrotliCodec extends CompressionTestBase {
   }
 
   @Test
+  public void testBrotliCodecSmallOutputBuffer() throws Exception {
+    codecSmallOutputBufferTest(new BrotliCodec());
+  }
+
+  @Test
   public void testBrotliCodecLarge() throws Exception {
     codecLargeTest(new BrotliCodec(), 1.1); // poor compressability
     codecLargeTest(new BrotliCodec(), 2);
