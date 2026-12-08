@@ -76,14 +76,17 @@ public abstract class StateDumpServlet extends HttpServlet {
     // that object is not null. This allows the XML output to have sensitive content redacted
     // automatically. However, this new method is only available in Hadoop 3.4 and later, so we are
     // performing the redaction here manually in order to ensure backward compatibility.
+    // The given conf is the live configuration of the server, so redact a copy of it. Otherwise
+    // the server itself would see the redacted values from then on.
+    Configuration redactedConf = new Configuration(conf);
     ConfigRedactor redactor = new ConfigRedactor(conf);
     String redactResult;
-    for (Map.Entry<String, String> entry : conf) {
+    for (Map.Entry<String, String> entry : redactedConf) {
       redactResult = redactor.redact(entry.getKey(), entry.getValue());
       if (REDACTED.equals(redactResult)) {
-        conf.set(entry.getKey(), REDACTED_TEXT);
+        redactedConf.set(entry.getKey(), REDACTED_TEXT);
       }
     }
-    return conf;
+    return redactedConf;
   }
 }
