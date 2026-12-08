@@ -61,42 +61,42 @@ test.describe("Landing Page Navigation", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("load");
 
-    // Look for downloads link
-    const downloadsLink = page.getByRole("link", { name: /Download/i }).first();
-
-    if ((await downloadsLink.count()) > 0) {
-      await downloadsLink.click();
-      await page.waitForLoadState("load");
-      await expect(page).toHaveURL(/.*download/);
-    }
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Apache HBase Project", exact: true })
+      .click();
+    const downloadsItem = page.getByRole("menuitem", { name: "Downloads", exact: true });
+    await expect(downloadsItem).toBeVisible();
+    await downloadsItem.click();
+    await expect(page).toHaveURL(/\/downloads\/?$/);
   });
 
   test("can navigate to Team page", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("load");
 
-    // Look for team link
-    const teamLink = page.getByRole("link", { name: /Team/i }).first();
-
-    if ((await teamLink.count()) > 0) {
-      await teamLink.click();
-      await page.waitForLoadState("load");
-      await expect(page).toHaveURL(/.*team/);
-    }
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Apache HBase Project", exact: true })
+      .click();
+    const teamItem = page.getByRole("menuitem", { name: "Team", exact: true });
+    await expect(teamItem).toBeVisible();
+    await teamItem.click();
+    await expect(page).toHaveURL(/\/team\/?$/);
   });
 
   test("can navigate to News page", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("load");
 
-    // Look for news link
-    const newsLink = page.getByRole("link", { name: /New/i }).first();
-
-    if ((await newsLink.count()) > 0) {
-      await newsLink.click();
-      await page.waitForLoadState("load");
-      await expect(page).toHaveURL(/.*news/);
-    }
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Apache HBase Project", exact: true })
+      .click();
+    const newsItem = page.getByRole("menuitem", { name: "News", exact: true });
+    await expect(newsItem).toBeVisible();
+    await newsItem.click();
+    await expect(page).toHaveURL(/\/news\/?$/);
   });
 
   test("footer is present and visible", async ({ page }) => {
@@ -132,19 +132,14 @@ test.describe("Landing Page Navigation", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForLoadState("load");
 
-    // Click Documentation and API dropdown
-    const docsButton = page.getByRole("button", { name: /Documentation and API/i }).first();
-    await docsButton.click();
-    await page.waitForTimeout(300);
-
-    // Find Reference Guide link and click it
-    const refGuideLink = page.getByRole("link", { name: /Reference Guide/i }).first();
-
-    if ((await refGuideLink.count()) > 0 && (await refGuideLink.isVisible())) {
-      await refGuideLink.click();
-      await page.waitForLoadState("load");
-      await expect(page).toHaveURL(/.*docs/);
-    }
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Documentation and API", exact: true })
+      .click();
+    const refGuideItem = page.getByRole("menuitem", { name: "Reference Guide", exact: true });
+    await expect(refGuideItem).toBeVisible();
+    await refGuideItem.click();
+    await expect(page).toHaveURL(/\/docs\/?$/);
   });
 
   test("external links have proper attributes", async ({ page }) => {
