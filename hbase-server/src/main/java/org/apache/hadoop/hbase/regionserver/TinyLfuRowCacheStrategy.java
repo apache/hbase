@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.regionserver;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Policy;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -77,9 +78,10 @@ public class TinyLfuRowCacheStrategy implements RowCacheStrategy {
   }
 
   @Override
-  public void evictRowsByRegion(String encodedRegionName) {
+  public void evictRowsByRegions(Map<String, Long> maxRowCacheSeqNums) {
     for (RowCacheKey key : cache.asMap().keySet()) {
-      if (key.isSameRegion(encodedRegionName)) {
+      Long maxRowCacheSeqNum = maxRowCacheSeqNums.get(key.getEncodedRegionName());
+      if (maxRowCacheSeqNum != null && key.getRowCacheSeqNum() <= maxRowCacheSeqNum) {
         evictRow(key);
       }
     }

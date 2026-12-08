@@ -1061,8 +1061,10 @@ possible configurations would overwhelm and obscure the important.
     <name>row.cache.evictOnClose</name>
     <value>false</value>
     <description>Whether to evict the cached rows of a region when the region closes. When
-      false, the rows of a closed region are never served again, because the region uses new
-      row cache keys when it reopens, and they stay in the row cache until it evicts them.</description>
+      true, a background thread evicts them after the close, in passes over the row cache that
+      each take the regions closed before the pass starts. When false, the rows of a closed
+      region are never served again, because the region uses new row cache keys when it reopens,
+      and they stay in the row cache until it evicts them.</description>
   </property>
   <property>
       <name>hfile.block.index.cacheonwrite</name>

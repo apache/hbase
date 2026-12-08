@@ -19,12 +19,18 @@ package org.apache.hadoop.hbase.regionserver;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -39,8 +45,11 @@ import org.apache.hadoop.hbase.client.Mutation;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.ReflectionUtils;
+import org.apache.hadoop.hbase.util.Threads;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import org.apache.hbase.thirdparty.com.google.common.util.concurrent.ThreadFactoryBuilder;
 
 /**
  * Facade for row-level caching in the RegionServer.
@@ -87,6 +96,15 @@ public class RowCache {
    * number.
    */
   private final AtomicLong rowCacheSeqNumGenerator = new AtomicLong();
+  /**
+   * Regions closed with row.cache.evictOnClose whose rows are not evicted yet, each mapped to its
+   * row cache sequence number at the close. Evicting the rows of a region iterates the whole row
+   * cache, so a region close does not wait for it, and one pass evicts the rows of all the regions
+   * closed before it runs. HBASE-30629
+   */
+  private final Map<String, Long> regionsToEvict = new ConcurrentHashMap<>();
+  private final AtomicBoolean regionEvictionScheduled = new AtomicBoolean();
+  private final Executor regionEvictionExecutor;
 
   /**
    * A row may take at most 1/MAX_ROW_SIZE_DIVISOR of the row cache. A row is cloned before it is
@@ -161,6 +179,11 @@ public class RowCache {
   }
 
   RowCache(Configuration conf) {
+    this(conf, newRegionEvictionExecutor());
+  }
+
+  RowCache(Configuration conf, Executor regionEvictionExecutor) {
+    this.regionEvictionExecutor = regionEvictionExecutor;
     enabledByConf =
       conf.getFloat(HConstants.ROW_CACHE_SIZE_KEY, HConstants.ROW_CACHE_SIZE_DEFAULT) > 0;
     Class<? extends RowCacheStrategy> strategyClass =
@@ -168,6 +191,16 @@ public class RowCache {
         RowCacheStrategy.class);
     rowCacheStrategy = ReflectionUtils.newInstance(strategyClass, conf);
     maxRowSize = rowCacheStrategy.getMaxSize() / MAX_ROW_SIZE_DIVISOR;
+  }
+
+  /**
+   * Returns the executor of the passes that evict the rows of closed regions. Its single thread
+   * starts when a region closes and stops after it has been idle for a minute.
+   */
+  private static Executor newRegionEvictionExecutor() {
+    return new ThreadPoolExecutor(0, 1, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+      new ThreadFactoryBuilder().setNameFormat("RowCacheRegionEviction-%d").setDaemon(true)
+        .setUncaughtExceptionHandler(Threads.LOGGING_EXCEPTION_HANDLER).build());
   }
 
   /**
@@ -250,8 +283,32 @@ public class RowCache {
     rowCacheStrategy.evictRow(key);
   }
 
-  void evictRowsByRegion(String encodedRegionName) {
-    rowCacheStrategy.evictRowsByRegion(encodedRegionName);
+  /**
+   * Evicts the rows of a closing region in the background. Rows that the region caches after it
+   * opens again on this region server have larger row cache sequence numbers and stay cached.
+   */
+  void evictRowsByRegion(HRegion region) {
+    regionsToEvict.merge(region.getRegionInfo().getEncodedName(), region.getRowCacheSeqNum(),
+      Math::max);
+    if (regionEvictionScheduled.compareAndSet(false, true)) {
+      regionEvictionExecutor.execute(this::evictRowsOfClosedRegions);
+    }
+  }
+
+  private void evictRowsOfClosedRegions() {
+    // Cleared before taking the regions, so that a region added after this point schedules another
+    // pass if this pass does not take it
+    regionEvictionScheduled.set(false);
+    Map<String, Long> regions = new HashMap<>();
+    for (String encodedRegionName : regionsToEvict.keySet()) {
+      Long rowCacheSeqNum = regionsToEvict.remove(encodedRegionName);
+      if (rowCacheSeqNum != null) {
+        regions.put(encodedRegionName, rowCacheSeqNum);
+      }
+    }
+    if (!regions.isEmpty()) {
+      rowCacheStrategy.evictRowsByRegions(regions);
+    }
   }
 
   /**

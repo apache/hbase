@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HConstants;
@@ -68,20 +69,27 @@ public class TestTinyLfuRowCacheStrategy {
   }
 
   @Test
-  public void testEvictRowsByRegionCountsTheRowsOfTheRegion() throws Exception {
+  public void testEvictRowsByRegionsEvictsTheRowsUpToTheSeqNumOfEachRegion() throws Exception {
     TinyLfuRowCacheStrategy strategy = newStrategy(HBaseConfiguration.create());
-    HRegion closing = region("closing");
-    HRegion other = region("other");
+    HRegion closing1 = region("closing1", 5);
+    HRegion closing2 = region("closing2", 5);
+    // The same regions opened again on this region server, with larger sequence numbers
+    HRegion reopened1 = region("closing1", 6);
+    HRegion other = region("other", 1);
     for (int i = 0; i < 3; i++) {
-      strategy.cacheRow(new RowCacheKey(closing, Bytes.toBytes("row" + i)), row("row" + i, 100));
+      strategy.cacheRow(new RowCacheKey(closing1, Bytes.toBytes("row" + i)), row("row" + i, 100));
     }
+    strategy.cacheRow(new RowCacheKey(closing2, Bytes.toBytes("row")), row("row", 100));
+    RowCacheKey reopenedKey = new RowCacheKey(reopened1, Bytes.toBytes("row"));
+    strategy.cacheRow(reopenedKey, row("row", 100));
     RowCacheKey otherKey = new RowCacheKey(other, Bytes.toBytes("row"));
     strategy.cacheRow(otherKey, row("row", 100));
 
-    strategy.evictRowsByRegion("closing");
+    strategy.evictRowsByRegions(Map.of("closing1", 5L, "closing2", 5L));
 
-    assertEquals(3, strategy.getInvalidatedRowCount());
-    assertEquals(1, strategy.getCount());
+    assertEquals(4, strategy.getInvalidatedRowCount());
+    assertEquals(2, strategy.getCount());
+    assertNotNull(strategy.getRow(reopenedKey, true));
     assertNotNull(strategy.getRow(otherKey, true));
   }
 
@@ -91,7 +99,12 @@ public class TestTinyLfuRowCacheStrategy {
   }
 
   private static HRegion region(String encodedName) {
+    return region(encodedName, 0);
+  }
+
+  private static HRegion region(String encodedName, long rowCacheSeqNum) {
     HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRowCacheSeqNum()).thenReturn(rowCacheSeqNum);
     RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
     Mockito.when(regionInfo.getEncodedName()).thenReturn(encodedName);
     Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);

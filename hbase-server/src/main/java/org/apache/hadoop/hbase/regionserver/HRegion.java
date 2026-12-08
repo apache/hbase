@@ -2106,7 +2106,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       return;
     }
 
-    rowCache.evictRowsByRegion(getRegionInfo().getEncodedName());
+    rowCache.evictRowsByRegion(this);
   }
 
   /** Wait for all current flushes and compactions of the region to complete */

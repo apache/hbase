@@ -77,7 +77,7 @@ public class RowCacheKey implements HeapSize {
     return FIXED_OVERHEAD + ClassSize.align(ClassSize.ARRAY + rowKey.length);
   }
 
-  boolean isSameRegion(String encodedRegionName) {
-    return this.encodedRegionName.equals(encodedRegionName);
+  long getRowCacheSeqNum() {
+    return rowCacheSeqNum;
   }
 }

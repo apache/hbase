@@ -17,6 +17,8 @@
  */
 package org.apache.hadoop.hbase.regionserver;
 
+import java.util.Map;
+
 /**
  * Strategy interface for row-level caching used by {@link RowCache}.
  * <p>
@@ -46,11 +48,13 @@ public interface RowCacheStrategy {
   void evictRow(RowCacheKey key);
 
   /**
-   * Evict all rows belonging to the specified region. This is heavy operation as it iterates the
-   * entire RowCache key set.
-   * @param encodedRegionName the encoded name of the region whose rows should be evicted
+   * Evict the rows of the specified regions that were cached with row cache sequence numbers up to
+   * the given ones. This is a heavy operation as it iterates the entire RowCache key set, so pass
+   * all the regions to evict in one call.
+   * @param maxRowCacheSeqNums the encoded names of the regions whose rows should be evicted, each
+   *                           mapped to the largest row cache sequence number to evict
    */
-  void evictRowsByRegion(String encodedRegionName);
+  void evictRowsByRegions(Map<String, Long> maxRowCacheSeqNums);
 
   /**
    * Get the number of rows in the cache.
