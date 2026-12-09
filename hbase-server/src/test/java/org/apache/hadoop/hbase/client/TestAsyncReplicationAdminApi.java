@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.client;
 
 import static org.apache.hadoop.hbase.client.AsyncProcess.START_LOG_ERRORS_AFTER_COUNT_KEY;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -25,8 +26,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -35,6 +43,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
@@ -368,6 +377,54 @@ public class TestAsyncReplicationAdminApi extends TestAsyncAdminBase {
     assertNull(admin.getReplicationPeerConfig(ID_ONE).get().getTableCFsMap());
 
     admin.removeReplicationPeer(ID_ONE);
+  }
+
+  /**
+   * Verifies that failures during the peer config update stage of append/remove table CFs
+   * operations propagate to the returned future and leave the existing peer configuration
+   * unchanged.
+   */
+  @TestTemplate
+  public void testAppendRemovePeerTableCFsUpdateFailure() throws Exception {
+    final TableName tableName1 = TableName.valueOf(tableName.getNameAsString() + "t1");
+    final TableName tableName2 = TableName.valueOf(tableName.getNameAsString() + "t2");
+    Map<TableName, List<String>> tableCFs = new HashMap<>();
+    tableCFs.put(tableName1, null);
+
+    // Appending table CFs to a peer replicating all user tables is rejected by the master.
+    admin.addReplicationPeer(ID_ONE, ReplicationPeerConfig.newBuilder().setClusterKey(KEY_ONE)
+      .setReplicateAllUserTables(true).build()).join();
+    ExecutionException e = assertThrows(ExecutionException.class,
+      () -> admin.appendReplicationPeerTableCFs(ID_ONE, tableCFs).get());
+    assertThat(e.getCause(), instanceOf(DoNotRetryIOException.class));
+    assertThat(e.getCause().getMessage(), containsString("Need clean namespaces or table-cfs"));
+    assertNull(admin.getReplicationPeerConfig(ID_ONE).get().getTableCFsMap());
+    admin.removeReplicationPeer(ID_ONE).join();
+
+    // Verify both append and remove propagate failures from the update stage. There is no way to
+    // make the master reject a peer config update that only removes table CFs from an already
+    // valid config on this branch (the replication peer modification switch is not available
+    // here), so stub the update call to fail and check that the error is propagated to the
+    // returned future instead of being swallowed.
+    Map<TableName, List<String>> appendTableCFs = new HashMap<>();
+    appendTableCFs.put(tableName2, null);
+    ReplicationPeerConfig peerConfig = ReplicationPeerConfig.newBuilder().setClusterKey(KEY_ONE)
+      .setReplicateAllUserTables(false).setTableCFsMap(tableCFs).build();
+    DoNotRetryIOException updateError = new DoNotRetryIOException("Injected update failure");
+    RawAsyncHBaseAdmin mockAdmin = mock(RawAsyncHBaseAdmin.class);
+    doCallRealMethod().when(mockAdmin).appendReplicationPeerTableCFs(any(), any());
+    doCallRealMethod().when(mockAdmin).removeReplicationPeerTableCFs(any(), any());
+    when(mockAdmin.getReplicationPeerConfig(ID_ONE))
+      .thenReturn(CompletableFuture.completedFuture(peerConfig));
+    CompletableFuture<Void> updateFuture = new CompletableFuture<>();
+    updateFuture.completeExceptionally(updateError);
+    when(mockAdmin.updateReplicationPeerConfig(eq(ID_ONE), any())).thenReturn(updateFuture);
+    e = assertThrows(ExecutionException.class,
+      () -> mockAdmin.appendReplicationPeerTableCFs(ID_ONE, appendTableCFs).get());
+    assertSame(updateError, e.getCause());
+    e = assertThrows(ExecutionException.class,
+      () -> mockAdmin.removeReplicationPeerTableCFs(ID_ONE, tableCFs).get());
+    assertSame(updateError, e.getCause());
   }
 
   @TestTemplate
