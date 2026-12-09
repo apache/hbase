@@ -373,6 +373,47 @@ public class TestAsyncReplicationAdminApi extends TestAsyncAdminBase {
     admin.removeReplicationPeer(ID_ONE);
   }
 
+  /**
+   * Verifies that failures during the peer config update stage of append/remove table CFs
+   * operations propagate to the returned future and leave the existing peer configuration
+   * unchanged.
+   */
+  @TestTemplate
+  public void testAppendRemovePeerTableCFsUpdateFailure() throws Exception {
+    final TableName tableName1 = TableName.valueOf(tableName.getNameAsString() + "t1");
+    final TableName tableName2 = TableName.valueOf(tableName.getNameAsString() + "t2");
+    Map<TableName, List<String>> tableCFs = new HashMap<>();
+    tableCFs.put(tableName1, null);
+
+    // Appending table CFs to a peer replicating all user tables is rejected by the master.
+    admin.addReplicationPeer(ID_ONE, ReplicationPeerConfig.newBuilder().setClusterKey(KEY_ONE)
+      .setReplicateAllUserTables(true).build()).join();
+    ExecutionException e = assertThrows(ExecutionException.class,
+      () -> admin.appendReplicationPeerTableCFs(ID_ONE, tableCFs).get());
+    assertThat(e.getCause(), instanceOf(DoNotRetryIOException.class));
+    assertThat(e.getCause().getMessage(), containsString("Need clean namespaces or table-cfs"));
+    assertNull(admin.getReplicationPeerConfig(ID_ONE).get().getTableCFsMap());
+    admin.removeReplicationPeer(ID_ONE).join();
+
+    // Verify both append and remove propagate failures when peer modifications are disabled.
+    admin.addReplicationPeer(ID_ONE, ReplicationPeerConfig.newBuilder().setClusterKey(KEY_ONE)
+      .setReplicateAllUserTables(false).setTableCFsMap(tableCFs).build()).join();
+    assertTrue(admin.replicationPeerModificationSwitch(false).get());
+    Map<TableName, List<String>> appendTableCFs = new HashMap<>();
+    appendTableCFs.put(tableName2, null);
+    e = assertThrows(ExecutionException.class,
+      () -> admin.appendReplicationPeerTableCFs(ID_ONE, appendTableCFs).get());
+    assertThat(e.getCause().getMessage(), containsString("Replication peer modification disabled"));
+    e = assertThrows(ExecutionException.class,
+      () -> admin.removeReplicationPeerTableCFs(ID_ONE, tableCFs).get());
+    assertThat(e.getCause().getMessage(), containsString("Replication peer modification disabled"));
+    assertFalse(admin.replicationPeerModificationSwitch(true).get());
+    Map<TableName, List<String>> result =
+      admin.getReplicationPeerConfig(ID_ONE).get().getTableCFsMap();
+    assertEquals(1, result.size());
+    assertTrue(result.containsKey(tableName1), "Should contain t1");
+  }
+
   @TestTemplate
   public void testSetPeerNamespaces() throws Exception {
     String ns1 = "ns1";
