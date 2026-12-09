@@ -31,6 +31,11 @@ public class TestLz4Codec extends CompressionTestBase {
   }
 
   @Test
+  public void testLz4CodecSmallOutputBuffer() throws Exception {
+    codecSmallOutputBufferTest(new Lz4Codec());
+  }
+
+  @Test
   public void testLz4CodecLarge() throws Exception {
     codecLargeTest(new Lz4Codec(), 1.1); // poor compressability, expansion with this codec
     codecLargeTest(new Lz4Codec(), 2);
