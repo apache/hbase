@@ -64,10 +64,10 @@ public abstract class HadoopCompressor<T extends Compressor>
         // If we don't have enough capacity in our currently allocated output buffer,
         // allocate a new one which does.
         int needed = maxCompressedLength(uncompressed);
-        // Can we decompress directly into the provided array?
+        // Can we compress directly into the provided array?
         ByteBuffer writeBuffer;
         boolean direct = false;
-        if (len <= needed) {
+        if (len >= needed) {
           writeBuffer = ByteBuffer.wrap(b, off, len);
           direct = true;
         } else {

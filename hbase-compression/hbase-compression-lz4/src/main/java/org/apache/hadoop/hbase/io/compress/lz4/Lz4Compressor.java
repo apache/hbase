@@ -62,10 +62,10 @@ public class Lz4Compressor implements CanReinit, Compressor {
         inBuf.flip();
         int uncompressed = inBuf.remaining();
         int needed = maxCompressedLength(uncompressed);
-        // Can we decompress directly into the provided array?
+        // Can we compress directly into the provided array?
         ByteBuffer writeBuffer;
         boolean direct = false;
-        if (len <= needed) {
+        if (len >= needed) {
           writeBuffer = ByteBuffer.wrap(b, off, len);
           direct = true;
         } else {
