@@ -30,6 +30,7 @@ import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheEngines;
 import org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine;
+import org.apache.hadoop.hbase.io.hfile.cache.TinyLfuCacheEngine;
 import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
 import org.apache.hadoop.hbase.regionserver.HRegion;
 import org.apache.hadoop.hbase.util.ReflectionUtils;
@@ -164,8 +165,7 @@ public final class BlockCacheFactory {
     ) {
       return new LruCacheEngine(cacheSize, blockSize, true, c);
     } else if (policy.equalsIgnoreCase("TinyLFU")) {
-      return CacheEngines
-        .fromBlockCache(new TinyLfuBlockCache(cacheSize, blockSize, ForkJoinPool.commonPool(), c));
+      return new TinyLfuCacheEngine(cacheSize, blockSize, ForkJoinPool.commonPool(), c);
     } else {
       throw new IllegalArgumentException("Unknown policy: " + policy);
     }

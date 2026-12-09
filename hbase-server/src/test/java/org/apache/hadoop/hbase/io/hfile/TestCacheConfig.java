@@ -48,6 +48,8 @@ import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
 import org.apache.hadoop.hbase.io.hfile.cache.IndexOnlyCachePlacementAdmissionPolicy;
 import org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.NoOpCacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.ResizableCacheEngine;
+import org.apache.hadoop.hbase.io.hfile.cache.TinyLfuCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.TopologyBackedCacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.TopologyBackedCacheAccessServices;
 import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
@@ -58,6 +60,8 @@ import org.apache.hadoop.hbase.util.Bytes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -449,12 +453,15 @@ public class TestCacheConfig {
   }
 
   /**
-   * Verifies that a capacity-driven eviction from the native L1 cache engine is propagated to the
+   * Verifies that a capacity-driven eviction from a native L1 cache engine is propagated to the
    * configured L2 cache engine.
+   * @param policy configured first-level cache policy
    * @throws Exception if waiting for an L1 eviction to reach L2 fails
    */
-  @Test
-  public void testL1CapacityEvictionMovesBlockToL2() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = { "LRU", "TinyLFU" })
+  public void testL1CapacityEvictionMovesBlockToL2(String policy) throws Exception {
+    this.conf.set(BlockCacheFactory.BLOCKCACHE_POLICY_KEY, policy);
     this.conf.set(HConstants.BUCKET_CACHE_IOENGINE_KEY, "offheap");
     this.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.001f);
     this.conf.setInt(HConstants.BUCKET_CACHE_SIZE_KEY, 100);
@@ -462,27 +469,53 @@ public class TestCacheConfig {
 
     CacheAccessService service = CacheAccessServiceTestFactory.fromConfiguration(this.conf);
 
-    CacheEngine l1 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L1);
-    assertTrue(l1 instanceof LruCacheEngine);
+    try {
+      assertInstanceOf(TopologyBackedCacheAccessService.class, service);
+      assertTrue(CacheAccessServiceTestFactory.isCombinedBlockCacheEquivalent(service));
 
-    CacheEngine l2 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L2);
-    assertTrue(l2 instanceof BlockCacheBackedCacheEngine);
+      CacheEngine l1 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L1);
 
-    ((LruCacheEngine) l1).setMaxSize(4 * 1024 * 1024);
+      if ("TinyLFU".equals(policy)) {
+        assertInstanceOf(TinyLfuCacheEngine.class, l1);
+      } else {
+        assertInstanceOf(LruCacheEngine.class, l1);
+      }
 
-    long initialL2BlockCount = l2.getBlockCount();
-    AtomicInteger blockIndex = new AtomicInteger();
+      assertInstanceOf(ResizableCacheEngine.class, l1);
 
-    Waiter.waitFor(this.conf, 10000, () -> {
-      BlockCacheKey evictionKey = new BlockCacheKey("eviction-" + blockIndex.getAndIncrement(), 0);
-      DataCacheEntry entry = new DataCacheEntry();
-      LOG.info("entry heapSize={}, L1 currentSize={}, L1 maxSize={}", entry.heapSize(),
-        l1.getCurrentSize(), l1.getMaxSize());
-      l1.cacheBlock(evictionKey, entry, false);
-      return l2.getBlockCount() > initialL2BlockCount;
-    });
+      CacheEngine l2 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L2);
 
-    assertTrue(l2.getBlockCount() > initialL2BlockCount);
+      assertInstanceOf(BlockCacheBackedCacheEngine.class, l2);
+      assertInstanceOf(BucketCache.class,
+        CacheAccessServiceTestFactory.getSecondLevelBlockCache(service));
+
+      ((ResizableCacheEngine) l1).setMaxSize(4 * 1024 * 1024);
+
+      long initialL2BlockCount = l2.getBlockCount();
+      AtomicInteger blockIndex = new AtomicInteger();
+
+      Waiter.waitFor(this.conf, 10000, () -> {
+        BlockCacheKey evictionKey =
+          new BlockCacheKey("eviction-" + blockIndex.getAndIncrement(), 0);
+        DataCacheEntry entry = new DataCacheEntry();
+
+        LOG.info("policy={}, entry heapSize={}, L1 currentSize={}, L1 maxSize={}", policy,
+          entry.heapSize(), l1.getCurrentSize(), l1.getMaxSize());
+
+        try {
+          l1.cacheBlock(evictionKey, entry, false);
+        } finally {
+          entry.release();
+        }
+
+        return l2.getBlockCount() > initialL2BlockCount;
+      });
+
+      assertTrue(l2.getBlockCount() > initialL2BlockCount);
+      assertTrue(l1.getStats().getEvictedCount() > 0);
+    } finally {
+      service.shutdown();
+    }
   }
 
   /**
@@ -517,5 +550,29 @@ public class TestCacheConfig {
     BlockCache blockCache = BlockCacheFactory.createBlockCache(this.conf);
 
     assertInstanceOf(LruAdaptiveBlockCache.class, blockCache);
+  }
+
+  /**
+   * Verifies that TinyLFU uses the native TinyLFU cache engine in the CacheAccessService
+   * construction path.
+   */
+  @Test
+  public void testTinyLfuCacheConfigUsesNativeEngine() {
+    this.conf.set(BlockCacheFactory.BLOCKCACHE_POLICY_KEY, "TinyLFU");
+
+    CacheAccessService service = CacheAccessServiceTestFactory.fromConfiguration(this.conf);
+
+    try {
+      assertInstanceOf(TopologyBackedCacheAccessService.class, service);
+
+      CacheEngine engine = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.SINGLE);
+
+      assertInstanceOf(TinyLfuCacheEngine.class, engine);
+      assertInstanceOf(ResizableCacheEngine.class, engine);
+
+      assertEquals(MemorySizeUtil.getOnHeapCacheSize(this.conf), engine.getMaxSize());
+    } finally {
+      service.shutdown();
+    }
   }
 }
