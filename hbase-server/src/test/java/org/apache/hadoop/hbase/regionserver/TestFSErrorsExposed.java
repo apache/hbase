@@ -24,14 +24,17 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.SoftReference;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.apache.hadoop.fs.FSDataInputStream;
+import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
-import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PositionedReadable;
+import org.apache.hadoop.fs.permission.FsPermission;
 import org.apache.hadoop.hbase.HBaseTestingUtility;
 import org.apache.hadoop.hbase.HColumnDescriptor;
 import org.apache.hadoop.hbase.HConstants;
@@ -49,6 +52,7 @@ import org.apache.hadoop.hbase.io.hfile.HFileScanner;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.util.Bytes;
+import org.apache.hadoop.util.Progressable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -224,19 +228,74 @@ public class TestFSErrorsExposed {
     }
   }
 
-  static class FaultyFileSystem extends FilterFileSystem {
+  static class FaultyFileSystem extends FileSystem {
     List<SoftReference<FaultyInputStream>> inStreams = new ArrayList<>();
+    private final FileSystem delegate;
 
     public FaultyFileSystem(FileSystem testFileSystem) {
-      super(testFileSystem);
+      this.delegate = testFileSystem;
+      setConf(testFileSystem.getConf());
+    }
+
+    @Override
+    public URI getUri() {
+      return delegate.getUri();
     }
 
     @Override
     public FSDataInputStream open(Path p, int bufferSize) throws IOException {
-      FSDataInputStream orig = fs.open(p, bufferSize);
+      FSDataInputStream orig = delegate.open(p, bufferSize);
       FaultyInputStream faulty = new FaultyInputStream(orig);
       inStreams.add(new SoftReference<>(faulty));
       return faulty;
+    }
+
+    @Override
+    public FSDataOutputStream create(Path f, FsPermission permission, boolean overwrite,
+      int bufferSize, short replication, long blockSize, Progressable progress) throws IOException {
+      return delegate.create(f, permission, overwrite, bufferSize, replication, blockSize,
+        progress);
+    }
+
+    @Override
+    public FSDataOutputStream append(Path f, int bufferSize, Progressable progress)
+      throws IOException {
+      return delegate.append(f, bufferSize, progress);
+    }
+
+    @Override
+    public boolean rename(Path src, Path dst) throws IOException {
+      return delegate.rename(src, dst);
+    }
+
+    @Override
+    public boolean delete(Path f, boolean recursive) throws IOException {
+      return delegate.delete(f, recursive);
+    }
+
+    @Override
+    public FileStatus[] listStatus(Path f) throws IOException {
+      return delegate.listStatus(f);
+    }
+
+    @Override
+    public void setWorkingDirectory(Path newDir) {
+      delegate.setWorkingDirectory(newDir);
+    }
+
+    @Override
+    public Path getWorkingDirectory() {
+      return delegate.getWorkingDirectory();
+    }
+
+    @Override
+    public boolean mkdirs(Path f, FsPermission permission) throws IOException {
+      return delegate.mkdirs(f, permission);
+    }
+
+    @Override
+    public FileStatus getFileStatus(Path f) throws IOException {
+      return delegate.getFileStatus(f);
     }
 
     /**
