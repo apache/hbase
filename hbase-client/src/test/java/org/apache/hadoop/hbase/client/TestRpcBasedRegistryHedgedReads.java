@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -93,6 +95,9 @@ public class TestRpcBasedRegistryHedgedReads {
 
   private static volatile GetClusterIdResponse RESP = DEFAULT_RESP;
 
+  /** When set, the fake server holds every GetClusterId reply until this latch is released. */
+  private static volatile CountDownLatch RESPONSE_GATE;
+
   public static final class RpcClientImpl implements RpcClient {
 
     public RpcClientImpl(Configuration configuration, String clusterId, SocketAddress localAddress,
@@ -146,6 +151,14 @@ public class TestRpcBasedRegistryHedgedReads {
       // simulate the asynchronous behavior otherwise all logic will perform in the same thread...
       EXECUTOR.execute(() -> {
         int index = CALLED.getAndIncrement();
+        CountDownLatch gate = RESPONSE_GATE;
+        if (gate != null) {
+          try {
+            gate.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        }
         if (index == BAD_RESP_INDEX) {
           done.run(GetClusterIdResponse.getDefaultInstance());
         } else if (GOOD_RESP_INDEXS.contains(index)) {
@@ -207,6 +220,7 @@ public class TestRpcBasedRegistryHedgedReads {
     BAD_RESP_INDEX = -1;
     GOOD_RESP_INDEXS = Collections.emptySet();
     RESP = DEFAULT_RESP;
+    RESPONSE_GATE = null;
   }
 
   private <T> T logIfError(CompletableFuture<T> future) throws IOException {
@@ -302,6 +316,35 @@ public class TestRpcBasedRegistryHedgedReads {
       IntStream.range(0, 10).mapToObj(Integer::valueOf).collect(Collectors.toSet());
     try (AbstractRpcBasedConnectionRegistry registry = createRegistry(0)) {
       assertEquals(TableName.META_TABLE_NAME, logIfError(registry.getMetaTableName()));
+    }
+  }
+
+  /**
+   * Connection setup asks for the cluster id and the meta table name at the same time. Both come
+   * from {@code GetClusterIdResponse}, so the registry must answer both from a single RPC rather
+   * than sending the same request twice.
+   */
+  @Test
+  public void testConcurrentClusterIdAndMetaTableNameShareOneRpc() throws IOException {
+    TableName advertised = TableName.valueOf("hbase:meta_cluster1");
+    RESP = GetClusterIdResponse.newBuilder().setClusterId("id")
+      .setMetaTableName(advertised.getNameAsString()).build();
+    GOOD_RESP_INDEXS =
+      IntStream.range(0, 10).mapToObj(Integer::valueOf).collect(Collectors.toSet());
+    CountDownLatch gate = new CountDownLatch(1);
+    RESPONSE_GATE = gate;
+    try (AbstractRpcBasedConnectionRegistry registry = createRegistry(0)) {
+      CompletableFuture<String> clusterId = registry.getClusterId();
+      CompletableFuture<TableName> metaTableName = registry.getMetaTableName();
+      assertFalse(clusterId.isDone());
+      assertFalse(metaTableName.isDone());
+      gate.countDown();
+      assertEquals("id", logIfError(clusterId));
+      assertEquals(advertised, logIfError(metaTableName));
+      assertEquals(1, CALLED.get());
+      // Once the shared call has completed, a new request goes to the server again.
+      assertEquals("id", logIfError(registry.getClusterId()));
+      assertEquals(2, CALLED.get());
     }
   }
 }

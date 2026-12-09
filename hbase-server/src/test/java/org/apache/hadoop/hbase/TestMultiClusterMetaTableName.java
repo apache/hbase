@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -59,6 +60,9 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RegistryProtos.GetClusterIdRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RegistryProtos.GetClusterIdResponse;
 
 /**
  * Proves that a single JVM can talk to two clusters whose meta tables have different names
@@ -294,6 +298,43 @@ public class TestMultiClusterMetaTableName {
     try (Admin admin = connB.getAdmin()) {
       assertEquals(1, admin.getRegions(tn).size());
     }
+  }
+
+  /**
+   * Meta tables are catalog tables on every cluster, including another cluster's meta table that is
+   * visible on shared storage. None of them may be modified, disabled or deleted.
+   */
+  @Test
+  @Order(8)
+  public void testNoClusterCanModifyAnyMetaTable() throws Exception {
+    HMaster masterA = UTIL_A.getMiniHBaseCluster().getMaster();
+    HMaster masterB = UTIL_B.getMiniHBaseCluster().getMaster();
+    for (HMaster master : new HMaster[] { masterA, masterB }) {
+      for (TableName meta : new TableName[] { DEFAULT_META, SUFFIXED_META,
+        TableName.valueOf("hbase:meta_othercluster") }) {
+        IOException e = assertThrows(IOException.class, () -> master.checkTableModifiable(meta),
+          master.getServerName() + " must refuse to modify " + meta);
+        assertEquals("Can't modify catalog tables", e.getMessage());
+      }
+    }
+  }
+
+  /**
+   * A backup master has not loaded the persisted name, so it answers GetClusterId with its
+   * configured meta table name. That is this cluster's name, not the JVM-wide static.
+   */
+  @Test
+  @Order(9)
+  public void testBackupMasterAnswersGetClusterIdWithConfiguredName() throws Exception {
+    SingleProcessHBaseCluster clusterB = UTIL_B.getMiniHBaseCluster();
+    HMaster active = clusterB.getMaster();
+    HMaster backup = clusterB.startMaster().getMaster();
+    UTIL_B.waitFor(60_000, () -> active.getBackupMasters().contains(backup.getServerName()));
+    assertFalse(backup.isActiveMaster(), "the new master should be a backup");
+    assertEquals(SUFFIXED_META, backup.getMetaTableName());
+    GetClusterIdResponse resp =
+      backup.getRpcServices().getClusterId(null, GetClusterIdRequest.getDefaultInstance());
+    assertEquals(SUFFIXED_META.getNameAsString(), resp.getMetaTableName());
   }
 
   private static void createTable(Connection conn, TableName tn) throws IOException {

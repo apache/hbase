@@ -223,6 +223,7 @@ public class AsyncConnectionImpl implements AsyncConnection {
     return conf;
   }
 
+  @Override
   public TableName getMetaTableName() {
     return metaTableName;
   }

@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.security.PrivilegedExceptionAction;
+import java.util.concurrent.CompletableFuture;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.security.User;
@@ -42,8 +43,11 @@ public final class ClusterConnectionFactory {
 
   private static AsyncClusterConnection createAsyncClusterConnection(Configuration conf,
     ConnectionRegistry registry, SocketAddress localAddress, User user) throws IOException {
-    String clusterId = FutureUtils.get(registry.getClusterId());
-    TableName metaTableName = FutureUtils.get(registry.getMetaTableName());
+    // Start both before waiting: RPC-based registries answer both from one GetClusterId call.
+    CompletableFuture<String> clusterIdFuture = registry.getClusterId();
+    CompletableFuture<TableName> metaTableNameFuture = registry.getMetaTableName();
+    String clusterId = FutureUtils.get(clusterIdFuture);
+    TableName metaTableName = FutureUtils.get(metaTableNameFuture);
     Class<? extends AsyncClusterConnection> clazz =
       conf.getClass(HBASE_SERVER_CLUSTER_CONNECTION_IMPL, AsyncClusterConnectionImpl.class,
         AsyncClusterConnection.class);

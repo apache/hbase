@@ -34,8 +34,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.I
 import org.apache.hadoop.hbase.shaded.protobuf.generated.ProcedureProtos;
 
 /**
- * Checks that {@link InitMetaProcedure} carries the cluster's meta table name for lock routing,
- * and that the name survives a round trip through the procedure store.
+ * Checks that {@link InitMetaProcedure} carries the cluster's meta table name for lock routing, and
+ * that the name survives a round trip through the procedure store.
  */
 @Tag(MasterTests.TAG)
 @Tag(SmallTests.TAG)

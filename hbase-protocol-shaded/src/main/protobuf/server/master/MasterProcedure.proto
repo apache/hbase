@@ -878,6 +878,9 @@ enum RefreshMetaState {
 }
 
 message RefreshMetaStateData {
+  // The meta table name of the cluster being refreshed. Absent when the procedure was written by
+  // a version that did not persist it; the deserializer then falls back to the static default.
+  optional TableName table_name = 1;
 }
 
 enum RefreshHFilesTableProcedureState {

@@ -20,6 +20,8 @@ package org.apache.hadoop.hbase.master;
 import static org.apache.hadoop.hbase.master.region.MasterRegionFactory.STATE_FAMILY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import org.apache.hadoop.hbase.TableName;
@@ -103,5 +105,33 @@ public class TestMetaTableNameStore extends MasterRegionTestBase {
     // The second store must replace the first — read-back returns the second value.
     assertEquals(TableName.valueOf("hbase:meta_second"), store.load(),
       "Second store() must overwrite the first; load() returns the latest persisted value");
+  }
+
+  @Test
+  public void testResolveStoresConfiguredNameOnFirstBoot() throws IOException {
+    MetaTableNameStore store = new MetaTableNameStore(region);
+    TableName configured = TableName.valueOf("hbase:meta_firstboot");
+    assertEquals(configured, HMaster.resolveMetaTableName(store, configured));
+    assertEquals(configured, store.load(), "first boot must persist the configured name");
+  }
+
+  @Test
+  public void testResolveReturnsPersistedNameWhenConfigMatches() throws IOException {
+    MetaTableNameStore store = new MetaTableNameStore(region);
+    TableName name = TableName.valueOf("hbase:meta_same");
+    store.store(name);
+    assertEquals(name, HMaster.resolveMetaTableName(store, name));
+  }
+
+  @Test
+  public void testResolveFailsFastWhenConfiguredNameDiffersFromPersisted() throws IOException {
+    MetaTableNameStore store = new MetaTableNameStore(region);
+    store.store(TableName.valueOf("hbase:meta_persisted"));
+    IllegalStateException e = assertThrows(IllegalStateException.class,
+      () -> HMaster.resolveMetaTableName(store, TableName.valueOf("hbase:meta_changed")));
+    assertTrue(e.getMessage().contains("persisted=hbase:meta_persisted"), e.getMessage());
+    assertTrue(e.getMessage().contains("configured=hbase:meta_changed"), e.getMessage());
+    // The persisted name must be left untouched.
+    assertEquals(TableName.valueOf("hbase:meta_persisted"), store.load());
   }
 }

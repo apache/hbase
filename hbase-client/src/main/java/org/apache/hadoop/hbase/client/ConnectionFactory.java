@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.AuthUtil;
 import org.apache.hadoop.hbase.HBaseConfiguration;
+import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.security.UserProvider;
 import org.apache.hadoop.hbase.trace.TraceUtil;
@@ -584,40 +585,38 @@ public class ConnectionFactory {
         return FutureUtils.failedFuture(e);
       }
       CompletableFuture<AsyncConnection> future = new CompletableFuture<>();
-      addListener(registry.getClusterId(), (clusterId, error) -> {
+      // Ask for both at once: they are independent, and RPC-based registries answer both from a
+      // single GetClusterId call.
+      CompletableFuture<String> clusterIdFuture = registry.getClusterId();
+      CompletableFuture<TableName> metaTableNameFuture = registry.getMetaTableName();
+      addListener(CompletableFuture.allOf(clusterIdFuture, metaTableNameFuture), (v, error) -> {
         if (error != null) {
           registry.close();
-          future.completeExceptionally(error);
+          future.completeExceptionally(FutureUtils.unwrapCompletionException(error));
           return;
         }
+        String clusterId = clusterIdFuture.join();
         if (clusterId == null) {
           registry.close();
           future.completeExceptionally(new IOException("clusterid came back null"));
           return;
         }
-        // Fetch meta table name from registry
-        addListener(registry.getMetaTableName(), (metaTableName, metaError) -> {
-          if (metaError != null) {
-            registry.close();
-            future.completeExceptionally(metaError);
-            return;
-          }
-          if (metaTableName == null) {
-            registry.close();
-            future.completeExceptionally(new IOException("meta table name came back null"));
-            return;
-          }
-          Class<? extends AsyncConnection> clazz = appliedConf.getClass(
-            HBASE_CLIENT_ASYNC_CONNECTION_IMPL, AsyncConnectionImpl.class, AsyncConnection.class);
-          try {
-            future.complete(user.runAs((PrivilegedExceptionAction<
-              ? extends AsyncConnection>) () -> ReflectionUtils.newInstance(clazz, appliedConf,
-                registry, clusterId, metaTableName, null, user, connectionAttributes)));
-          } catch (Exception e) {
-            registry.close();
-            future.completeExceptionally(e);
-          }
-        });
+        TableName metaTableName = metaTableNameFuture.join();
+        if (metaTableName == null) {
+          registry.close();
+          future.completeExceptionally(new IOException("meta table name came back null"));
+          return;
+        }
+        Class<? extends AsyncConnection> clazz = appliedConf.getClass(
+          HBASE_CLIENT_ASYNC_CONNECTION_IMPL, AsyncConnectionImpl.class, AsyncConnection.class);
+        try {
+          future.complete(user.runAs((PrivilegedExceptionAction<
+            ? extends AsyncConnection>) () -> ReflectionUtils.newInstance(clazz, appliedConf,
+              registry, clusterId, metaTableName, null, user, connectionAttributes)));
+        } catch (Exception e) {
+          registry.close();
+          future.completeExceptionally(e);
+        }
       });
       return future;
     }, "ConnectionFactory.createAsyncConnection");

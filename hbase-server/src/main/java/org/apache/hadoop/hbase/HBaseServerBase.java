@@ -754,6 +754,9 @@ public abstract class HBaseServerBase<R extends HBaseRpcServicesBase<?>> extends
 
   protected abstract boolean clusterMode();
 
+  /** Cached result of {@link #getDefaultMetaTableName()}. */
+  private volatile TableName defaultMetaTableName;
+
   /**
    * Resolves the configuration-derived default meta table name for this server. Reads
    * {@code hbase.meta.table.suffix} from this server's {@link #getConfiguration()} rather than the
@@ -761,17 +764,23 @@ public abstract class HBaseServerBase<R extends HBaseRpcServicesBase<?>> extends
    * {@code TableName} class load and does not reflect per-server (per-test) configuration changes.
    * This is the entry point every server-side bootstrap path should use so that
    * {@code HMaster.initMetaTableName}, {@code FSTableDescriptors}, and the piggybacked
-   * {@code GetClusterIdResponse.meta_table_name} field all agree on one value.
+   * {@code GetClusterIdResponse.meta_table_name} field all agree on one value. Resolved once and
+   * cached: the suffix can't change for a running server (the master fails fast if it no longer
+   * matches the persisted name).
    */
   protected TableName getDefaultMetaTableName() {
-    return TableName.initializeHbaseMetaTableName(getConfiguration());
+    TableName name = defaultMetaTableName;
+    if (name == null) {
+      name = TableName.initializeHbaseMetaTableName(getConfiguration());
+      defaultMetaTableName = name;
+    }
+    return name;
   }
 
   /**
    * Base-class implementation of the {@link ConnectionRegistryEndpoint#getMetaTableName()}
-   * contract. Returns the configuration-derived default meta table name from
-   * {@link #getDefaultMetaTableName()} (i.e. {@link TableName#META_TABLE_NAME}, which is computed
-   * from {@code hbase.meta.table.suffix} at TableName class load).
+   * contract. Returns {@link #getDefaultMetaTableName()}, the meta table name configured for this
+   * server through {@code hbase.meta.table.suffix}.
    * <p>
    * Concrete subclasses override this to return the cluster-specific meta table name resolved
    * dynamically: {@link org.apache.hadoop.hbase.master.HMaster} loads it from the master local

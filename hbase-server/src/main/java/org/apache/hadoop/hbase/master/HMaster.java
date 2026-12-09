@@ -1734,14 +1734,24 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
 
   private TableName initMetaTableName() throws IOException {
     metaTableNameStore = new MetaTableNameStore(masterRegion);
-    TableName metaTableName = metaTableNameStore.load();
-    // If metaTableNameStore is empty (bootstrap case), get meta table name from super, store it,
-    // and return.
+    return resolveMetaTableName(metaTableNameStore, super.getDefaultMetaTableName());
+  }
+
+  /**
+   * Returns the meta table name to use, given what is persisted in the master region and what this
+   * master is configured with. On first boot nothing is persisted yet, so the configured name is
+   * stored and returned.
+   * @throws IllegalStateException if the persisted name differs from the configured one
+   */
+  static TableName resolveMetaTableName(MetaTableNameStore store, TableName configuredMetaTableName)
+    throws IOException {
+    TableName metaTableName = store.load();
+    // If the store is empty (bootstrap case), store the configured name and return it.
     if (Objects.isNull(metaTableName)) {
-      metaTableName = super.getDefaultMetaTableName();
-      LOG.info("Bootstrap: storing default meta table name in master region: {}", metaTableName);
-      metaTableNameStore.store(metaTableName);
-      return metaTableName;
+      LOG.info("Bootstrap: storing default meta table name in master region: {}",
+        configuredMetaTableName);
+      store.store(configuredMetaTableName);
+      return configuredMetaTableName;
     }
     // The meta table name is pinned at first-boot bootstrap and persisted. Changing
     // hbase.meta.table.suffix on an existing cluster is unsupported: server code that has no
@@ -1749,7 +1759,6 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     // backup masters' registry answer) resolves the name from this server's configuration, so a
     // divergent config would silently cause callers to look at the wrong table. Fail fast with a
     // clear operator message instead.
-    TableName configuredMetaTableName = TableName.initializeHbaseMetaTableName(getConfiguration());
     if (!metaTableName.equals(configuredMetaTableName)) {
       throw new IllegalStateException("Meta table name mismatch: persisted=" + metaTableName
         + ", configured=" + configuredMetaTableName + ". The '" + HConstants.HBASE_META_TABLE_SUFFIX
@@ -2713,11 +2722,11 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     }
   }
 
-  private boolean isCatalogTable(final TableName tableName) {
-    // Compare against this master's resolved meta name, not the general meta-name pattern. In a
-    // shared-storage read-replica deployment, other clusters' meta tables (e.g. hbase:meta_<X>)
-    // may be visible but are not catalog tables from this master's point of view.
-    return tableName.equals(getMetaTableName());
+  private static boolean isCatalogTable(final TableName tableName) {
+    // A safety guard, so match every meta table name, not just this cluster's own. On shared
+    // storage another cluster's meta table (hbase:meta_<X>) is visible here too, and it must not be
+    // modified, disabled or deleted from this cluster either.
+    return TableName.isMetaTableName(tableName);
   }
 
   @Override

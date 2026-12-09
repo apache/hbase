@@ -94,7 +94,7 @@ public class TestCompactFromClient {
         any(TableName.class))).thenReturn(nullLocationsFuture);
       when(connection.getMetaTableName()).thenReturn(TableName.META_TABLE_NAME);
       AsyncTable<AdvancedScanResultConsumer> metaTable = mock(AsyncTable.class);
-      when(connection.getTable(connection.getMetaTableName())).thenReturn(metaTable);
+      when(connection.getTable(TableName.META_TABLE_NAME)).thenReturn(metaTable);
 
       HashedWheelTimer hashedWheelTimer = mock(HashedWheelTimer.class);
       AsyncAdminBuilderBase asyncAdminBuilderBase = mock(AsyncAdminBuilderBase.class);
