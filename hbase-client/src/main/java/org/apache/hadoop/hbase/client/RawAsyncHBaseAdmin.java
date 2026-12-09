@@ -2002,7 +2002,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
         ReplicationPeerConfig newPeerConfig =
           ReplicationPeerConfigUtil.appendTableCFsToReplicationPeerConfig(tableCfs, peerConfig);
         addListener(updateReplicationPeerConfig(id, newPeerConfig), (result, err) -> {
-          if (!completeExceptionally(future, error)) {
+          if (!completeExceptionally(future, err)) {
             future.complete(result);
           }
         });
@@ -2030,7 +2030,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
           return;
         }
         addListener(updateReplicationPeerConfig(id, newPeerConfig), (result, err) -> {
-          if (!completeExceptionally(future, error)) {
+          if (!completeExceptionally(future, err)) {
             future.complete(result);
           }
         });
