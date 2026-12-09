@@ -25,10 +25,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mock;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -39,7 +44,6 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FilterFileSystem;
-import org.apache.hadoop.fs.FutureDataInputStreamBuilder;
 import org.apache.hadoop.fs.LocalFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.StreamCapabilities;
@@ -757,6 +761,7 @@ public class TestFSUtils {
 
   @Test
   public void testOpenForReadUsesOpenFileWithSuppliedStatus() throws IOException {
+    assumeTrue(hasOpenFileBuilderApi());
     Path testPath = new Path(htu.getDataTestDir("openForReadStatus").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
     try (FSDataOutputStream out = rawFs.create(testPath)) {
@@ -764,11 +769,8 @@ public class TestFSUtils {
     }
     FileStatus status = rawFs.getFileStatus(testPath);
 
-    Configuration wrapperConf = new Configuration(conf);
-    wrapperConf.setClass("hbase.fs.wrapper", OpenForReadTrackingFileSystem.class, FileSystem.class);
-    HFileSystem hfs = new HFileSystem(wrapperConf, false);
-    OpenForReadTrackingFileSystem trackingFs = (OpenForReadTrackingFileSystem) hfs.getBackingFs();
-    try (FSDataInputStream in = FSUtils.openForRead(hfs, testPath, status)) {
+    OpenForReadTrackingFileSystem trackingFs = new OpenForReadTrackingFileSystem(rawFs);
+    try (FSDataInputStream in = FSUtils.openForRead(trackingFs.fileSystem, testPath, status)) {
       assertEquals(1, trackingFs.openFileBuildCount.get());
       assertEquals(0, trackingFs.legacyOpenCount.get());
       assertSame(status, trackingFs.suppliedFileStatus);
@@ -778,6 +780,7 @@ public class TestFSUtils {
 
   @Test
   public void testOpenForReadFallsBackWhenOpenFileUnsupported() throws IOException {
+    assumeTrue(hasOpenFileBuilderApi());
     Path testPath = new Path(htu.getDataTestDir("openForReadFallback").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
     try (FSDataOutputStream out = rawFs.create(testPath)) {
@@ -787,7 +790,7 @@ public class TestFSUtils {
 
     OpenForReadTrackingFileSystem trackingFs = new OpenForReadTrackingFileSystem(rawFs);
     trackingFs.openFileThrowsUnsupported = true;
-    try (FSDataInputStream in = FSUtils.openForRead(trackingFs, testPath, status)) {
+    try (FSDataInputStream in = FSUtils.openForRead(trackingFs.fileSystem, testPath, status)) {
       assertEquals(0, trackingFs.openFileBuildCount.get());
       assertEquals(1, trackingFs.legacyOpenCount.get());
       assertNotNull(in);
@@ -821,6 +824,7 @@ public class TestFSUtils {
 
   @Test
   public void testOpenForReadUsesFastOpenForWrapperWithoutReadOverride() throws IOException {
+    assumeTrue(hasOpenFileBuilderApi());
     Path testPath = new Path(htu.getDataTestDir("openForReadNoOpWrapper").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
     try (FSDataOutputStream out = rawFs.create(testPath)) {
@@ -859,6 +863,7 @@ public class TestFSUtils {
 
   @Test
   public void testOpenForReadPropagatesInterrupt() throws IOException {
+    assumeTrue(hasOpenFileBuilderApi());
     Path testPath = new Path(htu.getDataTestDir("openForReadInterrupt").toString(), "data");
     FileSystem rawFs = testPath.getFileSystem(conf);
     try (FSDataOutputStream out = rawFs.create(testPath)) {
@@ -869,7 +874,7 @@ public class TestFSUtils {
     OpenForReadTrackingFileSystem trackingFs = new OpenForReadTrackingFileSystem(rawFs);
     trackingFs.interruptOnBuildGet = true;
     try {
-      FSUtils.openForRead(trackingFs, testPath, status);
+      FSUtils.openForRead(trackingFs.fileSystem, testPath, status);
       fail("expected InterruptedIOException");
     } catch (InterruptedIOException e) {
       assertTrue(Thread.currentThread().isInterrupted());
@@ -894,7 +899,7 @@ public class TestFSUtils {
 
   /**
    * Simulates an existing {@code hbase.fs.wrapper} implementation which decorates only legacy opens
-   * and inherits {@link FilterFileSystem#openFile(Path)}.
+   * and inherits the Hadoop open-file builder method.
    */
   public static final class LegacyOpenOnlyFileSystem extends FilterFileSystem {
 
@@ -920,7 +925,7 @@ public class TestFSUtils {
     }
 
     private NoOpFileSystemWrapper(OpenForReadTrackingFileSystem delegate) {
-      super(delegate);
+      super(delegate.fileSystem);
       this.delegate = delegate;
     }
   }
@@ -940,93 +945,71 @@ public class TestFSUtils {
   }
 
   /**
-   * Counts legacy {@link FileSystem#open(Path, int)} vs {@link FileSystem#openFile(Path)} usage and
-   * records {@code withFileStatus} for {@link FSUtils#openForRead}.
+   * Counts legacy {@link FileSystem#open(Path, int)} vs open-file builder usage and records
+   * {@code withFileStatus} for {@link FSUtils#openForRead}, without a compile-time dependency on
+   * the builder API that is absent from Hadoop 2.
    */
-  public static final class OpenForReadTrackingFileSystem extends FilterFileSystem {
+  private static final class OpenForReadTrackingFileSystem {
 
     final AtomicInteger legacyOpenCount = new AtomicInteger();
     final AtomicInteger openFileBuildCount = new AtomicInteger();
+    final FileSystem fileSystem;
     volatile FileStatus suppliedFileStatus;
     boolean openFileThrowsUnsupported;
     boolean interruptOnBuildGet;
     volatile CompletableFuture<FSDataInputStream> pendingOpen;
 
     OpenForReadTrackingFileSystem(FileSystem fs) {
-      super(fs);
-    }
-
-    public OpenForReadTrackingFileSystem(FileSystem fs, Configuration conf) {
-      super(fs);
-    }
-
-    @Override
-    public FSDataInputStream open(Path p, int bufferSize) throws IOException {
-      legacyOpenCount.incrementAndGet();
-      return super.open(p, bufferSize);
-    }
-
-    @Override
-    public FutureDataInputStreamBuilder openFile(Path path) throws IOException {
-      if (openFileThrowsUnsupported) {
-        throw new UnsupportedOperationException("openFile not supported");
-      }
-      FutureDataInputStreamBuilder delegate = super.openFile(path);
-      return new TrackingFutureDataInputStreamBuilder(delegate);
-    }
-
-    private final class TrackingFutureDataInputStreamBuilder
-      implements FutureDataInputStreamBuilder {
-
-      private final FutureDataInputStreamBuilder delegate;
-
-      private TrackingFutureDataInputStreamBuilder(FutureDataInputStreamBuilder delegate) {
-        this.delegate = delegate;
-      }
-
-      @Override
-      public FutureDataInputStreamBuilder withFileStatus(FileStatus status) {
-        suppliedFileStatus = status;
-        delegate.withFileStatus(status);
-        return this;
-      }
-
-      @Override
-      public CompletableFuture<FSDataInputStream> build() throws IOException {
-        openFileBuildCount.incrementAndGet();
-        if (interruptOnBuildGet) {
-          // A pending future makes get() observe the interrupt; the test completes it afterwards
-          // to simulate an asynchronous open that finishes after the caller was interrupted.
-          Thread.currentThread().interrupt();
-          pendingOpen = new CompletableFuture<>();
-          return pendingOpen;
+      fileSystem = mock(FileSystem.class, invocation -> {
+        Method method = invocation.getMethod();
+        if (method.getName().equals("openFile")) {
+          if (openFileThrowsUnsupported) {
+            throw new UnsupportedOperationException("openFile not supported");
+          }
+          Object delegate = invoke(method, fs, invocation.getArguments());
+          return Proxy.newProxyInstance(method.getReturnType().getClassLoader(),
+            new Class<?>[] { method.getReturnType() }, (proxy, builderMethod, args) -> {
+              if (builderMethod.getName().equals("withFileStatus")) {
+                suppliedFileStatus = (FileStatus) args[0];
+              } else if (builderMethod.getName().equals("build")) {
+                openFileBuildCount.incrementAndGet();
+                if (interruptOnBuildGet) {
+                  // A pending future makes get() observe the interrupt; the test completes it
+                  // afterwards to simulate an asynchronous open that finishes after the caller
+                  // was interrupted.
+                  Thread.currentThread().interrupt();
+                  pendingOpen = new CompletableFuture<>();
+                  return pendingOpen;
+                }
+              }
+              Object result = invoke(builderMethod, delegate, args);
+              return result == delegate ? proxy : result;
+            });
         }
-        return delegate.build();
-      }
+        if (method.getName().equals("open")) {
+          legacyOpenCount.incrementAndGet();
+        }
+        return invoke(method, fs, invocation.getArguments());
+      });
+    }
+  }
 
-      @Override
-      public FutureDataInputStreamBuilder opt(String key, String value) {
-        delegate.opt(key, value);
-        return this;
-      }
+  private static boolean hasOpenFileBuilderApi() {
+    try {
+      Method openFile = FileSystem.class.getMethod("openFile", Path.class);
+      openFile.getReturnType().getMethod("withFileStatus", FileStatus.class);
+      openFile.getReturnType().getMethod("build");
+      return true;
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
+  }
 
-      @Override
-      public FutureDataInputStreamBuilder opt(String key, String... values) {
-        delegate.opt(key, values);
-        return this;
-      }
-
-      @Override
-      public FutureDataInputStreamBuilder must(String key, String value) {
-        delegate.must(key, value);
-        return this;
-      }
-
-      @Override
-      public FutureDataInputStreamBuilder must(String key, String... values) {
-        delegate.must(key, values);
-        return this;
-      }
+  private static Object invoke(Method method, Object target, Object[] args) throws Throwable {
+    try {
+      return method.invoke(target, args);
+    } catch (InvocationTargetException e) {
+      throw e.getCause();
     }
   }
 }
