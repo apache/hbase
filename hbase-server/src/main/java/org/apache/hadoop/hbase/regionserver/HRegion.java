@@ -1210,7 +1210,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       regionReplicationSink = Optional.empty();
       return;
     }
-    status.setStatus("Initializaing region replication sink");
+    status.setStatus("Initializing region replication sink");
     regionReplicationSink = Optional.of(new RegionReplicationSink(conf, regionInfo, td,
       rss.getRegionReplicationBufferManager(), () -> rss.getFlushRequester().requestFlush(this,
         new ArrayList<>(td.getColumnFamilyNames()), FlushLifeCycleTracker.DUMMY),
@@ -7042,7 +7042,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     }
 
     throw new WrongRegionException(
-      exceptionMsg + payload + " targetted for region " + Bytes.toStringBinary(encodedRegionName)
+      exceptionMsg + payload + " targeted for region " + Bytes.toStringBinary(encodedRegionName)
         + " does not match this region: " + this.getRegionInfo());
   }
 

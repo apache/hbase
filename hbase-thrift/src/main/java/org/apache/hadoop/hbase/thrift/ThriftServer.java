@@ -747,7 +747,7 @@ public class ThriftServer extends Configured implements Tool {
       "The maximum number of queued requests in " + ImplType.THREAD_POOL.simpleClassName());
 
     options.addOption("k", KEEP_ALIVE_SEC_OPTION, true,
-      "The amount of time in secods to keep a thread alive when idle in "
+      "The amount of time in seconds to keep a thread alive when idle in "
         + ImplType.THREAD_POOL.simpleClassName());
 
     options.addOption("t", READ_TIMEOUT_OPTION, true,

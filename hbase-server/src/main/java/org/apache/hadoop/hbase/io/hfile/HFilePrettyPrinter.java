@@ -299,7 +299,7 @@ public class HFilePrettyPrinter extends Configured implements Tool {
 
     FileSystem fs = file.getFileSystem(getConf());
     if (!fs.exists(file)) {
-      err.println("ERROR, file doesnt exist: " + file);
+      err.println("ERROR, file doesn't exist: " + file);
       return -2;
     }
 

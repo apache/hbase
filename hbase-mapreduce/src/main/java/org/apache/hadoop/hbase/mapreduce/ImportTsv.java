@@ -676,7 +676,7 @@ public class ImportTsv extends Configured implements Tool {
       + " can be used to specify Operation Attributes per record.\n"
       + " Should be specified as key=>value where " + TsvParser.DEFAULT_ATTRIBUTES_COLUMN_INDEX
       + " is used \n"
-      + " as the seperator.  Note that more than one OperationAttributes can be specified.\n"
+      + " as the separator.  Note that more than one OperationAttributes can be specified.\n"
       + "By default importtsv will load data directly into HBase. To instead generate\n"
       + "HFiles of data to prepare for a bulk data load, pass the option:\n" + "  -D"
       + BULK_OUTPUT_CONF_KEY + "=/path/for/output\n"

@@ -103,7 +103,7 @@ public class FSHLog extends AbstractFSWAL<Writer> {
 
   private static final IOException WITER_REPLACED_EXCEPTION =
     new IOException("Writer was replaced!");
-  private static final IOException WITER_BROKEN_EXCEPTION = new IOException("Wirter was broken!");
+  private static final IOException WITER_BROKEN_EXCEPTION = new IOException("Writer was broken!");
   private static final IOException WAL_CLOSE_EXCEPTION = new IOException("WAL was closed!");
 
   /**

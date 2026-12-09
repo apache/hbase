@@ -332,7 +332,7 @@ public class HStoreFile implements StoreFile {
 
   @Override
   public boolean isMajorCompactionResult() {
-    Preconditions.checkState(this.majorCompaction != null, "Major compation has not been set yet");
+    Preconditions.checkState(this.majorCompaction != null, "Major compaction has not been set yet");
     return this.majorCompaction.get();
   }
 
