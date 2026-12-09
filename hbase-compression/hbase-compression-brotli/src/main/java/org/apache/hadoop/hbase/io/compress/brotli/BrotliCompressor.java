@@ -74,7 +74,7 @@ public class BrotliCompressor implements CanReinit, Compressor {
         // Can we compress directly into the provided array?
         boolean direct = false;
         ByteBuffer writeBuf;
-        if (len <= needed) {
+        if (len >= needed) {
           direct = true;
           writeBuf = ByteBuffer.wrap(b, off, len);
         } else {
