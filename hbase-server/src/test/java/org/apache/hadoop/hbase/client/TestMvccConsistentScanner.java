@@ -51,6 +51,8 @@ public class TestMvccConsistentScanner {
 
   private static final byte[] CQ3 = Bytes.toBytes("cq3");
 
+  private static final byte[] CQ4 = Bytes.toBytes("cq4");
+
   private TableName tableName;
 
   @BeforeAll
@@ -120,6 +122,66 @@ public class TestMvccConsistentScanner {
       assertEquals(1, Bytes.toInt(result.getValue(CF, CQ1)));
       move();
       put(Bytes.toBytes("row3"), CQ1, Bytes.toBytes(3));
+      result = scanner.next();
+      assertArrayEquals(Bytes.toBytes("row2"), result.getRow());
+      assertEquals(2, Bytes.toInt(result.getValue(CF, CQ1)));
+      assertNull(scanner.next());
+    }
+  }
+
+  /**
+   * Waits until the scanner suspends prefetching so no scan RPC remains in flight.
+   */
+  private void waitUntilSuspended(ResultScanner scanner) {
+    AsyncTableResultScanner asyncScanner = (AsyncTableResultScanner) scanner;
+    UTIL.waitFor(30000, () -> asyncScanner.isSuspended());
+  }
+
+  /**
+   * Uses a 1-byte max result size to force a scanner reopen after a region move without prefetching
+   * the remaining cells, verifying that the reopened scanner reuses the original MVCC read point,
+   * assuming no intervening flush or compaction drops older versions before the reopen.
+   */
+  @Test
+  public void testRowAtomicWithoutPrefetch() throws IOException, InterruptedException {
+    byte[] row = Bytes.toBytes("row");
+    put(row, CQ1, Bytes.toBytes(1));
+    put(row, CQ2, Bytes.toBytes(2));
+    put(row, CQ3, Bytes.toBytes(3));
+    try (Table table = CONN.getTable(tableName); ResultScanner scanner =
+      table.getScanner(new Scan().setBatch(1).setCaching(1).setMaxResultSize(1))) {
+      waitUntilSuspended(scanner);
+      Result result = scanner.next();
+      assertEquals(1, result.rawCells().length);
+      assertEquals(1, Bytes.toInt(result.getValue(CF, CQ1)));
+      waitUntilSuspended(scanner);
+      move();
+      put(row, CQ4, Bytes.toBytes(4));
+      result = scanner.next();
+      assertEquals(1, result.rawCells().length);
+      assertEquals(2, Bytes.toInt(result.getValue(CF, CQ2)));
+      result = scanner.next();
+      assertEquals(1, result.rawCells().length);
+      assertEquals(3, Bytes.toInt(result.getValue(CF, CQ3)));
+      assertNull(scanner.next());
+    }
+  }
+
+  @Test
+  public void testCrossRowAtomicInRegionWithoutPrefetch() throws IOException, InterruptedException {
+    put(Bytes.toBytes("row1"), CQ1, Bytes.toBytes(1));
+    put(Bytes.toBytes("row2"), CQ1, Bytes.toBytes(2));
+    try (Table table = CONN.getTable(tableName);
+      ResultScanner scanner = table.getScanner(new Scan().setCaching(1).setMaxResultSize(1))) {
+      waitUntilSuspended(scanner);
+      Result result = scanner.next();
+      assertArrayEquals(Bytes.toBytes("row1"), result.getRow());
+      assertEquals(1, Bytes.toInt(result.getValue(CF, CQ1)));
+      waitUntilSuspended(scanner);
+      move();
+      put(Bytes.toBytes("row3"), CQ1, Bytes.toBytes(3));
+      // row2 is served from the pre move cache. Advancing past it forces a reopen that must not
+      // expose row3 written after the scan began.
       result = scanner.next();
       assertArrayEquals(Bytes.toBytes("row2"), result.getRow());
       assertEquals(2, Bytes.toInt(result.getValue(CF, CQ1)));
