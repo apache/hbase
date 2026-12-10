@@ -337,7 +337,7 @@ public abstract class RegionRemoteProcedureBase extends Procedure<MasterProcedur
             env.getRemoteDispatcher().addOperationToNode(targetServer, this);
           } catch (FailedRemoteDispatchException e) {
             LOG.warn("Can not add remote operation {} for region {} to server {}, this usually "
-              + "because the server is alread dead, give up and mark the procedure as complete, "
+              + "because the server is already dead, give up and mark the procedure as complete, "
               + "the parent procedure will take care of this.", this, region, targetServer, e);
             unattach(env);
             return null;

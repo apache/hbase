@@ -363,7 +363,7 @@ public abstract class AbstractFSWALProvider<T extends AbstractFSWAL<?>>
         }
       }
     } catch (FileNotFoundException e) {
-      LOG.info("Seprated old WAL dir {} not exists", separatedOldWalDir);
+      LOG.info("Separated old WAL dir {} not exists", separatedOldWalDir);
     }
     return archivedWalFiles;
   }

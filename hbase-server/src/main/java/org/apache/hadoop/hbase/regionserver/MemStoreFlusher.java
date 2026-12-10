@@ -955,7 +955,7 @@ public class MemStoreFlusher implements FlushRequester, ConfigurationObserver {
     int handlerCount = conf.getInt("hbase.hstore.flusher.count", 2);
     if (handlerCount < 1) {
       LOG.warn(
-        "hbase.hstore.flusher.count was configed to {} which is less than 1, " + "corrected to 1",
+        "hbase.hstore.flusher.count was configured to {} which is less than 1, " + "corrected to 1",
         handlerCount);
       handlerCount = 1;
     }
