@@ -365,6 +365,16 @@ public final class SnapshotDescriptionUtils {
       builder.setVersion(SnapshotDescriptionUtils.SNAPSHOT_LAYOUT_VERSION);
       LOG.debug("Snapshot {} VERSION not specified, setting to {}", snapshot.getName(),
         SnapshotDescriptionUtils.SNAPSHOT_LAYOUT_VERSION);
+    } else if (
+      snapshot.getVersion() != SnapshotManifestV1.DESCRIPTOR_VERSION
+        && snapshot.getVersion() != SnapshotManifestV2.DESCRIPTOR_VERSION
+    ) {
+      // Reject unsupported layout versions up front with a nonretryable SnapshotCreationException
+      // rather than failing mid snapshot in SnapshotManifest.
+      throw new SnapshotCreationException("Snapshot " + snapshot.getName()
+        + " requests unsupported layout version " + snapshot.getVersion()
+        + ", supported versions are " + SnapshotManifestV1.DESCRIPTOR_VERSION + " and "
+        + SnapshotManifestV2.DESCRIPTOR_VERSION);
     }
 
     RpcServer.getRequestUser().ifPresent(user -> {
