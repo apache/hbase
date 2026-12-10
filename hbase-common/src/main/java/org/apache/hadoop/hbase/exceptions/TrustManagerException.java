@@ -30,4 +30,8 @@ public class TrustManagerException extends X509Exception {
     super(cause);
   }
 
+  public TrustManagerException(String message, Throwable cause) {
+    super(message, cause);
+  }
+
 }

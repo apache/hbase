@@ -38,6 +38,10 @@ import org.slf4j.LoggerFactory;
  * one prefix while its password or type came from the other, which opens either the wrong file or
  * the right file with the wrong credentials. {@link #resolve} therefore picks the prefix once, from
  * the location, and reads the rest of the store from that same prefix.
+ * <p/>
+ * A truststore may instead carry its CA certificates inline as a PEM string, under the role-scoped
+ * prefix only. Such a store has no file, so the certificates select the role-scoped prefix in place
+ * of the location.
  */
 @InterfaceAudience.Private
 public final class TLSStore {
@@ -53,22 +57,25 @@ public final class TLSStore {
    * {@code keypassword}.
    */
   public enum Keys {
-    RPC_KEYSTORE("keystore.location", "keystore.password", "keystore.type", null),
-    RPC_TRUSTSTORE("truststore.location", "truststore.password", "truststore.type", null),
-    SERVLET_KEYSTORE("keystore.store", "keystore.password", "keystore.type",
-      "keystore.keypassword"),
-    SERVLET_TRUSTSTORE("truststore.store", "truststore.password", "truststore.type", null);
+    RPC_KEYSTORE("keystore.location", "keystore.password", "keystore.type", null, null),
+    RPC_TRUSTSTORE("truststore.location", "truststore.password", "truststore.type", null,
+      "truststore.certificates"),
+    SERVLET_KEYSTORE("keystore.store", "keystore.password", "keystore.type", "keystore.keypassword",
+      null),
+    SERVLET_TRUSTSTORE("truststore.store", "truststore.password", "truststore.type", null, null);
 
     private final String location;
     private final String password;
     private final String type;
     private final String keyPassword;
+    private final String certificates;
 
-    Keys(String location, String password, String type, String keyPassword) {
+    Keys(String location, String password, String type, String keyPassword, String certificates) {
       this.location = location;
       this.password = password;
       this.type = type;
       this.keyPassword = keyPassword;
+      this.certificates = certificates;
     }
 
     private String[] all() {
@@ -82,12 +89,15 @@ public final class TLSStore {
   private final char[] password;
   private final char[] keyPassword;
   private final String type;
+  private final String certificates;
 
-  private TLSStore(String location, char[] password, char[] keyPassword, String type) {
+  private TLSStore(String location, char[] password, char[] keyPassword, String type,
+    String certificates) {
     this.location = location;
     this.password = password;
     this.keyPassword = keyPassword;
     this.type = type;
+    this.certificates = certificates;
   }
 
   /**
@@ -98,18 +108,25 @@ public final class TLSStore {
    * type is auto-detected from the file extension when absent (see
    * {@link KeyStoreFileType#fromPropertyValueOrFileName}). Keeping the legacy keys in place while
    * migrating is valid -- the ones left unused are logged once so they can be cleaned up.
+   * <p/>
+   * Inline PEM certificates replace the location, and are read from {@code rolePrefix} only. They
+   * follow the rules of Kafka's {@code ssl.truststore.certificates}: no location, no password, and
+   * a type that is either absent or PEM.
    * @param config       the configuration to read from
    * @param rolePrefix   role-scoped prefix, e.g. {@code hbase.rpc.tls.server.}
    * @param legacyPrefix historical unscoped prefix, e.g. {@code hbase.rpc.tls.}
    * @param keys         which store to read, and under which postfixes
    * @throws IllegalArgumentException if {@code rolePrefix} supplies any attribute but not the
    *                                  location, since the location would then be taken from
-   *                                  {@code legacyPrefix}
+   *                                  {@code legacyPrefix}, or if inline certificates are set
+   *                                  together with a location, a password, or a non-PEM type
    */
   public static TLSStore resolve(Configuration config, String rolePrefix, String legacyPrefix,
     Keys keys) throws IOException {
     String roleLocationKey = rolePrefix + keys.location;
-    boolean useRole = config.get(roleLocationKey) != null;
+    String roleCertificatesKey = keys.certificates == null ? null : rolePrefix + keys.certificates;
+    String certificates = roleCertificatesKey == null ? null : config.get(roleCertificatesKey);
+    boolean useRole = config.get(roleLocationKey) != null || certificates != null;
     if (!useRole) {
       for (String postfix : keys.all()) {
         if (config.get(rolePrefix + postfix) != null) {
@@ -123,10 +140,29 @@ public final class TLSStore {
     if (useRole) {
       logOnce(config, rolePrefix, legacyPrefix, keys);
     }
-    return new TLSStore(config.get(prefix + keys.location, ""),
+    TLSStore store = new TLSStore(config.get(prefix + keys.location, ""),
       config.getPassword(prefix + keys.password),
       keys.keyPassword == null ? null : config.getPassword(prefix + keys.keyPassword),
-      config.get(prefix + keys.type, ""));
+      config.get(prefix + keys.type, ""), certificates);
+    if (certificates != null) {
+      if (!store.location.isEmpty()) {
+        throw new IllegalArgumentException(
+          roleCertificatesKey + " and " + roleLocationKey + " cannot both be set.");
+      }
+      if (store.password != null) {
+        throw new IllegalArgumentException(roleCertificatesKey + " is set, so " + rolePrefix
+          + keys.password + " must not be set: PEM certificates are not encrypted.");
+      }
+      if (
+        !store.type.isEmpty()
+          && !KeyStoreFileType.PEM.getPropertyValue().equalsIgnoreCase(store.type)
+      ) {
+        throw new IllegalArgumentException(
+          roleCertificatesKey + " is set, so " + rolePrefix + keys.type + " must be unset or "
+            + KeyStoreFileType.PEM.getPropertyValue() + ", but is " + store.type + ".");
+      }
+    }
+    return store;
   }
 
   private static void logOnce(Configuration config, String rolePrefix, String legacyPrefix,
@@ -168,5 +204,10 @@ public final class TLSStore {
 
   public String getType() {
     return type;
+  }
+
+  /** CA certificates given inline as a PEM string, or null when the store is read from a file. */
+  public String getCertificates() {
+    return certificates;
   }
 }

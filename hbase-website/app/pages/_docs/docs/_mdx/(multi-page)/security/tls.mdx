@@ -64,6 +64,32 @@ Use `hbase.rpc.tls.truststore.password` alias to retrieve trust store password f
   with the `hbase.rpc.tls.truststore.type` property.
 </Callout>
 
+Instead of a trust store file, the client can take the trusted CA certificates as a PEM string with `hbase.rpc.tls.client.truststore.certificates`. The value holds one or more X.509 certificates in PEM format. The line breaks in the PEM may be replaced by spaces, so the value can also be written on one line. This is useful when the application gets the CA certificates at runtime and sets them on the `Configuration` in code.
+
+```xml
+<property>
+  <name>hbase.rpc.tls.client.truststore.certificates</name>
+  <value>-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----</value>
+</property>
+```
+
+<Callout type="info">
+  The key carries the `client.` part because it applies to the client only. The unscoped
+  `hbase.rpc.tls.truststore.certificates` and the server form
+  `hbase.rpc.tls.server.truststore.certificates` are not supported. A client fails when the
+  unscoped key is set, and a server fails when either key is set. The failure happens when a
+  connection is set up, not when the process starts: the connection is closed, and the error that
+  names the key goes to the WARN log of the side that fails. On a server, plaintext connections
+  allowed by `hbase.server.netty.tls.supportplaintext` fail too. When the key is set, the client reads
+  its trust store settings only from keys that start with `hbase.rpc.tls.client.truststore.`, and
+  ignores the `hbase.rpc.tls.truststore.*` keys above. Among those client keys,
+  `hbase.rpc.tls.client.truststore.location` and `hbase.rpc.tls.client.truststore.password` must
+  not be set, and `hbase.rpc.tls.client.truststore.type` must be unset or `PEM`. Certificate
+  reloading does not apply to it: to change the CA certificates, create a new `Connection`.
+</Callout>
+
 However, specifying a trust store is not always required. Standard JDK implementations are shipped with a standard list of trusted certificates (the certificates of Certificate Authorities) and if your private key is provided by one of them, you don't need to configure your clients to trust it. Similarly to an internet browser, you don't need to set up the certificates of every single website you're planning to visit. Later in this documentation we'll walk through the steps of creating self-signed certificates which requires a trust store setup.
 
 You can check the list of public certificate authorities shipped with your JDK implementation:
