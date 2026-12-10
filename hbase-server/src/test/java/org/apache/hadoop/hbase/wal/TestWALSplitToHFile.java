@@ -333,6 +333,62 @@ public class TestWALSplitToHFile {
   }
 
   @Test
+  public void testStaleTempDirCleanedUpOnResplit() throws Exception {
+    Pair<TableDescriptor, RegionInfo> pair = setupTableAndRegion();
+    TableDescriptor td = pair.getFirst();
+    RegionInfo ri = pair.getSecond();
+
+    WAL wal = createWAL(this.conf, rootDir, logName);
+    HRegion region = HRegion.openHRegion(this.conf, this.fs, rootDir, ri, td, wal);
+    writeData(td, region);
+
+    // Now close the region without flush
+    region.close(true);
+    wal.shutdown();
+
+    // Find the WAL file name being split so we can recreate the temp dir a previous failed
+    // attempt would have left behind.
+    String walFileName = null;
+    for (FileStatus status : fs.listStatus(logDir)) {
+      if (status.isFile() && !status.getPath().getName().endsWith(".meta")) {
+        walFileName = status.getPath().getName();
+        break;
+      }
+    }
+    assertNotNull(walFileName);
+
+    // Simulate a previous crash: leave a partial hfile in the session temp dir for each family.
+    Path regionDir =
+      new Path(CommonFSUtils.getTableDir(rootDir, td.getTableName()), ri.getEncodedName());
+    for (ColumnFamilyDescriptor cfd : td.getColumnFamilies()) {
+      Path staleDir =
+        WALSplitUtil.getRecoveredHFilesTmpDir(regionDir, cfd.getNameAsString(), walFileName, "");
+      assertTrue(fs.mkdirs(staleDir));
+      assertTrue(fs.createNewFile(new Path(staleDir, "stale.partial")));
+    }
+
+    // split the log
+    WALSplitter.split(rootDir, logDir, oldLogDir, FileSystem.get(this.conf), this.conf, wals);
+
+    // The stale partial files must be cleaned up, and the real recovered hfiles must be present.
+    for (ColumnFamilyDescriptor cfd : td.getColumnFamilies()) {
+      String familyName = cfd.getNameAsString();
+      FileStatus[] files = WALSplitUtil.getRecoveredHFiles(this.fs, regionDir, familyName);
+      assertNotNull(files);
+      assertTrue(files.length > 0);
+      Path staleDir =
+        WALSplitUtil.getRecoveredHFilesTmpDir(regionDir, familyName, walFileName, "");
+      assertFalse(fs.exists(new Path(staleDir, "stale.partial")),
+        "stale partial hfile should be cleaned up from " + staleDir);
+    }
+
+    WAL wal2 = createWAL(this.conf, rootDir, logName);
+    HRegion region2 = HRegion.openHRegion(this.conf, this.fs, rootDir, ri, td, wal2);
+    Result result2 = region2.get(new Get(ROW));
+    assertEquals(td.getColumnFamilies().length, result2.size());
+  }
+
+  @Test
   public void testPutWithSameTimestamp() throws Exception {
     Pair<TableDescriptor, RegionInfo> pair = setupTableAndRegion();
     TableDescriptor td = pair.getFirst();

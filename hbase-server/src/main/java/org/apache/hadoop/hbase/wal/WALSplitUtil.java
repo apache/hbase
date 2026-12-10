@@ -558,6 +558,9 @@ public final class WALSplitUtil {
     return mutations;
   }
 
+  /** Temp directory that holds in-progress recovered hfiles until they are renamed into place. */
+  static final String RECOVERED_HFILES_TMP_DIR = HConstants.RECOVERED_HFILES_DIR + ".tmp";
+
   /**
    * @param regionDir  This regions directory in the filesystem
    * @param familyName The column family name
@@ -568,22 +571,36 @@ public final class WALSplitUtil {
   }
 
   /**
+   * Whether the given file/dir name is a recovered-hfiles directory (either the final
+   * {@code recovered.hfiles} or its {@code .tmp} sibling). Used by store-file listing and snapshot
+   * code to skip these transient WAL-split artifacts.
+   * @param name the file or directory name
+   * @return true if {@code name} is a recovered-hfiles directory name
+   */
+  public static boolean isRecoveredHFilesDirName(final String name) {
+    return HConstants.RECOVERED_HFILES_DIR.equals(name) || RECOVERED_HFILES_TMP_DIR.equals(name);
+  }
+
+  /**
    * Return the temp directory used to write recovered hfiles during WAL splitting. HFiles are
    * written here first and renamed into {@code recovered.hfiles/} only after they are fully
    * written, so a crash mid-write never leaves a partial file in the final directory.
    * <p>
-   * The WAL file name is included as a subdirectory to isolate each splitting session, preventing
-   * concurrent clients from interfering with each other's temp files.
-   * @param regionDir   This regions directory in the filesystem
-   * @param familyName  The column family name
-   * @param walFileName WAL file name used as a unique session identifier in the temp dir path
+   * Both the WAL file name and the worker name are included in the path so each splitting session
+   * (per WAL, per worker) owns an isolated directory; concurrent workers splitting the same WAL
+   * never interfere with each other's temp files.
+   * @param regionDir           This regions directory in the filesystem
+   * @param familyName          The column family name
+   * @param walFileName         WAL file name identifying the splitting session
+   * @param workerNameComponent worker name component; may be empty
    * @return Path to the temp directory (e.g.
-   *         {@code <region>/<cf>/recovered.hfiles.tmp/<walFileName>/})
+   *         {@code <region>/<cf>/recovered.hfiles.tmp/<walFileName>-<worker>/})
    */
-  static Path getRecoveredHFilesTmpDir(final Path regionDir, String familyName,
-    String walFileName) {
-    return new Path(new Path(new Path(regionDir, familyName),
-      HConstants.RECOVERED_HFILES_DIR + ".tmp"), walFileName);
+  static Path getRecoveredHFilesTmpDir(final Path regionDir, String familyName, String walFileName,
+    String workerNameComponent) {
+    String sessionDir =
+      workerNameComponent.isEmpty() ? walFileName : walFileName + "-" + workerNameComponent;
+    return new Path(new Path(new Path(regionDir, familyName), RECOVERED_HFILES_TMP_DIR), sessionDir);
   }
 
   /**
