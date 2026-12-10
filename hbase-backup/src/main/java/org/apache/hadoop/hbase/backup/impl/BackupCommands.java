@@ -173,14 +173,14 @@ public final class BackupCommands {
           String[] ids = table.getListOfBackupIdsFromDeleteOperation();
 
           if (ids != null && ids.length > 0) {
-            System.err.println("Found failed backup DELETE coommand. ");
+            System.err.println("Found failed backup DELETE command. ");
             System.err.println("Backup system recovery is required.");
             throw new IOException("Failed backup DELETE found, aborted command execution");
           }
 
           ids = table.getListOfBackupIdsFromMergeOperation();
           if (ids != null && ids.length > 0) {
-            System.err.println("Found failed backup MERGE coommand. ");
+            System.err.println("Found failed backup MERGE command. ");
             System.err.println("Backup system recovery is required.");
             throw new IOException("Failed backup MERGE found, aborted command execution");
           }

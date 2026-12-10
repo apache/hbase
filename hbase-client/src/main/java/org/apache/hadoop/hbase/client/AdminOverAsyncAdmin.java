@@ -111,7 +111,7 @@ class AdminOverAsyncAdmin implements Admin {
 
   @Override
   public void abort(String why, Throwable e) {
-    LOG.warn("Aborting becasue of {}", why, e);
+    LOG.warn("Aborting because of {}", why, e);
     this.aborted = true;
   }
 

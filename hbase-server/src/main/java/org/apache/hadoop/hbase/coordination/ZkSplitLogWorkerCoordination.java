@@ -547,10 +547,10 @@ public class ZkSplitLogWorkerCoordination extends ZKListener implements SplitLog
         ctr.increment();
         return;
       }
-      LOG.warn("failed to transistion task " + task + " to end state " + slt
+      LOG.warn("failed to transition task " + task + " to end state " + slt
         + " because of version mismatch ");
     } catch (KeeperException.BadVersionException bve) {
-      LOG.warn("transisition task " + task + " to " + slt + " failed because of version mismatch",
+      LOG.warn("transition task " + task + " to " + slt + " failed because of version mismatch",
         bve);
     } catch (KeeperException.NoNodeException e) {
       LOG.error(HBaseMarkers.FATAL,

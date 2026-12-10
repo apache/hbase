@@ -692,14 +692,14 @@ public class Import extends Configured implements Tool {
     System.err.println("HFiles of data to prepare for a bulk data load, pass the option:");
     System.err.println("  -D" + BULK_OUTPUT_CONF_KEY + "=/path/for/output");
     System.err.println("If there is a large result that includes too much Cell "
-      + "whitch can occur OOME caused by the memery sort in reducer, pass the option:");
+      + "which can occur OOME caused by the memory sort in reducer, pass the option:");
     System.err.println("  -D" + HAS_LARGE_RESULT + "=true");
     System.err
       .println(" To apply a generic org.apache.hadoop.hbase.filter.Filter to the input, use");
     System.err.println("  -D" + FILTER_CLASS_CONF_KEY + "=<name of filter class>");
     System.err.println("  -D" + FILTER_ARGS_CONF_KEY + "=<comma separated list of args for filter");
     System.err.println(" NOTE: The filter will be applied BEFORE doing key renames via the "
-      + CF_RENAME_PROP + " property. Futher, filters will only use the"
+      + CF_RENAME_PROP + " property. Further, filters will only use the"
       + " Filter#filterRowKey(byte[] buffer, int offset, int length) method to identify "
       + " whether the current row needs to be ignored completely for processing and "
       + " Filter#filterCell(Cell) method to determine if the Cell should be added;"
