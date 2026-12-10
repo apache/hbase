@@ -376,8 +376,7 @@ public class TestWALSplitToHFile {
       FileStatus[] files = WALSplitUtil.getRecoveredHFiles(this.fs, regionDir, familyName);
       assertNotNull(files);
       assertTrue(files.length > 0);
-      Path staleDir =
-        WALSplitUtil.getRecoveredHFilesTmpDir(regionDir, familyName, walFileName, "");
+      Path staleDir = WALSplitUtil.getRecoveredHFilesTmpDir(regionDir, familyName, walFileName, "");
       assertFalse(fs.exists(new Path(staleDir, "stale.partial")),
         "stale partial hfile should be cleaned up from " + staleDir);
     }

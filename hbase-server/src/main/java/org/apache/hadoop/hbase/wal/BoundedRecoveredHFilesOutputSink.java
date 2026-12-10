@@ -152,8 +152,8 @@ public class BoundedRecoveredHFilesOutputSink extends OutputSink {
 
       // The writer is closed, so the hfile is complete. Rename it into recovered.hfiles/ only now,
       // so a crash before this point leaves the partial file in the temp dir, not the final dir.
-      Path finalPath = WALSplitUtil.getCompletedRecoveredHFilePath(regionDir, familyName,
-        tempFilePath.getName());
+      Path finalPath =
+        WALSplitUtil.getCompletedRecoveredHFilePath(regionDir, familyName, tempFilePath.getName());
       Path finalDir = finalPath.getParent();
       try {
         boolean renamed = false;
