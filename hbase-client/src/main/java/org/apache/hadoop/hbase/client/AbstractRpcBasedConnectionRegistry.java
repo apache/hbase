@@ -89,7 +89,7 @@ abstract class AbstractRpcBasedConnectionRegistry implements ConnectionRegistry 
     rpcControllerFactory = RpcControllerFactory.instantiate(conf);
     rpcStubHolder = new ConnectionRegistryRpcStubHolder(conf, user, rpcControllerFactory,
       getBootstrapNodes(conf));
-    // could return null here is refresh interval is less than zero
+    // Returns null when periodic refresh is disabled (configured refresh interval <= 0).
     registryEndpointRefresher =
       RegistryEndpointsRefresher.create(conf, initialRefreshDelaySecsConfigName,
         refreshIntervalSecsConfigName, minRefreshIntervalSecsConfigName, this::refreshStubs);
@@ -125,7 +125,12 @@ abstract class AbstractRpcBasedConnectionRegistry implements ConnectionRegistry 
       if (controller.failed()) {
         IOException failureReason = controller.getFailed();
         future.completeExceptionally(failureReason);
-        if (ClientExceptionsUtil.isConnectionException(failureReason)) {
+        // Skip refresh when disabled. Throwing from this callback can hang caller threads or
+        // abort connection cleanup loops.
+        if (
+          registryEndpointRefresher != null
+            && ClientExceptionsUtil.isConnectionException(failureReason)
+        ) {
           // RPC has failed, trigger a refresh of end points. We can have some spurious
           // refreshes, but that is okay since the RPC is not expensive and not in a hot path.
           registryEndpointRefresher.refreshNow();
