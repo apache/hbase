@@ -24,9 +24,12 @@ import java.io.DataOutput;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import org.apache.hadoop.hbase.io.ByteBufferWriter;
 import org.apache.hadoop.hbase.io.util.StreamUtils;
@@ -48,6 +51,23 @@ public final class ByteBufferUtils {
   public final static int NEXT_BIT_MASK = 1 << 7;
   final static boolean UNSAFE_AVAIL = HBasePlatformDependent.isUnsafeAvailable();
   public final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
+
+  /*
+   * The VarHandles below must be used directly, not via non-static aliases. Non-static usage of a
+   * VarHandle is much slower than static usage. Big-endian access is used when the numeric value
+   * matters. Native byte order access is used when words are only being compared byte-wise, since
+   * it avoids byte swapping on the hot path.
+   */
+  private static final VarHandle BYTE_BUFFER_SHORT_VIEW_BIG_ENDIAN_VAR_HANDLE =
+    MethodHandles.byteBufferViewVarHandle(short[].class, ByteOrder.BIG_ENDIAN);
+  private static final VarHandle BYTE_BUFFER_INT_VIEW_BIG_ENDIAN_VAR_HANDLE =
+    MethodHandles.byteBufferViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
+  private static final VarHandle BYTE_BUFFER_LONG_VIEW_BIG_ENDIAN_VAR_HANDLE =
+    MethodHandles.byteBufferViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+  private static final VarHandle BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE =
+    MethodHandles.byteBufferViewVarHandle(long[].class, ByteOrder.nativeOrder());
+  private static final VarHandle BYTE_ARRAY_LONG_VIEW_NATIVE_VAR_HANDLE =
+    MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
 
   private ByteBufferUtils() {
   }
@@ -105,37 +125,88 @@ public final class ByteBufferUtils {
     }
 
     static final class PureJavaComparer extends Comparer {
-      static final PureJavaComparer INSTANCE = new PureJavaComparer();
 
-      private PureJavaComparer() {
-      }
+      static final PureJavaComparer INSTANCE = new PureJavaComparer();
+      private static final int STRIDE = Long.BYTES;
 
       @Override
-      public int compareTo(byte[] buf1, int o1, int l1, ByteBuffer buf2, int o2, int l2) {
-        int end1 = o1 + l1;
-        int end2 = o2 + l2;
-        for (int i = o1, j = o2; i < end1 && j < end2; i++, j++) {
-          int a = buf1[i] & 0xFF;
-          int b = buf2.get(j) & 0xFF;
-          if (a != b) {
-            return a - b;
+      int compareTo(byte[] buf1, int o1, int l1, ByteBuffer buf2, int o2, int l2) {
+        final int minLength = Math.min(l1, l2);
+        int strideLimit = minLength & ~(STRIDE - 1);
+        int i;
+
+        for (i = 0; i < strideLimit; i += STRIDE) {
+          // Words are fetched in native order so the equality check needs no byte swapping; only
+          // a mismatch pays to put the bytes in lexicographic order.
+          long lw = (long) BYTE_ARRAY_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf1, o1 + i);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf2, o2 + i);
+          if (lw != rw) {
+            return Bytes.compareNativeOrderWords(lw, rw);
           }
         }
-        return l1 - l2;
+
+        if (minLength >= STRIDE) {
+          // Compare the sub-long tail with one long read ending at the last byte of the segment.
+          // The bytes it shares with the previous long are already known to be equal, so the
+          // comparison of the two longs is decided by the tail bytes.
+          int tail = minLength - STRIDE;
+          long lw = (long) BYTE_ARRAY_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf1, o1 + tail);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf2, o2 + tail);
+          if (lw != rw) {
+            return Bytes.compareNativeOrderWords(lw, rw);
+          }
+          return l1 - l2;
+        } else {
+          // Segments shorter than one long are compared byte by byte
+          for (; i < minLength; i++) {
+            int il = buf1[o1 + i] & 0xFF;
+            int ir = buf2.get(o2 + i) & 0xFF;
+            if (il != ir) {
+              return il - ir;
+            }
+          }
+          return l1 - l2;
+        }
       }
 
       @Override
       public int compareTo(ByteBuffer buf1, int o1, int l1, ByteBuffer buf2, int o2, int l2) {
-        int end1 = o1 + l1;
-        int end2 = o2 + l2;
-        for (int i = o1, j = o2; i < end1 && j < end2; i++, j++) {
-          int a = buf1.get(i) & 0xFF;
-          int b = buf2.get(j) & 0xFF;
-          if (a != b) {
-            return a - b;
+        final int minLength = Math.min(l1, l2);
+        int strideLimit = minLength & ~(STRIDE - 1);
+        int i;
+
+        for (i = 0; i < strideLimit; i += STRIDE) {
+          // Words are fetched in native order so the equality check needs no byte swapping; only
+          // a mismatch pays to put the bytes in lexicographic order.
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf1, o1 + i);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf2, o2 + i);
+          if (lw != rw) {
+            return Bytes.compareNativeOrderWords(lw, rw);
           }
         }
-        return l1 - l2;
+
+        if (minLength >= STRIDE) {
+          // Compare the sub-long tail with one long read ending at the last byte of the segment.
+          // The bytes it shares with the previous long are already known to be equal, so the
+          // comparison of the two longs is decided by the tail bytes.
+          int tail = minLength - STRIDE;
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf1, o1 + tail);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(buf2, o2 + tail);
+          if (lw != rw) {
+            return Bytes.compareNativeOrderWords(lw, rw);
+          }
+          return l1 - l2;
+        } else {
+          // Segments shorter than one long are compared byte by byte
+          for (; i < minLength; i++) {
+            int il = buf1.get(o1 + i) & 0xFF;
+            int ir = buf2.get(o2 + i) & 0xFF;
+            if (il != ir) {
+              return il - ir;
+            }
+          }
+          return l1 - l2;
+        }
       }
     }
 
@@ -210,55 +281,60 @@ public final class ByteBufferUtils {
 
       @Override
       short toShort(ByteBuffer buffer, int offset) {
-        return buffer.getShort(offset);
+        return (short) BYTE_BUFFER_SHORT_VIEW_BIG_ENDIAN_VAR_HANDLE.get(buffer, offset);
       }
 
       @Override
       int toInt(ByteBuffer buffer) {
-        return buffer.getInt();
+        int i = (int) BYTE_BUFFER_INT_VIEW_BIG_ENDIAN_VAR_HANDLE.get(buffer, buffer.position());
+        buffer.position(buffer.position() + Integer.BYTES);
+        return i;
       }
 
       @Override
       int toInt(ByteBuffer buffer, int offset) {
-        return buffer.getInt(offset);
+        return (int) BYTE_BUFFER_INT_VIEW_BIG_ENDIAN_VAR_HANDLE.get(buffer, offset);
       }
 
       @Override
       long toLong(ByteBuffer buffer, int offset) {
-        return buffer.getLong(offset);
+        return (long) BYTE_BUFFER_LONG_VIEW_BIG_ENDIAN_VAR_HANDLE.get(buffer, offset);
       }
 
       @Override
       void putInt(ByteBuffer buffer, int val) {
-        buffer.putInt(val);
+        BYTE_BUFFER_INT_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, buffer.position(), val);
+        buffer.position(buffer.position() + Integer.BYTES);
       }
 
       @Override
       int putInt(ByteBuffer buffer, int index, int val) {
-        buffer.putInt(index, val);
-        return index + Bytes.SIZEOF_INT;
+        BYTE_BUFFER_INT_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, index, val);
+        return index + Integer.BYTES;
       }
 
       @Override
       void putShort(ByteBuffer buffer, short val) {
-        buffer.putShort(val);
+        BYTE_BUFFER_SHORT_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, buffer.position(), val);
+        buffer.position(buffer.position() + Short.BYTES);
       }
 
       @Override
       int putShort(ByteBuffer buffer, int index, short val) {
-        buffer.putShort(index, val);
-        return index + Bytes.SIZEOF_SHORT;
+        BYTE_BUFFER_SHORT_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, index, val);
+        return index + Short.BYTES;
       }
 
       @Override
       void putLong(ByteBuffer buffer, long val) {
-        buffer.putLong(val);
+        BYTE_BUFFER_LONG_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, buffer.position(), val);
+        buffer.position(buffer.position() + Long.BYTES);
       }
 
       @Override
       int putLong(ByteBuffer buffer, int index, long val) {
-        buffer.putLong(index, val);
-        return index + Bytes.SIZEOF_LONG;
+        BYTE_BUFFER_LONG_VIEW_BIG_ENDIAN_VAR_HANDLE.set(buffer, index, val);
+        return index + Long.BYTES;
       }
     }
 
@@ -348,41 +424,91 @@ public final class ByteBufferUtils {
     }
 
     static final class PureJavaCommonPrefixer extends CommonPrefixer {
+
       static final PureJavaCommonPrefixer INSTANCE = new PureJavaCommonPrefixer();
 
-      private PureJavaCommonPrefixer() {
-      }
+      private static final int STRIDE = Long.BYTES;
 
       @Override
       public int findCommonPrefix(ByteBuffer left, int leftOffset, int leftLength, byte[] right,
         int rightOffset, int rightLength) {
-        int length = Math.min(leftLength, rightLength);
-        int result = 0;
+        final int minLength = Math.min(leftLength, rightLength);
+        int strideLimit = minLength & ~(STRIDE - 1);
+        int i;
 
-        while (
-          result < length
-            && ByteBufferUtils.toByte(left, leftOffset + result) == right[rightOffset + result]
-        ) {
-          result++;
+        for (i = 0; i < strideLimit; i += STRIDE) {
+          // Native-order fetches avoid byte swapping; only byte equality matters here
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(left, leftOffset + i);
+          long rw = (long) BYTE_ARRAY_LONG_VIEW_NATIVE_VAR_HANDLE.get(right, rightOffset + i);
+
+          if (lw != rw) {
+            return i + Bytes.commonPrefixOfNativeOrderWords(lw, rw);
+          }
         }
 
-        return result;
+        if (minLength >= STRIDE) {
+          // Check the sub-long tail with one long read ending at the last byte of the segment. The
+          // bytes it shares with the previous long are already known to be equal, so the first
+          // differing byte falls within the tail.
+          int tail = minLength - STRIDE;
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(left, leftOffset + tail);
+          long rw = (long) BYTE_ARRAY_LONG_VIEW_NATIVE_VAR_HANDLE.get(right, rightOffset + tail);
+          if (lw != rw) {
+            return tail + Bytes.commonPrefixOfNativeOrderWords(lw, rw);
+          }
+          return minLength;
+        } else {
+          // Segments shorter than one long are compared byte by byte
+          for (; i < minLength; i++) {
+            byte il = left.get(leftOffset + i);
+            byte ir = right[rightOffset + i];
+            if (il != ir) {
+              return i;
+            }
+          }
+          return i;
+        }
       }
 
       @Override
-      int findCommonPrefix(ByteBuffer left, int leftOffset, int leftLength, ByteBuffer right,
+      public int findCommonPrefix(ByteBuffer left, int leftOffset, int leftLength, ByteBuffer right,
         int rightOffset, int rightLength) {
-        int length = Math.min(leftLength, rightLength);
-        int result = 0;
+        final int minLength = Math.min(leftLength, rightLength);
+        int strideLimit = minLength & ~(STRIDE - 1);
+        int i;
 
-        while (
-          result < length && ByteBufferUtils.toByte(left, leftOffset + result)
-              == ByteBufferUtils.toByte(right, rightOffset + result)
-        ) {
-          result++;
+        for (i = 0; i < strideLimit; i += STRIDE) {
+          // Native-order fetches avoid byte swapping; only byte equality matters here
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(left, leftOffset + i);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(right, rightOffset + i);
+
+          if (lw != rw) {
+            return i + Bytes.commonPrefixOfNativeOrderWords(lw, rw);
+          }
         }
 
-        return result;
+        if (minLength >= STRIDE) {
+          // Check the sub-long tail with one long read ending at the last byte of the segment. The
+          // bytes it shares with the previous long are already known to be equal, so the first
+          // differing byte falls within the tail.
+          int tail = minLength - STRIDE;
+          long lw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(left, leftOffset + tail);
+          long rw = (long) BYTE_BUFFER_LONG_VIEW_NATIVE_VAR_HANDLE.get(right, rightOffset + tail);
+          if (lw != rw) {
+            return tail + Bytes.commonPrefixOfNativeOrderWords(lw, rw);
+          }
+          return minLength;
+        } else {
+          // Segments shorter than one long are compared byte by byte
+          for (; i < minLength; i++) {
+            byte il = left.get(leftOffset + i);
+            byte ir = right.get(rightOffset + i);
+            if (il != ir) {
+              return i;
+            }
+          }
+          return i;
+        }
       }
     }
 
