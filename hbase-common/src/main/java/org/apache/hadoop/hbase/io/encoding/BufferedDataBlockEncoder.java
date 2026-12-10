@@ -903,6 +903,13 @@ abstract class BufferedDataBlockEncoder extends AbstractDataBlockEncoder {
 
     protected void decodeTags() {
       current.tagsLength = ByteBuff.readCompressedInt(currentBuffer);
+      if (
+        current.tagsLength < 0
+          || (tagCompressionContext == null && current.tagsLength > currentBuffer.remaining())
+      ) {
+        throw corrupt("tags length " + current.tagsLength + " with " + currentBuffer.remaining()
+          + " bytes left in the block");
+      }
       if (tagCompressionContext != null) {
         if (current.uncompressTags) {
           // Tag compression is been used. uncompress it into tagsBuffer
@@ -924,6 +931,90 @@ abstract class BufferedDataBlockEncoder extends AbstractDataBlockEncoder {
         current.tagsOffset = currentBuffer.position();
         currentBuffer.skip(current.tagsLength);
       }
+    }
+
+    /**
+     * Validates the decoded key, value, and common prefix lengths against the previous key and
+     * remaining block bytes before copying key data.
+     * @param prevKeyLength     length of the preceding key in the block, or 0 for the first cell
+     * @param keySuffixLength   trailing key bytes that cannot be covered by the common prefix
+     * @param keyBytesNotStored maximum unshared key bytes reconstructed rather than stored inline
+     */
+    protected final void checkDecodedLengths(int prevKeyLength, int keySuffixLength,
+      int keyBytesNotStored) {
+      int keyLength = current.keyLength;
+      int commonPrefix = current.lastCommonPrefix;
+      if (
+        keyLength < KeyValue.KEY_INFRASTRUCTURE_SIZE || (current.valueLength | commonPrefix) < 0
+          || commonPrefix > prevKeyLength || commonPrefix > keyLength - keySuffixLength
+          || keyLength - commonPrefix - keyBytesNotStored > currentBuffer.remaining()
+      ) {
+        throw corrupt("key length " + keyLength + ", value length " + current.valueLength
+          + ", common prefix length " + commonPrefix + " (previous key length " + prevKeyLength
+          + ") with " + currentBuffer.remaining() + " bytes left in the block");
+      }
+    }
+
+    /**
+     * Validates that the row, family, and timestamp/type suffix fit within the current key length
+     * before copying row bytes into the key buffer.
+     */
+    protected final void checkRowLength(int rowLengthWithSize, int familyLengthWithSize) {
+      if (
+        rowLengthWithSize < KeyValue.ROW_LENGTH_SIZE || rowLengthWithSize
+            > current.keyLength - familyLengthWithSize - KeyValue.TIMESTAMP_TYPE_SIZE
+      ) {
+        throw corrupt("row length " + (rowLengthWithSize - KeyValue.ROW_LENGTH_SIZE)
+          + " does not fit in key length " + current.keyLength);
+      }
+    }
+
+    /**
+     * Validates that the embedded row and family lengths in the reconstructed key fit within the
+     * declared key length.
+     */
+    protected final void checkKey() {
+      byte[] key = current.keyBuffer;
+      int keyLength = current.keyLength;
+      int rowLength = Bytes.toShort(key, 0);
+      int familyLengthOffset = KeyValue.ROW_LENGTH_SIZE + rowLength;
+      int maxFamilyEnd = keyLength - KeyValue.TIMESTAMP_TYPE_SIZE;
+      if (rowLength < 0 || familyLengthOffset + KeyValue.FAMILY_LENGTH_SIZE > maxFamilyEnd) {
+        throw corrupt("row length " + rowLength + " does not fit in key length " + keyLength);
+      }
+      int familyLength = key[familyLengthOffset];
+      if (
+        familyLength < 0
+          || familyLengthOffset + KeyValue.FAMILY_LENGTH_SIZE + familyLength > maxFamilyEnd
+      ) {
+        throw corrupt("family length " + familyLength + " after row length " + rowLength
+          + " does not fit in key length " + keyLength);
+      }
+    }
+
+    /** Validates that the current cell's value fits within the remaining block bytes. */
+    protected final void checkValueLength() {
+      if (current.valueLength > currentBuffer.remaining()) {
+        throw corrupt("value length " + current.valueLength + " with " + currentBuffer.remaining()
+          + " bytes left in the block");
+      }
+    }
+
+    /**
+     * Resets the current cell state and returns a {@link CorruptEncodedBlockException} for the
+     * current block position, preventing reuse of partially decoded state without a rewind.
+     */
+    protected final CorruptEncodedBlockException corrupt(String detail) {
+      CorruptEncodedBlockException e =
+        new CorruptEncodedBlockException("Corrupt encoded data block: " + detail
+          + ", at block position " + currentBuffer.position());
+      current.keyBuffer = HConstants.EMPTY_BYTE_ARRAY;
+      current.keyLength = 0;
+      current.valueLength = 0;
+      current.lastCommonPrefix = 0;
+      current.tagsLength = 0;
+      current.currentKey.clear();
+      return e;
     }
 
     @Override

@@ -459,6 +459,43 @@ public class ByteBufferUtilsTestBase {
   }
 
   @Test
+  public void testCopyFromDirectBufferToArrayOutOfBounds() {
+    // Direct buffer with limit smaller than capacity
+    ByteBuffer buffer = ByteBuffer.allocateDirect(64);
+    fillBB(buffer, (byte) 7);
+    buffer.limit(32);
+    byte[] b = new byte[16];
+    // Valid boundary copies
+    ByteBufferUtils.copyFromBufferToArray(b, buffer, 16, 0, 16);
+    ByteBufferUtils.copyFromBufferToArray(b, buffer, 0, 8, 8);
+    ByteBufferUtils.copyFromBufferToArray(b, buffer, 32, 16, 0);
+    fillArray(b, (byte) 0);
+    // Negative offsets or length
+    assertCopyRefused(b, buffer, -1, 0, 8);
+    assertCopyRefused(b, buffer, 0, -1, 8);
+    assertCopyRefused(b, buffer, 0, 0, -8);
+    // Destination out of bounds
+    assertCopyRefused(b, buffer, 0, 1, 16);
+    // Source past buffer limit
+    assertCopyRefused(b, buffer, 24, 0, 9);
+    assertCopyRefused(b, buffer, 33, 0, 0);
+  }
+
+  private static void assertCopyRefused(byte[] out, ByteBuffer in, int sourceOffset,
+    int destinationOffset, int length) {
+    byte[] before = out.clone();
+    boolean refused = false;
+    try {
+      ByteBufferUtils.copyFromBufferToArray(out, in, sourceOffset, destinationOffset, length);
+    } catch (RuntimeException e) {
+      refused = true;
+    }
+    assertTrue(refused, "copy of " + length + " bytes from " + sourceOffset + " to "
+      + destinationOffset + " was not refused");
+    assertArrayEquals(before, out);
+  }
+
+  @Test
   public void testRelativeCopyFromBuffertoBuffer() {
     ByteBuffer bb1 = ByteBuffer.allocate(135);
     ByteBuffer bb2 = ByteBuffer.allocate(135);
