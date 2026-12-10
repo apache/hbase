@@ -714,7 +714,15 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       if (seekToBlock == null) {
         return false;
       }
-      ExtendedCell firstKey = getFirstKeyCellInBlock(seekToBlock);
+      ExtendedCell firstKey;
+      try {
+        firstKey = getFirstKeyCellInBlock(seekToBlock);
+      } catch (IllegalArgumentException e) {
+        // Translate corrupt first-key validation failure into CorruptHFileException.
+        releaseIfNotCurBlock(seekToBlock);
+        throw new CorruptHFileException(e.getMessage() + ", block offset=" + seekToBlock.getOffset()
+          + ", path=" + reader.getPath(), e);
+      }
       if (PrivateCellUtil.compareKeyIgnoresMvcc(reader.getComparator(), firstKey, key) >= 0) {
         long previousBlockOffset = seekToBlock.getPrevBlockOffset();
         // The key we are interested in
