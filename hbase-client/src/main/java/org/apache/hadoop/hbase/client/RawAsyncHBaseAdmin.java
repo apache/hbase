@@ -950,7 +950,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
   @Override
   public CompletableFuture<Void> createNamespace(NamespaceDescriptor descriptor) {
     return this.<CreateNamespaceRequest, CreateNamespaceResponse> procedureCall(
-      RequestConverter.buildCreateNamespaceRequest(descriptor),
+      RequestConverter.buildCreateNamespaceRequest(descriptor, ng.getNonceGroup(), ng.newNonce()),
       (s, c, req, done) -> s.createNamespace(c, req, done), (resp) -> resp.getProcId(),
       new CreateNamespaceProcedureBiConsumer(descriptor.getName()));
   }
@@ -958,7 +958,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
   @Override
   public CompletableFuture<Void> modifyNamespace(NamespaceDescriptor descriptor) {
     return this.<ModifyNamespaceRequest, ModifyNamespaceResponse> procedureCall(
-      RequestConverter.buildModifyNamespaceRequest(descriptor),
+      RequestConverter.buildModifyNamespaceRequest(descriptor, ng.getNonceGroup(), ng.newNonce()),
       (s, c, req, done) -> s.modifyNamespace(c, req, done), (resp) -> resp.getProcId(),
       new ModifyNamespaceProcedureBiConsumer(descriptor.getName()));
   }
@@ -966,7 +966,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
   @Override
   public CompletableFuture<Void> deleteNamespace(String name) {
     return this.<DeleteNamespaceRequest, DeleteNamespaceResponse> procedureCall(
-      RequestConverter.buildDeleteNamespaceRequest(name),
+      RequestConverter.buildDeleteNamespaceRequest(name, ng.getNonceGroup(), ng.newNonce()),
       (s, c, req, done) -> s.deleteNamespace(c, req, done), (resp) -> resp.getProcId(),
       new DeleteNamespaceProcedureBiConsumer(name));
   }
