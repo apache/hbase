@@ -4153,7 +4153,8 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
     try {
       requirePermission("getLogEntries", Permission.Action.ADMIN);
       final String logClassName = request.getLogClassName();
-      Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
+      Class<?> logClass = Class.forName(logClassName, false, RSRpcServices.class.getClassLoader())
+        .asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
       if (logClassName.contains("SlowLogResponseRequest")) {
         SlowLogResponseRequest slowLogResponseRequest =
