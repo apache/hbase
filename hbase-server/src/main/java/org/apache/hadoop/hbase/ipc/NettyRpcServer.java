@@ -31,6 +31,7 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
@@ -62,7 +63,6 @@ import org.apache.hbase.thirdparty.io.netty.channel.ServerChannel;
 import org.apache.hbase.thirdparty.io.netty.channel.WriteBufferWaterMark;
 import org.apache.hbase.thirdparty.io.netty.channel.group.ChannelGroup;
 import org.apache.hbase.thirdparty.io.netty.channel.group.DefaultChannelGroup;
-import org.apache.hbase.thirdparty.io.netty.handler.ssl.OptionalSslHandler;
 import org.apache.hbase.thirdparty.io.netty.handler.ssl.SslContext;
 import org.apache.hbase.thirdparty.io.netty.handler.ssl.SslHandler;
 import org.apache.hbase.thirdparty.io.netty.util.concurrent.GlobalEventExecutor;
@@ -384,47 +384,48 @@ public class NettyRpcServer extends RpcServer {
   private void initSSL(ChannelPipeline p, NettyServerRpcConnection conn, boolean supportPlaintext)
     throws X509Exception, IOException {
     SslContext nettySslContext = getSslContext();
+    SocketAddress remoteAddress = p.channel().remoteAddress();
+    // Encapsulate SslHandler initialization as a callback so dual-mode connections configure
+    // lazily created handlers the same way as TLS-only connections.
+    Consumer<SslHandler> sslHandlerInitializer =
+      sslHandler -> initSslHandler(conn, sslHandler, remoteAddress);
 
     /*
      * our HostnameVerifier gets the host name from SSLEngine, so we have to construct the engine
      * properly by passing the remote address
      */
+    String remoteHost = null;
+    int remotePort = -1;
+    if (remoteAddress instanceof InetSocketAddress) {
+      InetSocketAddress remoteInetAddress = (InetSocketAddress) remoteAddress;
+      remoteHost = remoteInetAddress.getHostString();
+      remotePort = remoteInetAddress.getPort();
+    }
 
     if (supportPlaintext) {
-      SocketAddress remoteAddress = p.channel().remoteAddress();
-      OptionalSslHandler optionalSslHandler;
-
-      if (remoteAddress instanceof InetSocketAddress) {
-        InetSocketAddress remoteInetAddress = (InetSocketAddress) remoteAddress;
-        optionalSslHandler = new OptionalSslHandlerWithHostPort(nettySslContext,
-          remoteInetAddress.getHostString(), remoteInetAddress.getPort());
-      } else {
-        optionalSslHandler = new OptionalSslHandler(nettySslContext);
-      }
-
-      p.addLast("ssl", optionalSslHandler);
+      p.addLast("ssl", new NettyRpcServerOptionalSslHandler(nettySslContext, remoteHost, remotePort,
+        sslHandlerInitializer));
       LOG.debug("Dual mode SSL handler added for channel: {}", p.channel());
     } else {
-      SocketAddress remoteAddress = p.channel().remoteAddress();
-      SslHandler sslHandler;
-
-      if (remoteAddress instanceof InetSocketAddress) {
-        InetSocketAddress remoteInetAddress = (InetSocketAddress) remoteAddress;
-        sslHandler = nettySslContext.newHandler(p.channel().alloc(),
-          remoteInetAddress.getHostString(), remoteInetAddress.getPort());
-      } else {
-        sslHandler = nettySslContext.newHandler(p.channel().alloc());
-      }
-
-      sslHandler.setWrapDataSize(
-        conf.getInt(HBASE_SERVER_NETTY_TLS_WRAP_SIZE, DEFAULT_HBASE_SERVER_NETTY_TLS_WRAP_SIZE));
-
-      sslHandler.handshakeFuture()
-        .addListener(future -> sslHandshakeCompleteHandler(conn, sslHandler, remoteAddress));
-
+      SslHandler sslHandler = remoteHost != null
+        ? nettySslContext.newHandler(p.channel().alloc(), remoteHost, remotePort)
+        : nettySslContext.newHandler(p.channel().alloc());
+      sslHandlerInitializer.accept(sslHandler);
       p.addLast("ssl", sslHandler);
       LOG.debug("SSL handler added for channel: {}", p.channel());
     }
+  }
+
+  /**
+   * Configures a newly created SslHandler with server TLS parameters and registers a handshake
+   * completion listener to capture the client certificate chain on the connection.
+   */
+  private void initSslHandler(NettyServerRpcConnection conn, SslHandler sslHandler,
+    SocketAddress remoteAddress) {
+    sslHandler.setWrapDataSize(
+      conf.getInt(HBASE_SERVER_NETTY_TLS_WRAP_SIZE, DEFAULT_HBASE_SERVER_NETTY_TLS_WRAP_SIZE));
+    sslHandler.handshakeFuture()
+      .addListener(future -> sslHandshakeCompleteHandler(conn, sslHandler, remoteAddress));
   }
 
   static void sslHandshakeCompleteHandler(NettyServerRpcConnection conn, SslHandler sslHandler,
