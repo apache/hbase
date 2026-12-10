@@ -869,6 +869,12 @@ public class ThriftServer extends Configured implements Tool {
 
   @Override
   public int run(String[] strings) throws Exception {
+    // Merge ToolRunner's Configuration  into our local copy before processOptions so explicit
+    // server flags still take precedence.
+    Configuration toolConf = getConf();
+    if (toolConf != null && toolConf != conf) {
+      HBaseConfiguration.merge(conf, toolConf);
+    }
     processOptions(strings);
     setupParamters();
     if (httpEnabled) {
