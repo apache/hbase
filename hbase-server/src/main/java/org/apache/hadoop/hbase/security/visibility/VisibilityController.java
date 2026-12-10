@@ -329,8 +329,8 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
             // Don't check user auths for labels with Mutations when the user is super user
             boolean authCheck = authorizationEnabled && checkAuths && !(isSystemOrSuperUser());
             try {
-              visibilityTags =
-                this.visibilityLabelService.createVisibilityExpTags(labelsExp, true, authCheck);
+              visibilityTags = createVisibilityExpTagsForMutation(
+                c.getEnvironment().getRegion().getRegionInfo().getTable(), labelsExp, authCheck);
             } catch (InvalidLabelException e) {
               miniBatchOp.setOperationStatus(i,
                 new OperationStatus(SANITY_CHECK_FAILURE, e.getMessage()));
@@ -625,6 +625,20 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
     }
   }
 
+  /**
+   * Resolves visibility tags for a mutation, emitting an audit log entry on
+   * {@link AccessDeniedException} consistent with label administration rejections.
+   */
+  private List<Tag> createVisibilityExpTagsForMutation(TableName table, String labelsExp,
+    boolean authCheck) throws IOException {
+    try {
+      return this.visibilityLabelService.createVisibilityExpTags(labelsExp, true, authCheck);
+    } catch (AccessDeniedException e) {
+      logResult(false, "mutate", e.getMessage() + " (table " + table + ")", null, null, null);
+      throw e;
+    }
+  }
+
   private boolean isSystemOrSuperUser() throws IOException {
     return Superusers.isSuperUser(VisibilityUtils.getActiveUser());
   }
@@ -636,7 +650,7 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
     List<Pair<Cell, Cell>> resultPairs = new ArrayList<>(cellPairs.size());
     for (Pair<Cell, Cell> pair : cellPairs) {
       resultPairs.add(new Pair<>(pair.getFirst(),
-        createNewCellWithTags(mutation, (ExtendedCell) pair.getSecond())));
+        createNewCellWithTags(ctx, mutation, (ExtendedCell) pair.getSecond())));
     }
     return resultPairs;
   }
@@ -648,12 +662,13 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
     List<Pair<Cell, Cell>> resultPairs = new ArrayList<>(cellPairs.size());
     for (Pair<Cell, Cell> pair : cellPairs) {
       resultPairs.add(new Pair<>(pair.getFirst(),
-        createNewCellWithTags(mutation, (ExtendedCell) pair.getSecond())));
+        createNewCellWithTags(ctx, mutation, (ExtendedCell) pair.getSecond())));
     }
     return resultPairs;
   }
 
-  private Cell createNewCellWithTags(Mutation mutation, ExtendedCell newCell) throws IOException {
+  private Cell createNewCellWithTags(ObserverContext<? extends RegionCoprocessorEnvironment> ctx,
+    Mutation mutation, ExtendedCell newCell) throws IOException {
     List<Tag> tags = Lists.newArrayList();
     CellVisibility cellVisibility = null;
     try {
@@ -667,8 +682,9 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
     // Prepend new visibility tags to a new list of tags for the cell
     // Don't check user auths for labels with Mutations when the user is super user
     boolean authCheck = authorizationEnabled && checkAuths && !(isSystemOrSuperUser());
-    tags.addAll(this.visibilityLabelService.createVisibilityExpTags(cellVisibility.getExpression(),
-      true, authCheck));
+    tags.addAll(createVisibilityExpTagsForMutation(
+      ctx.getEnvironment().getRegion().getRegionInfo().getTable(), cellVisibility.getExpression(),
+      authCheck));
     // Carry forward all other tags
     Iterator<Tag> tagsItr = PrivateCellUtil.tagsIterator(newCell);
     while (tagsItr.hasNext()) {
