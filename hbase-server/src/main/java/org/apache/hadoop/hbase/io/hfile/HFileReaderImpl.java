@@ -471,7 +471,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       // Trying to imitate what was done - need to profile if this is better or
       // earlier way is better by doing mark and reset?
       // But ensure that you read long instead of two ints
-      long ll = blockBuffer.getLongAfterPosition(0);
+      long ll = readKeyValueLengths();
       // Read top half as an int of key length and bottom int as value length
       this.currKeyLen = (int) (ll >> Integer.SIZE);
       this.currValueLen = (int) (Bytes.MASK_FOR_LOWER_INT_IN_LONG ^ ll);
@@ -480,21 +480,11 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       // Move position past the key and value lengths and then beyond the key and value
       int p = (Bytes.SIZEOF_LONG + currKeyLen + currValueLen);
       if (reader.getFileContext().isIncludesTags()) {
-        // Tags length is a short.
-        this.currTagsLen = blockBuffer.getShortAfterPosition(p);
-        checkTagsLen();
+        // Tags length is an unsigned short.
+        this.currTagsLen = readTagsLen(p);
         p += (Bytes.SIZEOF_SHORT + currTagsLen);
       }
       readMvccVersion(p);
-    }
-
-    private final void checkTagsLen() {
-      if (checkLen(this.currTagsLen)) {
-        throw new IllegalStateException(
-          "Invalid currTagsLen " + this.currTagsLen + ". Block offset: " + curBlock.getOffset()
-            + ", block length: " + this.blockBuffer.limit() + ", position: "
-            + this.blockBuffer.position() + " (without header)." + " path=" + reader.getPath());
-      }
     }
 
     /**
@@ -505,6 +495,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       if (!this.reader.getHFileInfo().shouldIncludeMemStoreTS()) {
         return;
       }
+      checkMvccVersionInBlock(offsetFromPos, 1);
       if (!this.reader.getHFileInfo().isDecodeMemstoreTS()) {
         currMemstoreTS = 0;
         currMemstoreTSLen = 1;
@@ -525,6 +516,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       if (len == 1) {
         this.currMemstoreTS = firstByte;
       } else {
+        checkMvccVersionInBlock(offsetFromPos, len);
         int remaining = len - 1;
         long i = 0;
         offsetFromPos++;
@@ -568,15 +560,10 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       do {
         offsetFromPos = 0;
         // Better to ensure that we use the BB Utils here
-        long ll = blockBuffer.getLongAfterPosition(offsetFromPos);
+        long ll = readKeyValueLengths();
         klen = (int) (ll >> Integer.SIZE);
         vlen = (int) (Bytes.MASK_FOR_LOWER_INT_IN_LONG ^ ll);
-        if (checkKeyLen(klen) || checkLen(vlen)) {
-          throw new IllegalStateException(
-            "Invalid klen " + klen + " or vlen " + vlen + ". Block offset: " + curBlock.getOffset()
-              + ", block length: " + blockBuffer.limit() + ", position: " + blockBuffer.position()
-              + " (without header)." + " path=" + reader.getPath());
-        }
+        checkKeyValueInBlock(klen, vlen);
         offsetFromPos += Bytes.SIZEOF_LONG;
         this.rowLen = blockBuffer.getShortAfterPosition(offsetFromPos);
         blockBuffer.asSubByteBuffer(blockBuffer.position() + offsetFromPos, klen, pair);
@@ -585,14 +572,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
           PrivateCellUtil.compareKeyIgnoresMvcc(reader.getComparator(), key, bufBackedKeyOnlyKv);
         offsetFromPos += klen + vlen;
         if (this.reader.getFileContext().isIncludesTags()) {
-          // Read short as unsigned, high byte first
-          tlen = ((blockBuffer.getByteAfterPosition(offsetFromPos) & 0xff) << 8)
-            ^ (blockBuffer.getByteAfterPosition(offsetFromPos + 1) & 0xff);
-          if (checkLen(tlen)) {
-            throw new IllegalStateException("Invalid tlen " + tlen + ". Block offset: "
-              + curBlock.getOffset() + ", block length: " + blockBuffer.limit() + ", position: "
-              + blockBuffer.position() + " (without header)." + " path=" + reader.getPath());
-          }
+          tlen = readTagsLen(offsetFromPos);
           // add the two bytes read for the tags.
           offsetFromPos += tlen + (Bytes.SIZEOF_SHORT);
         }
@@ -820,6 +800,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       } else {
         ByteBuffer buf = blockBuffer.asSubByteBuffer(cellBufSize);
         if (buf.isDirect()) {
+          checkTagsStructure();
           ret = currTagsLen > 0
             ? new SizeCachedByteBufferKeyValue(buf, buf.position(), cellBufSize, seqId, currKeyLen,
               rowLen)
@@ -1015,12 +996,120 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
      * Check key and value lengths are wholesome.
      */
     protected final void checkKeyValueLen() {
-      if (checkKeyLen(this.currKeyLen) || checkLen(this.currValueLen)) {
-        throw new IllegalStateException("Invalid currKeyLen " + this.currKeyLen
-          + " or currValueLen " + this.currValueLen + ". Block offset: " + this.curBlock.getOffset()
-          + ", block length: " + this.blockBuffer.limit() + ", position: "
-          + this.blockBuffer.position() + " (without header)." + ", path=" + reader.getPath());
+      checkKeyValueInBlock(this.currKeyLen, this.currValueLen);
+    }
+
+    /**
+     * Reads the packed key and value length header at the current position after checking block
+     * bounds.
+     */
+    private long readKeyValueLengths() {
+      if (blockBuffer.remaining() < KEY_VALUE_LEN_SIZE) {
+        throw invalidCell("Truncated key and value lengths");
       }
+      return blockBuffer.getLongAfterPosition(0);
+    }
+
+    private void checkKeyValueInBlock(int klen, int vlen) {
+      String problem = checkKeyValue(blockBuffer, klen, vlen);
+      if (problem != null) {
+        throw invalidCell(problem);
+      }
+    }
+
+    /**
+     * Validates that the key and value at {@code buf}'s current position fit within the buffer
+     * limit and that the embedded row and family lengths fit within the key.
+     * @return an error description for the first violation, or {@code null} if valid
+     */
+    private static String checkKeyValue(ByteBuff buf, int klen, int vlen) {
+      if (
+        klen < KeyValue.KEY_INFRASTRUCTURE_SIZE || vlen < 0
+          || KEY_VALUE_LEN_SIZE + (long) klen + vlen > buf.remaining()
+      ) {
+        return "Invalid klen " + klen + " or vlen " + vlen;
+      }
+      int rlen = buf.getShortAfterPosition(KEY_VALUE_LEN_SIZE);
+      int maxRowLen = klen - KeyValue.ROW_LENGTH_SIZE - KeyValue.FAMILY_LENGTH_SIZE
+        - KeyValue.TIMESTAMP_TYPE_SIZE;
+      if (rlen < 0 || rlen > maxRowLen) {
+        return "Invalid row length " + rlen + " for klen " + klen;
+      }
+      int flen = buf.getByteAfterPosition(KEY_VALUE_LEN_SIZE + KeyValue.ROW_LENGTH_SIZE + rlen);
+      if (flen < 0 || flen > maxRowLen - rlen) {
+        return "Invalid family length " + flen + " for klen " + klen;
+      }
+      return null;
+    }
+
+    /**
+     * Validates the first cell at the start of {@code buf}, releasing {@code block} if it is not
+     * the scanner's current block before throwing on corruption.
+     */
+    private void checkFirstKeyInBlock(HFileBlock block, ByteBuff buf) {
+      String problem = buf.remaining() < KEY_VALUE_LEN_SIZE
+        ? "Truncated key and value lengths"
+        : checkKeyValue(buf, buf.getIntAfterPosition(0), buf.getIntAfterPosition(Bytes.SIZEOF_INT));
+      if (problem != null) {
+        IllegalStateException e = new IllegalStateException(
+          problem + " of the first cell. Block offset: " + block.getOffset() + ", block length: "
+            + buf.limit() + " (without header). path=" + reader.getPath());
+        releaseIfNotCurBlock(block);
+        throw e;
+      }
+    }
+
+    /**
+     * Reads the unsigned 16-bit tags length at {@code offsetFromPos} after verifying that both the
+     * length field and tags payload fit within the block.
+     */
+    private int readTagsLen(int offsetFromPos) {
+      if ((long) offsetFromPos + Bytes.SIZEOF_SHORT > blockBuffer.remaining()) {
+        throw invalidCell("Truncated tags length");
+      }
+      int tlen = blockBuffer.getShortAfterPosition(offsetFromPos) & 0xffff;
+      if ((long) offsetFromPos + Bytes.SIZEOF_SHORT + tlen > blockBuffer.remaining()) {
+        throw invalidCell("Invalid tlen " + tlen);
+      }
+      return tlen;
+    }
+
+    /**
+     * Validates that a {@code len}-byte memstore timestamp at {@code offsetFromPos} fits within
+     * the block.
+     */
+    private void checkMvccVersionInBlock(int offsetFromPos, int len) {
+      if ((long) offsetFromPos + len > blockBuffer.remaining()) {
+        throw invalidCell("Truncated memstore timestamp of " + len + " bytes");
+      }
+    }
+
+    /**
+     * Validates each serialized tag header and length within the current cell's tags slice.
+     */
+    private void checkTagsStructure() {
+      if (currTagsLen == 0) {
+        return;
+      }
+      int pos = KEY_VALUE_LEN_SIZE + currKeyLen + currValueLen + Bytes.SIZEOF_SHORT;
+      int end = pos + currTagsLen;
+      while (pos < end) {
+        if (end - pos < Bytes.SIZEOF_SHORT) {
+          throw invalidCell("Truncated tag length in tags of length " + currTagsLen);
+        }
+        int tagLen = blockBuffer.getShortAfterPosition(pos) & 0xffff;
+        pos += Bytes.SIZEOF_SHORT;
+        if (tagLen < 1 || tagLen > end - pos) {
+          throw invalidCell("Invalid tag length " + tagLen + " in tags of length " + currTagsLen);
+        }
+        pos += tagLen;
+      }
+    }
+
+    private IllegalStateException invalidCell(String problem) {
+      return new IllegalStateException(problem + ". Block offset: " + curBlock.getOffset()
+        + ", block length: " + blockBuffer.limit() + ", position: " + blockBuffer.position()
+        + " (without header). path=" + reader.getPath());
     }
 
     /**
@@ -1052,6 +1141,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       ByteBuff buffer = curBlock.getBufferWithoutHeader();
       // It is safe to manipulate this buffer because we own the buffer object.
       buffer.rewind();
+      checkFirstKeyInBlock(curBlock, buffer);
       int klen = buffer.getInt();
       buffer.skip(Bytes.SIZEOF_INT);// Skip value len part
       ByteBuffer keyBuff = buffer.asSubByteBuffer(klen);
