@@ -1686,10 +1686,12 @@ public final class RequestConverter {
    * Creates a protocol buffer CreateNamespaceRequest
    * @return a CreateNamespaceRequest
    */
-  public static CreateNamespaceRequest
-    buildCreateNamespaceRequest(final NamespaceDescriptor descriptor) {
+  public static CreateNamespaceRequest buildCreateNamespaceRequest(
+    final NamespaceDescriptor descriptor, final long nonceGroup, final long nonce) {
     CreateNamespaceRequest.Builder builder = CreateNamespaceRequest.newBuilder();
     builder.setNamespaceDescriptor(ProtobufUtil.toProtoNamespaceDescriptor(descriptor));
+    builder.setNonceGroup(nonceGroup);
+    builder.setNonce(nonce);
     return builder.build();
   }
 
@@ -1697,10 +1699,12 @@ public final class RequestConverter {
    * Creates a protocol buffer ModifyNamespaceRequest
    * @return a ModifyNamespaceRequest
    */
-  public static ModifyNamespaceRequest
-    buildModifyNamespaceRequest(final NamespaceDescriptor descriptor) {
+  public static ModifyNamespaceRequest buildModifyNamespaceRequest(
+    final NamespaceDescriptor descriptor, final long nonceGroup, final long nonce) {
     ModifyNamespaceRequest.Builder builder = ModifyNamespaceRequest.newBuilder();
     builder.setNamespaceDescriptor(ProtobufUtil.toProtoNamespaceDescriptor(descriptor));
+    builder.setNonceGroup(nonceGroup);
+    builder.setNonce(nonce);
     return builder.build();
   }
 
@@ -1708,9 +1712,12 @@ public final class RequestConverter {
    * Creates a protocol buffer DeleteNamespaceRequest
    * @return a DeleteNamespaceRequest
    */
-  public static DeleteNamespaceRequest buildDeleteNamespaceRequest(final String name) {
+  public static DeleteNamespaceRequest buildDeleteNamespaceRequest(final String name,
+    final long nonceGroup, final long nonce) {
     DeleteNamespaceRequest.Builder builder = DeleteNamespaceRequest.newBuilder();
     builder.setNamespaceName(name);
+    builder.setNonceGroup(nonceGroup);
+    builder.setNonce(nonce);
     return builder.build();
   }
 
