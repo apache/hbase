@@ -215,7 +215,7 @@ class TableOverAsyncTable implements Table {
 
   @Override
   public void put(List<Put> puts) throws IOException {
-    FutureUtils.get(table.putAll(puts));
+    waitForMutations(puts, table.put(puts));
   }
 
   @Override
@@ -225,7 +225,54 @@ class TableOverAsyncTable implements Table {
 
   @Override
   public void delete(List<Delete> deletes) throws IOException {
-    FutureUtils.get(table.deleteAll(deletes));
+    waitForMutations(deletes, table.delete(deletes));
+  }
+
+  /**
+   * Awaits all futures from a batched list mutation and aggregates any failures in input order into
+   * a {@link RetriesExhaustedWithDetailsException}, as required by the {@link Table} contract.
+   * <p>
+   * Unwraps {@link RetriesExhaustedException} wrappers from the async batch caller so callers
+   * observe each mutation's underlying remote cause, attaches the first failure via
+   * {@link Throwable#initCause(Throwable)} for {@link Throwable#getCause()} callers, and leaves
+   * server address entries empty since the async path does not expose them.
+   */
+  private static void waitForMutations(List<? extends Row> mutations,
+    List<CompletableFuture<Void>> futures) throws IOException {
+    List<Throwable> causes = new ArrayList<>();
+    List<Row> failedRows = new ArrayList<>();
+    List<String> hostnameAndPorts = new ArrayList<>();
+    for (int i = 0, n = futures.size(); i < n; i++) {
+      try {
+        futures.get(i).get();
+      } catch (InterruptedException e) {
+        throw (IOException) new InterruptedIOException().initCause(e);
+      } catch (ExecutionException e) {
+        causes.add(toRemoteCause(FutureUtils.unwrapCompletionException(e.getCause())));
+        failedRows.add(mutations.get(i));
+        hostnameAndPorts.add("");
+      }
+    }
+    if (!causes.isEmpty()) {
+      RetriesExhaustedWithDetailsException error =
+        new RetriesExhaustedWithDetailsException(causes, failedRows, hostnameAndPorts);
+      error.initCause(causes.get(0));
+      throw error;
+    }
+  }
+
+  /**
+   * Unwraps a {@link RetriesExhaustedException} from the async batch caller to its underlying
+   * remote cause when present.
+   */
+  private static Throwable toRemoteCause(Throwable error) {
+    if (
+      error instanceof RetriesExhaustedException
+        && !(error instanceof RetriesExhaustedWithDetailsException) && error.getCause() != null
+    ) {
+      return error.getCause();
+    }
+    return error;
   }
 
   @Override
