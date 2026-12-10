@@ -600,7 +600,8 @@ public final class WALSplitUtil {
     String workerNameComponent) {
     String sessionDir =
       workerNameComponent.isEmpty() ? walFileName : walFileName + "-" + workerNameComponent;
-    return new Path(new Path(new Path(regionDir, familyName), RECOVERED_HFILES_TMP_DIR), sessionDir);
+    return new Path(new Path(new Path(regionDir, familyName), RECOVERED_HFILES_TMP_DIR),
+      sessionDir);
   }
 
   /**
