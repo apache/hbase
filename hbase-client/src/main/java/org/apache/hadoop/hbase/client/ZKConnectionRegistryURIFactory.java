@@ -38,11 +38,12 @@ public class ZKConnectionRegistryURIFactory implements ConnectionRegistryURIFact
   @Override
   public ConnectionRegistry create(URI uri, Configuration conf, User user) throws IOException {
     assert getScheme().equals(uri.getScheme());
+    String znodeParent = getZNodeParent(uri);
     LOG.debug("connect to hbase cluster with zk quorum='{}' and parent='{}'", uri.getAuthority(),
-      uri.getPath());
+      znodeParent);
     Configuration c = new Configuration(conf);
     c.set(HConstants.CLIENT_ZOOKEEPER_QUORUM, uri.getAuthority());
-    c.set(HConstants.ZOOKEEPER_ZNODE_PARENT, uri.getPath());
+    c.set(HConstants.ZOOKEEPER_ZNODE_PARENT, znodeParent);
     return new ZKConnectionRegistry(c, user);
   }
 
@@ -57,8 +58,20 @@ public class ZKConnectionRegistryURIFactory implements ConnectionRegistryURIFact
       throw new IOException("no zookeeper quorum specified, uri: " + uri);
     }
     // TODO: add more check about the zookeeper quorum
-    if (StringUtils.isBlank(uri.getPath())) {
+    if (StringUtils.isBlank(getZNodeParent(uri))) {
       throw new IOException("no zookeeper parent path specified, uri: " + uri);
     }
+  }
+
+  /**
+   * Extracts the ZooKeeper parent znode from the URI path with trailing slashes stripped, yielding
+   * an empty string for a null or slash-only path, so child znode names can be appended cleanly.
+   */
+  private static String getZNodeParent(URI uri) {
+    String path = uri.getPath();
+    if (path == null) {
+      return "";
+    }
+    return StringUtils.stripEnd(path, "/");
   }
 }
