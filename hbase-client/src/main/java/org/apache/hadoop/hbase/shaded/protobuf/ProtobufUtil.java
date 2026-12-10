@@ -3213,9 +3213,28 @@ public final class ProtobufUtil {
    * @param replicaId replica ID for this region
    * @return RegionState instance corresponding to the serialized data.
    * @throws DeserializationException if the data is invalid.
+   * @deprecated The returned region is bound to the JVM-wide {@link TableName#META_TABLE_NAME}
+   *             static. Use {@link #parseMetaRegionStateFrom(byte[], int, TableName)} with the
+   *             cluster's meta table name instead (HBASE-29691).
    */
+  @Deprecated
   public static RegionState parseMetaRegionStateFrom(final byte[] data, int replicaId)
     throws DeserializationException {
+    return parseMetaRegionStateFrom(data, replicaId, TableName.META_TABLE_NAME);
+  }
+
+  /**
+   * Get the Meta region state from the passed data bytes. Can handle both old and new style server
+   * names. The ZooKeeper payload only carries the server and state, so the caller supplies the name
+   * of the meta table the region belongs to.
+   * @param data          protobuf serialized data with meta server name.
+   * @param replicaId     replica ID for this region
+   * @param metaTableName the meta table name of the cluster the data was read from
+   * @return RegionState instance corresponding to the serialized data.
+   * @throws DeserializationException if the data is invalid.
+   */
+  public static RegionState parseMetaRegionStateFrom(final byte[] data, int replicaId,
+    TableName metaTableName) throws DeserializationException {
     RegionState.State state = RegionState.State.OPEN;
     ServerName serverName;
     if (data != null && data.length > 0 && ProtobufUtil.isPBMagicPrefix(data)) {
@@ -3238,9 +3257,8 @@ public final class ProtobufUtil {
     if (serverName == null) {
       state = RegionState.State.OFFLINE;
     }
-    return new RegionState(
-      RegionReplicaUtil.getRegionInfoForReplica(RegionInfoBuilder.FIRST_META_REGIONINFO, replicaId),
-      state, serverName);
+    return new RegionState(RegionReplicaUtil.getRegionInfoForReplica(
+      RegionInfoBuilder.firstMetaRegionInfo(metaTableName), replicaId), state, serverName);
   }
 
   /**
@@ -3356,6 +3374,10 @@ public final class ProtobufUtil {
     long regionId = proto.getRegionId();
     int defaultReplicaId = org.apache.hadoop.hbase.client.RegionInfo.DEFAULT_REPLICA_ID;
     int replicaId = proto.hasReplicaId() ? proto.getReplicaId() : defaultReplicaId;
+    // Only short-circuit to the singleton when the proto names *this* JVM's meta table. Any other
+    // meta-pattern name (e.g. hbase:meta_<suffix> from a shared-storage read-replica cluster) must
+    // flow through the general builder so the TableName is preserved — the singleton is bound to
+    // TableName.META_TABLE_NAME and would silently rename the region.
     if (tableName.equals(TableName.META_TABLE_NAME) && replicaId == defaultReplicaId) {
       return RegionInfoBuilder.FIRST_META_REGIONINFO;
     }

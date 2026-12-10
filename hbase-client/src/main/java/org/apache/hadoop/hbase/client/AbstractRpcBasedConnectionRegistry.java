@@ -36,6 +36,7 @@ import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HRegionLocation;
 import org.apache.hadoop.hbase.RegionLocations;
 import org.apache.hadoop.hbase.ServerName;
+import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.exceptions.ClientExceptionsUtil;
 import org.apache.hadoop.hbase.exceptions.MasterRegistryFetchException;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
@@ -233,14 +234,37 @@ abstract class AbstractRpcBasedConnectionRegistry implements ConnectionRegistry 
       getClass().getSimpleName() + ".getMetaRegionLocations");
   }
 
+  /**
+   * The {@code GetClusterId} call currently in flight, if any. {@link #getClusterId()} and
+   * {@link #getMetaTableName()} both read {@code GetClusterIdResponse}, and connection setup asks
+   * for both at once, so they share one RPC instead of sending the same request twice. Cleared when
+   * the call completes, so a later request always reaches the server.
+   */
+  private CompletableFuture<GetClusterIdResponse> inFlightGetClusterId;
+
+  private synchronized CompletableFuture<GetClusterIdResponse> getClusterIdResponse() {
+    // isDone(): the clearing listener may not have run yet when a caller sees the call complete.
+    if (inFlightGetClusterId != null && !inFlightGetClusterId.isDone()) {
+      return inFlightGetClusterId;
+    }
+    CompletableFuture<GetClusterIdResponse> future = this.<GetClusterIdResponse> call(
+      (c, s, d) -> s.getClusterId(c, GetClusterIdRequest.getDefaultInstance(), d),
+      GetClusterIdResponse::hasClusterId, "getClusterId()");
+    inFlightGetClusterId = future;
+    addListener(future, (r, e) -> clearInFlightGetClusterId(future));
+    return future;
+  }
+
+  private synchronized void
+    clearInFlightGetClusterId(CompletableFuture<GetClusterIdResponse> completed) {
+    if (inFlightGetClusterId == completed) {
+      inFlightGetClusterId = null;
+    }
+  }
+
   @Override
   public CompletableFuture<String> getClusterId() {
-    return tracedFuture(
-      () -> this
-        .<GetClusterIdResponse> call(
-          (c, s, d) -> s.getClusterId(c, GetClusterIdRequest.getDefaultInstance(), d),
-          GetClusterIdResponse::hasClusterId, "getClusterId()")
-        .thenApply(GetClusterIdResponse::getClusterId),
+    return tracedFuture(() -> getClusterIdResponse().thenApply(GetClusterIdResponse::getClusterId),
       getClass().getSimpleName() + ".getClusterId");
   }
 
@@ -253,6 +277,19 @@ abstract class AbstractRpcBasedConnectionRegistry implements ConnectionRegistry 
           GetActiveMasterResponse::hasServerName, "getActiveMaster()")
         .thenApply(resp -> ProtobufUtil.toServerName(resp.getServerName())),
       getClass().getSimpleName() + ".getActiveMaster");
+  }
+
+  @Override
+  public CompletableFuture<TableName> getMetaTableName() {
+    return tracedFuture(() -> getClusterIdResponse().thenApply(resp -> {
+      // The meta table name is piggybacked on GetClusterIdResponse so new clients can talk to
+      // pre-HBASE-29691 servers without needing an "unknown method" fallback. An old server
+      // simply doesn't set the field; its absence is equivalent to the default meta table name.
+      if (resp.hasMetaTableName() && !resp.getMetaTableName().isEmpty()) {
+        return TableName.valueOf(resp.getMetaTableName());
+      }
+      return TableName.META_TABLE_NAME;
+    }), getClass().getSimpleName() + ".getMetaTableName");
   }
 
   @Override

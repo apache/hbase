@@ -48,6 +48,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.InitMetaState;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.InitMetaStateData;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.ProcedureProtos;
@@ -65,9 +66,28 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
 
   private RetryCounter retryCounter;
 
+  /**
+   * The meta table name of the cluster being bootstrapped. The scheduler calls
+   * {@link #getTableName()} without a {@link MasterProcedureEnv}, so the name is passed in at
+   * construction and persisted with the procedure state, rather than resolved from the env.
+   */
+  private TableName metaTableName;
+
+  /**
+   * Used by the procedure framework when reloading the procedure from the procedure store.
+   * {@link #deserializeStateData(ProcedureStateSerializer)} then restores the meta table name.
+   */
+  public InitMetaProcedure() {
+    this(TableName.META_TABLE_NAME);
+  }
+
+  public InitMetaProcedure(TableName metaTableName) {
+    this.metaTableName = metaTableName;
+  }
+
   @Override
   public TableName getTableName() {
-    return TableName.META_TABLE_NAME;
+    return metaTableName;
   }
 
   @Override
@@ -75,11 +95,11 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
     return TableOperationType.CREATE;
   }
 
-  private static TableDescriptor writeFsLayout(Path rootDir, MasterProcedureEnv env)
-    throws IOException {
-    LOG.info("BOOTSTRAP: creating {} region", TableName.META_TABLE_NAME);
+  private static TableDescriptor writeFsLayout(Path rootDir, MasterProcedureEnv env,
+    TableName metaTableName) throws IOException {
+    LOG.info("BOOTSTRAP: creating {} region", metaTableName);
     FileSystem fs = rootDir.getFileSystem(env.getMasterConfiguration());
-    Path tableDir = CommonFSUtils.getTableDir(rootDir, TableName.META_TABLE_NAME);
+    Path tableDir = CommonFSUtils.getTableDir(rootDir, metaTableName);
     if (fs.exists(tableDir) && !deleteMetaTableDirectoryIfPartial(fs, tableDir)) {
       LOG.warn("Can not delete partial created meta table, continue...");
     }
@@ -89,10 +109,9 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
     // Enable after.
     TableDescriptor metaDescriptor = FSTableDescriptors
       .tryUpdateAndGetMetaTableDescriptor(env.getMasterConfiguration(), fs, rootDir);
-    HRegion
-      .createHRegion(RegionInfoBuilder.FIRST_META_REGIONINFO, rootDir, env.getMasterConfiguration(),
-        metaDescriptor, null, env.getMasterServices().getKeyManagementService())
-      .close();
+    HRegion.createHRegion(RegionInfoBuilder.firstMetaRegionInfo(metaTableName), rootDir,
+      env.getMasterConfiguration(), metaDescriptor, null,
+      env.getMasterServices().getKeyManagementService()).close();
     return metaDescriptor;
   }
 
@@ -105,14 +124,14 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
         case INIT_META_WRITE_FS_LAYOUT:
           Configuration conf = env.getMasterConfiguration();
           Path rootDir = CommonFSUtils.getRootDir(conf);
-          TableDescriptor td = writeFsLayout(rootDir, env);
+          TableDescriptor td = writeFsLayout(rootDir, env, metaTableName);
           env.getMasterServices().getTableDescriptors().update(td, true);
           setNextState(InitMetaState.INIT_META_ASSIGN_META);
           return Flow.HAS_MORE_STATE;
         case INIT_META_ASSIGN_META:
           LOG.info("Going to assign meta");
-          addChildProcedure(env.getAssignmentManager()
-            .createAssignProcedures(Arrays.asList(RegionInfoBuilder.FIRST_META_REGIONINFO)));
+          addChildProcedure(env.getAssignmentManager().createAssignProcedures(
+            Arrays.asList(RegionInfoBuilder.firstMetaRegionInfo(metaTableName))));
           setNextState(InitMetaState.INIT_META_CREATE_NAMESPACES);
           return Flow.HAS_MORE_STATE;
         case INIT_META_CREATE_NAMESPACES:
@@ -179,13 +198,19 @@ public class InitMetaProcedure extends AbstractStateMachineTableProcedure<InitMe
   @Override
   protected void serializeStateData(ProcedureStateSerializer serializer) throws IOException {
     super.serializeStateData(serializer);
-    serializer.serialize(InitMetaStateData.getDefaultInstance());
+    serializer.serialize(InitMetaStateData.newBuilder()
+      .setTableName(ProtobufUtil.toProtoTableName(metaTableName)).build());
   }
 
   @Override
   protected void deserializeStateData(ProcedureStateSerializer serializer) throws IOException {
     super.deserializeStateData(serializer);
-    serializer.deserialize(InitMetaStateData.class);
+    InitMetaStateData data = serializer.deserialize(InitMetaStateData.class);
+    // Absent when written by a version that did not persist it. Such a version always bootstrapped
+    // the meta table under the static name, so keep the default set by the no-arg constructor.
+    if (data.hasTableName()) {
+      metaTableName = ProtobufUtil.toTableName(data.getTableName());
+    }
   }
 
   @Override

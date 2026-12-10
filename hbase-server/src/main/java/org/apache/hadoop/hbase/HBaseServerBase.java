@@ -254,7 +254,10 @@ public abstract class HBaseServerBase<R extends HBaseRpcServicesBase<?>> extends
     int tableDescriptorParallelLoadThreads =
       conf.getInt("hbase.tabledescriptor.parallel.load.threads", 0);
     this.tableDescriptors = new FSTableDescriptors(this.dataFs, this.dataRootDir,
-      !canUpdateTableDescriptor(), cacheTableDescriptor(), tableDescriptorParallelLoadThreads);
+      !canUpdateTableDescriptor(), cacheTableDescriptor(), tableDescriptorParallelLoadThreads,
+      // This server's meta table name, from its own configuration (the JVM-wide static can
+      // belong to a different cluster). See getDefaultMetaTableName().
+      TableName.initializeHbaseMetaTableName(this.conf));
   }
 
   public HBaseServerBase(Configuration conf, String name) throws IOException {
@@ -750,4 +753,45 @@ public abstract class HBaseServerBase<R extends HBaseRpcServicesBase<?>> extends
   protected abstract boolean cacheTableDescriptor();
 
   protected abstract boolean clusterMode();
+
+  /** Cached result of {@link #getDefaultMetaTableName()}. */
+  private volatile TableName defaultMetaTableName;
+
+  /**
+   * Resolves the configuration-derived default meta table name for this server. Reads
+   * {@code hbase.meta.table.suffix} from this server's {@link #getConfiguration()} rather than the
+   * JVM-wide {@link TableName#META_TABLE_NAME} static, which is initialized once at
+   * {@code TableName} class load and does not reflect per-server (per-test) configuration changes.
+   * This is the entry point every server-side bootstrap path should use so that
+   * {@code HMaster.initMetaTableName}, {@code FSTableDescriptors}, and the piggybacked
+   * {@code GetClusterIdResponse.meta_table_name} field all agree on one value. Resolved once and
+   * cached: the suffix can't change for a running server (the master fails fast if it no longer
+   * matches the persisted name).
+   */
+  protected TableName getDefaultMetaTableName() {
+    TableName name = defaultMetaTableName;
+    if (name == null) {
+      name = TableName.initializeHbaseMetaTableName(getConfiguration());
+      defaultMetaTableName = name;
+    }
+    return name;
+  }
+
+  /**
+   * Base-class implementation of the {@link ConnectionRegistryEndpoint#getMetaTableName()}
+   * contract. Returns {@link #getDefaultMetaTableName()}, the meta table name configured for this
+   * server through {@code hbase.meta.table.suffix}.
+   * <p>
+   * Concrete subclasses override this to return the cluster-specific meta table name resolved
+   * dynamically: {@link org.apache.hadoop.hbase.master.HMaster} loads it from the master local
+   * region via {@code MetaTableNameStore};
+   * {@link org.apache.hadoop.hbase.regionserver.HRegionServer} fetches it from the master through
+   * the connection registry. Those overrides also fall back to this base implementation during
+   * bootstrap / pre-active windows when the dynamic value is not yet available, so this method must
+   * never return {@code null}.
+   */
+  @Override
+  public TableName getMetaTableName() {
+    return getDefaultMetaTableName();
+  }
 }

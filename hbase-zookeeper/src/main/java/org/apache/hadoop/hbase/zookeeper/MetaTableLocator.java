@@ -167,11 +167,11 @@ public final class MetaTableLocator {
     RegionState.State state) throws KeeperException {
     if (serverName == null) {
       LOG.warn("Tried to set null ServerName in {}; skipping -- ServerName required",
-        TableName.META_TABLE_NAME);
+        getMetaTableName(zookeeper));
       return;
     }
     LOG.info("Setting {} replicaId={} location in ZooKeeper as {}, state={}",
-      TableName.META_TABLE_NAME, replicaId, serverName, state);
+      getMetaTableName(zookeeper), replicaId, serverName, state);
     // Make the MetaRegionServer pb and then get its bytes and save this as
     // the znode content.
     MetaRegionServer pbrsr =
@@ -182,10 +182,10 @@ public final class MetaTableLocator {
       ZKUtil.setData(zookeeper, zookeeper.getZNodePaths().getZNodeForReplica(replicaId), data);
     } catch (KeeperException.NoNodeException nne) {
       if (replicaId == RegionInfo.DEFAULT_REPLICA_ID) {
-        LOG.debug("{} region location doesn't exist, create it", TableName.META_TABLE_NAME);
+        LOG.debug("{} region location doesn't exist, create it", getMetaTableName(zookeeper));
       } else {
         LOG.debug("{} region location doesn't exist for replicaId={}, create it",
-          TableName.META_TABLE_NAME, replicaId);
+          getMetaTableName(zookeeper), replicaId);
       }
       ZKUtil.createAndWatch(zookeeper, zookeeper.getZNodePaths().getZNodeForReplica(replicaId),
         data);
@@ -213,7 +213,7 @@ public final class MetaTableLocator {
     RegionState regionState = null;
     try {
       byte[] data = ZKUtil.getData(zkw, zkw.getZNodePaths().getZNodeForReplica(replicaId));
-      regionState = ProtobufUtil.parseMetaRegionStateFrom(data, replicaId);
+      regionState = ProtobufUtil.parseMetaRegionStateFrom(data, replicaId, getMetaTableName(zkw));
     } catch (DeserializationException e) {
       throw ZKUtil.convert(e);
     } catch (InterruptedException e) {
@@ -235,9 +235,9 @@ public final class MetaTableLocator {
 
   public static void deleteMetaLocation(ZKWatcher zookeeper, int replicaId) throws KeeperException {
     if (replicaId == RegionInfo.DEFAULT_REPLICA_ID) {
-      LOG.info("Deleting {} region location in ZooKeeper", TableName.META_TABLE_NAME);
+      LOG.info("Deleting {} region location in ZooKeeper", getMetaTableName(zookeeper));
     } else {
-      LOG.info("Deleting {} for {} region location in ZooKeeper", TableName.META_TABLE_NAME,
+      LOG.info("Deleting {} for {} region location in ZooKeeper", getMetaTableName(zookeeper),
         replicaId);
     }
     try {
@@ -280,5 +280,16 @@ public final class MetaTableLocator {
       Thread.sleep(HConstants.SOCKET_RETRY_WAIT_MS);
     }
     return sn;
+  }
+
+  /**
+   * Returns the meta table name of the cluster this watcher belongs to. The meta location znode
+   * only stores the server and state, so the name comes from the server's configuration; the master
+   * refuses to start if that configuration disagrees with the persisted name (HBASE-29691).
+   * Deliberately not {@link TableName#META_TABLE_NAME}, which is JVM-wide and can differ from this
+   * cluster's name when several clusters share a JVM.
+   */
+  public static TableName getMetaTableName(ZKWatcher zkw) {
+    return TableName.initializeHbaseMetaTableName(zkw.getConfiguration());
   }
 }
