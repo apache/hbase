@@ -139,9 +139,11 @@ final class RegistryEndpointsRefresher {
   }
 
   /**
-   * Create a {@link RegistryEndpointsRefresher}. If the interval secs configured via
-   * {@code intervalSecsConfigName} is less than zero, will return null here, which means disable
-   * refreshing of endpoints.
+   * Create a {@link RegistryEndpointsRefresher}, or return {@code null} to disable endpoint
+   * refreshes when the configured interval in {@code intervalSecsConfigName} is zero or negative.
+   * <p>
+   * Defaults the initial refresh delay to one-tenth of the refresh interval when
+   * {@code initialDelaySecsConfigName} is unset.
    */
   static RegistryEndpointsRefresher create(Configuration conf, String initialDelaySecsConfigName,
     String intervalSecsConfigName, String minIntervalSecsConfigName, Refresher refresher) {
@@ -150,8 +152,11 @@ final class RegistryEndpointsRefresher {
     if (periodicRefreshMs <= 0) {
       return null;
     }
-    long initialDelayMs = Math.max(1,
-      TimeUnit.SECONDS.toMillis(conf.getLong(initialDelaySecsConfigName, periodicRefreshMs / 10)));
+    // Convert configured initial delay from seconds to milliseconds. The default is already in ms.
+    long initialDelayMs = conf.get(initialDelaySecsConfigName) == null
+      ? periodicRefreshMs / 10
+      : TimeUnit.SECONDS.toMillis(conf.getLong(initialDelaySecsConfigName, 0));
+    initialDelayMs = Math.max(1, initialDelayMs);
     long minTimeBetweenRefreshesMs = TimeUnit.SECONDS
       .toMillis(conf.getLong(minIntervalSecsConfigName, MIN_SECS_BETWEEN_REFRESHES_DEFAULT));
     Preconditions.checkArgument(minTimeBetweenRefreshesMs < periodicRefreshMs);
