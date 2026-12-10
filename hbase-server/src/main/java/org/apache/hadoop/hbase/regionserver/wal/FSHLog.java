@@ -103,7 +103,7 @@ public class FSHLog extends AbstractFSWAL<Writer> {
 
   private static final IOException WITER_REPLACED_EXCEPTION =
     new IOException("Writer was replaced!");
-  private static final IOException WITER_BROKEN_EXCEPTION = new IOException("Wirter was broken!");
+  private static final IOException WITER_BROKEN_EXCEPTION = new IOException("Writer was broken!");
   private static final IOException WAL_CLOSE_EXCEPTION = new IOException("WAL was closed!");
 
   /**
@@ -591,13 +591,21 @@ public class FSHLog extends AbstractFSWAL<Writer> {
       + (3 * Bytes.SIZEOF_INT) + (4 * Bytes.SIZEOF_LONG));
 
   /**
-   * This method gets the pipeline for the current WAL.
+   * This method gets the pipeline for the current WAL. Note that DFSOutputStream#getPipeline() can
+   * legitimately return null (e.g. the underlying streamer is closed, or no block pipeline is
+   * currently established, such as between blocks) -- see HDFS-826. We normalize that to an empty
+   * array here so that callers (in particular debug-log formatting in AbstractFSWAL) never have to
+   * null-check, matching the contract already honored by AsyncFSWAL#getPipeline().
    */
   @Override
   DatanodeInfo[] getPipeline() {
     if (this.hdfs_out != null) {
       if (this.hdfs_out.getWrappedStream() instanceof DFSOutputStream) {
-        return ((DFSOutputStream) this.hdfs_out.getWrappedStream()).getPipeline();
+        DatanodeInfo[] pipeline =
+          ((DFSOutputStream) this.hdfs_out.getWrappedStream()).getPipeline();
+        if (pipeline != null) {
+          return pipeline;
+        }
       }
     }
     return new DatanodeInfo[0];

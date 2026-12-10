@@ -358,7 +358,7 @@ public class LoadTestTool extends AbstractHBaseTool {
 
     addOptWithArg(NUM_TABLES,
       "A positive integer number. When a number n is specified, load test "
-        + "tool  will load n table parallely. -tn parameter value becomes "
+        + "tool  will load n table in parallel. -tn parameter value becomes "
         + "table name prefix. Each table name is in format <tn>_1...<tn>_n");
 
     addOptWithArg(OPT_ENCRYPTION, OPT_ENCRYPTION_USAGE);

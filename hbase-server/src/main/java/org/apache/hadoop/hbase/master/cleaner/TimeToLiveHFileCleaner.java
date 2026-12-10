@@ -42,7 +42,7 @@ public class TimeToLiveHFileCleaner extends BaseTimeToLiveFileCleaner {
   }
 
   @Override
-  protected boolean valiateFilename(Path file) {
+  protected boolean validateFilename(Path file) {
     return HFileLink.isBackReferencesDir(file) || HFileLink.isBackReferencesDir(file.getParent())
       || StoreFileInfo.validateStoreFileName(file.getName());
   }

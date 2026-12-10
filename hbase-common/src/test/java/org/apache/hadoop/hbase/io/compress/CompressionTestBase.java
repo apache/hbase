@@ -17,7 +17,9 @@
  */
 package org.apache.hadoop.hbase.io.compress;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -123,6 +125,34 @@ public class CompressionTestBase {
    */
   protected void codecSmallTest(final CompressionCodec codec) throws Exception {
     codecTest(codec, new byte[][] { SMALL_INPUT });
+  }
+
+  protected void codecSmallOutputBufferTest(final CompressionCodec codec) throws Exception {
+    byte[] input = new byte[1024];
+    new Random(1234L).nextBytes(input);
+    Compressor compressor = codec.createCompressor();
+    compressor.setInput(input, 0, input.length);
+    compressor.finish();
+
+    ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+    byte[] outputBuffer = new byte[8];
+    while (!compressor.finished()) {
+      int written = compressor.compress(outputBuffer, 0, outputBuffer.length);
+      assertTrue(written > 0 || compressor.finished());
+      compressed.write(outputBuffer, 0, written);
+    }
+
+    Decompressor decompressor = codec.createDecompressor();
+    byte[] decompressed = new byte[input.length];
+    byte[] compressedBytes = compressed.toByteArray();
+    decompressor.setInput(compressedBytes, 0, compressedBytes.length);
+    int offset = 0;
+    while (!decompressor.finished()) {
+      int written = decompressor.decompress(decompressed, offset, decompressed.length - offset);
+      offset += written;
+      assertTrue(written > 0 || decompressor.finished());
+    }
+    assertArrayEquals(input, decompressed);
   }
 
   /**

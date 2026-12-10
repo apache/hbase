@@ -84,7 +84,7 @@ abstract class CostFunction {
         }
         break;
       default:
-        throw new RuntimeException("Uknown action:" + action.getType());
+        throw new RuntimeException("Unknown action:" + action.getType());
     }
   }
 

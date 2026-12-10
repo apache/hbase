@@ -17,13 +17,22 @@
  */
 package org.apache.hadoop.hbase.backup;
 
+import static org.apache.hadoop.hbase.HConstants.HBASE_TEMP_DIRECTORY;
+import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.BACKUPID_PREFIX;
+
 import com.google.errorprone.annotations.RestrictedApi;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.LocatedFileStatus;
 import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.fs.RemoteIterator;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.backup.impl.BackupManifest;
+import org.apache.hadoop.hbase.backup.impl.BackupManifest.BackupImage;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +46,7 @@ import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
 @InterfaceAudience.Private
 public final class HBackupFileSystem {
   public static final Logger LOG = LoggerFactory.getLogger(HBackupFileSystem.class);
+  public static final String BACKUP_COMPLETE_FILE_NAME = ".backup.complete";
 
   /**
    * This is utility class.
@@ -82,6 +92,72 @@ public final class HBackupFileSystem {
 
   public static Path getBackupPath(String backupRootDir, String backupId) {
     return new Path(backupRootDir + Path.SEPARATOR + backupId);
+  }
+
+  /**
+   * Write a completion marker file to signal a backup has completed successfully. This is a
+   * best-effort operation: if the write fails, the backup itself is still considered complete (the
+   * system table is the source of truth). The marker file is intended for external consumers (e.g.,
+   * another cluster) that cannot access the originating cluster's BackupSystemTable. A backup can
+   * still be complete even if the completion marker file is missing, but there is no way to verify
+   * this without using the originating cluster's BackupSystemTable.
+   * <p>
+   * The marker is always written last and deleted first: any operation that removes or modifies
+   * data in a backup directory (failed-backup cleanup, backup delete, merge, removing a table from
+   * a backup image when a dependent backup is deleted) deletes the marker before touching the data.
+   * A backup whose image was modified this way may therefore remain COMPLETE in the system table
+   * without a marker.
+   * @param conf          configuration
+   * @param backupRootDir backup root directory
+   * @param backupId      backup id
+   */
+  public static void writeBackupCompleteMarker(Configuration conf, String backupRootDir,
+    String backupId) {
+    Path backupDir = getBackupPath(backupRootDir, backupId);
+    Path markerPath = new Path(backupDir, BACKUP_COMPLETE_FILE_NAME);
+    try {
+      FileSystem fs = markerPath.getFileSystem(conf);
+      fs.create(markerPath, true).close();
+      LOG.info("Backup completion marker file written to: {}", markerPath);
+    } catch (IOException | RuntimeException e) {
+      LOG.warn("Failed to write {} marker file to backup directory: {}", BACKUP_COMPLETE_FILE_NAME,
+        backupDir, e);
+    }
+  }
+
+  /**
+   * Delete the completion marker file for the given backup, if it exists. Callers must invoke this
+   * before removing or modifying any data in the backup directory, so that the marker is never
+   * present on a backup whose data is incomplete.
+   * @param conf          configuration
+   * @param backupRootDir backup root directory
+   * @param backupId      backup id
+   * @throws IOException if the file system cannot be accessed or the marker could not be deleted
+   */
+  public static void deleteBackupCompleteMarker(Configuration conf, String backupRootDir,
+    String backupId) throws IOException {
+    Path markerPath = new Path(getBackupPath(backupRootDir, backupId), BACKUP_COMPLETE_FILE_NAME);
+    FileSystem fs = markerPath.getFileSystem(conf);
+    if (fs.delete(markerPath, false)) {
+      LOG.debug("Removed backup completion marker: {}", markerPath);
+    } else if (fs.exists(markerPath)) {
+      throw new IOException("Unable to delete backup completion marker: " + markerPath);
+    }
+  }
+
+  /**
+   * Check whether a backup completion marker file exists for the given backup.
+   * @param conf          configuration
+   * @param backupRootDir backup root directory
+   * @param backupId      backup id
+   * @return true if the marker file exists
+   * @throws IOException if the file system cannot be accessed
+   */
+  public static boolean isBackupComplete(Configuration conf, String backupRootDir, String backupId)
+    throws IOException {
+    Path markerPath = new Path(getBackupPath(backupRootDir, backupId), BACKUP_COMPLETE_FILE_NAME);
+    FileSystem fs = markerPath.getFileSystem(conf);
+    return fs.exists(markerPath);
   }
 
   /**
@@ -134,5 +210,41 @@ public final class HBackupFileSystem {
     BackupManifest manifest =
       new BackupManifest(conf, getManifestPath(conf, backupRootPath, backupId));
     return manifest;
+  }
+
+  public static List<BackupImage> getAllBackupImages(Configuration conf, Path backupRootPath)
+    throws IOException {
+    FileSystem fs = FileSystem.get(backupRootPath.toUri(), conf);
+    RemoteIterator<LocatedFileStatus> it = fs.listLocatedStatus(backupRootPath);
+
+    List<BackupImage> images = new ArrayList<>();
+
+    while (it.hasNext()) {
+      LocatedFileStatus lfs = it.next();
+      if (!lfs.isDirectory()) {
+        continue;
+      }
+
+      String backupId = lfs.getPath().getName();
+      if (HBASE_TEMP_DIRECTORY.equals(backupId)) {
+        continue;
+      }
+
+      try {
+        BackupManifest manifest = getManifest(conf, backupRootPath, backupId);
+        images.add(manifest.getBackupImage());
+      } catch (IOException e) {
+        LOG.error("Cannot load backup manifest from: {}", lfs.getPath(), e);
+      }
+    }
+
+    // Sort images by timestamp in descending order
+    images.sort(Comparator.comparingLong(m -> -getTimestamp(m.getBackupId())));
+
+    return images;
+  }
+
+  private static long getTimestamp(String backupId) {
+    return Long.parseLong(backupId.substring(BACKUPID_PREFIX.length()));
   }
 }

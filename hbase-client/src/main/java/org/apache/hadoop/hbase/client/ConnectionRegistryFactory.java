@@ -65,6 +65,9 @@ public final class ConnectionRegistryFactory {
    * use the old way to create the {@link ConnectionRegistry}. Notice that, if fallback happens, the
    * specified connection url {@code uri} will not take effect, we will load all the related
    * configurations from the given Configuration instance {@code conf}
+   * <p>
+   * When a matching factory is found, {@code uri} is validated before creating the
+   * {@link ConnectionRegistry} so malformed or incomplete URIs fail fast.
    */
   static ConnectionRegistry create(URI uri, Configuration conf, User user) throws IOException {
     if (StringUtils.isBlank(uri.getScheme())) {
@@ -76,6 +79,7 @@ public final class ConnectionRegistryFactory {
       LOG.warn("No factory registered for {}, fallback to use old way", uri);
       return create(conf, user);
     }
+    factory.validate(uri);
     return factory.create(uri, conf, user);
   }
 

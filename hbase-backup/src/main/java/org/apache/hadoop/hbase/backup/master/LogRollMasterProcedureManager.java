@@ -145,12 +145,12 @@ public class LogRollMasterProcedureManager extends MasterProcedureManager {
       this.done = true;
     } catch (InterruptedException e) {
       ForeignException ee =
-        new ForeignException("Interrupted while waiting for roll log procdure to finish", e);
+        new ForeignException("Interrupted while waiting for roll log procedure to finish", e);
       monitor.receive(ee);
       Thread.currentThread().interrupt();
     } catch (ForeignException e) {
       ForeignException ee =
-        new ForeignException("Exception while waiting for roll log procdure to finish", e);
+        new ForeignException("Exception while waiting for roll log procedure to finish", e);
       monitor.receive(ee);
     }
     monitor.rethrowException();

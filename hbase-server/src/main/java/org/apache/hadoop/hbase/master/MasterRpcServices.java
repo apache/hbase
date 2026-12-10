@@ -52,7 +52,6 @@ import org.apache.hadoop.hbase.client.BalanceResponse;
 import org.apache.hadoop.hbase.client.MasterSwitchType;
 import org.apache.hadoop.hbase.client.NormalizeTableFilterParams;
 import org.apache.hadoop.hbase.client.RegionInfo;
-import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableState;
 import org.apache.hadoop.hbase.client.VersionInfoUtil;
@@ -111,6 +110,7 @@ import org.apache.hadoop.hbase.security.access.AccessController;
 import org.apache.hadoop.hbase.security.access.Permission;
 import org.apache.hadoop.hbase.security.access.Permission.Action;
 import org.apache.hadoop.hbase.security.access.PermissionStorage;
+import org.apache.hadoop.hbase.security.access.PermissionUtils;
 import org.apache.hadoop.hbase.security.access.ShadedAccessControlUtil;
 import org.apache.hadoop.hbase.security.access.UserPermission;
 import org.apache.hadoop.hbase.security.visibility.VisibilityController;
@@ -411,6 +411,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProto
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.GetLastFlushedSequenceIdResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.GetLiveRegionServersRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.GetLiveRegionServersResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.GetThrottleStateRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.GetThrottleStateResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.RegionServerReportRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.RegionServerReportResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos.RegionServerStartupRequest;
@@ -2770,6 +2772,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.AssignsResponse assigns(RpcController controller,
     MasterProtos.AssignsRequest request) throws ServiceException {
+    rpcPreCheck("assigns");
     checkMasterProcedureExecutor();
     final ProcedureExecutor<MasterProcedureEnv> pe = server.getMasterProcedureExecutor();
     final AssignmentManager am = server.getAssignmentManager();
@@ -2798,6 +2801,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.UnassignsResponse unassigns(RpcController controller,
     MasterProtos.UnassignsRequest request) throws ServiceException {
+    rpcPreCheck("unassigns");
     checkMasterProcedureExecutor();
     final ProcedureExecutor<MasterProcedureEnv> pe = server.getMasterProcedureExecutor();
     final AssignmentManager am = server.getAssignmentManager();
@@ -2830,6 +2834,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.BypassProcedureResponse bypassProcedure(RpcController controller,
     MasterProtos.BypassProcedureRequest request) throws ServiceException {
+    rpcPreCheck("bypassProcedure");
     try {
       LOG.info("{} bypass procedures={}, waitTime={}, override={}, recursive={}",
         server.getClientIdAuditPrefix(), request.getProcIdList(), request.getWaitTime(),
@@ -2847,6 +2852,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   public MasterProtos.ScheduleServerCrashProcedureResponse scheduleServerCrashProcedure(
     RpcController controller, MasterProtos.ScheduleServerCrashProcedureRequest request)
     throws ServiceException {
+    rpcPreCheck("scheduleServerCrashProcedure");
     List<Long> pids = new ArrayList<>();
     for (HBaseProtos.ServerName sn : request.getServerNameList()) {
       ServerName serverName = ProtobufUtil.toServerName(sn);
@@ -2865,6 +2871,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   public MasterProtos.ScheduleSCPsForUnknownServersResponse scheduleSCPsForUnknownServers(
     RpcController controller, MasterProtos.ScheduleSCPsForUnknownServersRequest request)
     throws ServiceException {
+    rpcPreCheck("scheduleSCPsForUnknownServers");
     List<Long> pids = new ArrayList<>();
     final Set<ServerName> serverNames = server.getAssignmentManager().getRegionStates()
       .getRegionStates().stream().map(RegionState::getServerName).collect(Collectors.toSet());
@@ -2940,10 +2947,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
           ShadedAccessControlUtil.toUserPermission(request.getUserPermission());
         boolean mergeExistingPermissions = request.getMergeExistingPermissions();
         server.cpHost.preGrant(perm, mergeExistingPermissions);
-        try (Table table = server.getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-          PermissionStorage.addUserPermission(getConfiguration(), perm, table,
-            mergeExistingPermissions);
-        }
+        PermissionStorage.addUserPermission(server.getConnection(), perm, mergeExistingPermissions);
         server.cpHost.postGrant(perm, mergeExistingPermissions);
         return GrantResponse.getDefaultInstance();
       } else {
@@ -2964,9 +2968,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
         final UserPermission userPermission =
           ShadedAccessControlUtil.toUserPermission(request.getUserPermission());
         server.cpHost.preRevoke(userPermission);
-        try (Table table = server.getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-          PermissionStorage.removeUserPermission(server.getConfiguration(), userPermission, table);
-        }
+        PermissionStorage.removeUserPermission(server.getConnection(), userPermission);
         server.cpHost.postRevoke(userPermission);
         return RevokeResponse.getDefaultInstance();
       } else {
@@ -2993,20 +2995,22 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
         byte[] cq =
           request.hasColumnQualifier() ? request.getColumnQualifier().toByteArray() : null;
         Type permissionType = request.hasType() ? request.getType() : null;
-        server.getMasterCoprocessorHost().preGetUserPermissions(userName, namespace, table, cf, cq);
+        Permission.Scope permissionScope =
+          ShadedAccessControlUtil.toPermissionScope(permissionType);
+        server.getMasterCoprocessorHost().preGetUserPermissions(userName, namespace, table, cf, cq,
+          permissionScope);
 
-        List<UserPermission> perms = null;
+        List<UserPermission> perms;
         if (permissionType == Type.Table) {
-          boolean filter = (cf != null || userName != null) ? true : false;
-          perms = PermissionStorage.getUserTablePermissions(server.getConfiguration(), table, cf,
-            cq, userName, filter);
+          perms = PermissionUtils.filter(
+            PermissionStorage.getTablePermissions(server.getConnection(), table), cf, cq, userName);
         } else if (permissionType == Type.Namespace) {
-          perms = PermissionStorage.getUserNamespacePermissions(server.getConfiguration(),
-            namespace, userName, userName != null ? true : false);
+          perms = PermissionUtils.filter(
+            PermissionStorage.getNamespacePermissions(server.getConnection(), namespace), userName);
         } else {
-          perms = PermissionStorage.getUserPermissions(server.getConfiguration(), null, null, null,
-            userName, userName != null ? true : false);
-          // Skip super users when filter user is specified
+          perms = PermissionUtils
+            .filter(PermissionStorage.getGlobalPermissions(server.getConnection()), userName);
+          // Skip super users when userName is specified
           if (userName == null) {
             // Adding superusers explicitly to the result set as PermissionStorage do not store
             // them. Also using acl as table name to be inline with the results of global admin and
@@ -3018,8 +3022,8 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
           }
         }
 
-        server.getMasterCoprocessorHost().postGetUserPermissions(userName, namespace, table, cf,
-          cq);
+        server.getMasterCoprocessorHost().postGetUserPermissions(userName, namespace, table, cf, cq,
+          permissionScope);
         AccessControlProtos.GetUserPermissionsResponse response =
           ShadedAccessControlUtil.buildGetUserPermissionsResponse(perms);
         return response;
@@ -3436,6 +3440,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   public HBaseProtos.LogEntry getLogEntries(RpcController controller,
     HBaseProtos.LogRequest request) throws ServiceException {
     try {
+      requirePermission("getLogEntries", Permission.Action.ADMIN);
       final String logClassName = request.getLogClassName();
       Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
@@ -3457,7 +3462,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
           .setLogMessage(balancerRejectionsResponse.toByteString()).build();
       }
     } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException
-      | InvocationTargetException e) {
+      | InvocationTargetException | IOException e) {
       LOG.error("Error while retrieving log entries.", e);
       throw new ServiceException(e);
     }
@@ -3677,6 +3682,13 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
     regionServers.stream().limit(request.getCount()).map(ProtobufUtil::toServerName)
       .forEach(builder::addServer);
     return builder.build();
+  }
+
+  @Override
+  public GetThrottleStateResponse getThrottleState(RpcController controller,
+    GetThrottleStateRequest request) throws ServiceException {
+    boolean on = server.getRpcThrottleStateStore().get();
+    return GetThrottleStateResponse.newBuilder().setRpcThrottleEnabled(on).build();
   }
 
   @Override

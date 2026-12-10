@@ -124,6 +124,12 @@ public interface MetricsMasterWrapper {
   long getNumWALFiles();
 
   /**
+   * Get the age in milliseconds of the oldest active master procedure for each procedure type,
+   * keyed by the procedure's simple class name.
+   */
+  Map<String, Long> getOldestProcedureAgeByType();
+
+  /**
    * Get the number of region split plans executed.
    */
   long getSplitPlanCount();
@@ -158,4 +164,11 @@ public interface MetricsMasterWrapper {
    * Get the size of old WALs directory in bytes.
    */
   long getOldWALsDirSize();
+
+  /**
+   * Returns known switch states (1 enabled, 0 disabled), or an empty map unless this Master is
+   * active and initialized. Unavailable states are omitted. Implementations must not perform remote
+   * reads.
+   */
+  Map<String, Integer> getSwitchStates();
 }

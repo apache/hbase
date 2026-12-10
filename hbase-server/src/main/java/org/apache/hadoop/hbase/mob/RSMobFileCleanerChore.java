@@ -84,13 +84,9 @@ public class RSMobFileCleanerChore extends ScheduledChore {
 
     long minAgeToArchive = rs.getConfiguration().getLong(MobConstants.MIN_AGE_TO_ARCHIVE_KEY,
       MobConstants.DEFAULT_MIN_AGE_TO_ARCHIVE);
-    // We check only those MOB files, which creation time is less
-    // than maxCreationTimeToArchive. This is a current time - 1h. 1 hour gap
-    // gives us full confidence that all corresponding store files will
-    // exist at the time cleaning procedure begins and will be examined.
-    // So, if MOB file creation time is greater than this maxTimeToArchive,
-    // this will be skipped and won't be archived.
-    long maxCreationTimeToArchive = EnvironmentEdgeManager.currentTime() - minAgeToArchive;
+    // Skip MOB files modified within the minimum age window to give the corresponding store
+    // files time to become visible before checking their MOB references.
+    long maxModificationTimeToArchive = EnvironmentEdgeManager.currentTime() - minAgeToArchive;
 
     TableDescriptors htds = rs.getTableDescriptors();
     try {
@@ -234,14 +230,12 @@ public class RSMobFileCleanerChore extends ScheduledChore {
 
             // MOB is not in a list of active references, but it can be too
             // fresh, skip it in this case
-            long creationTime = fs.getFileStatus(p).getModificationTime();
-            if (creationTime < maxCreationTimeToArchive) {
-              LOG.trace("Archiving MOB file {} creation time={}", p,
-                (fs.getFileStatus(p).getModificationTime()));
+            long modificationTime = lfs.getModificationTime();
+            if (modificationTime < maxModificationTimeToArchive) {
+              LOG.trace("Archiving MOB file {} modification time={}", p, modificationTime);
               toArchive.add(p);
             } else {
-              LOG.trace("Skipping fresh file: {}. Creation time={}", p,
-                fs.getFileStatus(p).getModificationTime());
+              LOG.trace("Skipping fresh file: {}. Modification time={}", p, modificationTime);
             }
 
           }

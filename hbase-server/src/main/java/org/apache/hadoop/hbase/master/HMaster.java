@@ -220,6 +220,7 @@ import org.apache.hadoop.hbase.quotas.MasterQuotasObserver;
 import org.apache.hadoop.hbase.quotas.QuotaObserverChore;
 import org.apache.hadoop.hbase.quotas.QuotaTableUtil;
 import org.apache.hadoop.hbase.quotas.QuotaUtil;
+import org.apache.hadoop.hbase.quotas.RpcThrottleStateStore;
 import org.apache.hadoop.hbase.quotas.SnapshotQuotaObserverChore;
 import org.apache.hadoop.hbase.quotas.SpaceQuotaSnapshot;
 import org.apache.hadoop.hbase.quotas.SpaceQuotaSnapshot.SpaceQuotaStatus;
@@ -450,7 +451,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
   private final boolean preLoadTableDescriptors;
 
   // Time stamps for when a hmaster became active
-  private long masterActiveTime;
+  private volatile long masterActiveTime;
 
   // Time stamp for when HMaster finishes becoming Active Master
   private long masterFinishedInitializationTime;
@@ -467,6 +468,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
   private RegionsRecoveryConfigManager regionsRecoveryConfigManager = null;
   // it is assigned after 'initialized' guard set to true, so should be volatile
   private volatile MasterQuotaManager quotaManager;
+  private RpcThrottleStateStore rpcThrottleStateStore;
   private SpaceQuotaSnapshotNotifier spaceQuotaSnapshotNotifier;
   private QuotaObserverChore quotaObserverChore;
   private SnapshotQuotaObserverChore snapshotQuotaChore;
@@ -599,6 +601,14 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     } finally {
       span.end();
     }
+  }
+
+  /**
+   * Returns the current time to start from when choosing the active time of this master, see
+   * {@link MasterActiveTimeStore}. Protected so that tests can simulate clock skew between masters.
+   */
+  protected long getCurrentTimeForActiveTime() {
+    return EnvironmentEdgeManager.currentTime();
   }
 
   /**
@@ -889,6 +899,11 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     this.mpmHost.register(new MasterFlushTableProcedureManager());
     this.mpmHost.loadProcedures(conf);
     this.mpmHost.initialize(this, this.metricsMaster);
+
+    String rpcThrottleZNode = conf.get(RpcThrottleStateStore.RPC_THROTTLE_ZNODE,
+      RpcThrottleStateStore.RPC_THROTTLE_ZNODE_DEFAULT);
+    this.rpcThrottleStateStore = new RpcThrottleStateStore(masterRegion, zooKeeper,
+      ZNodePaths.joinZNode(zooKeeper.getZNodePaths().baseZNode, rpcThrottleZNode));
   }
 
   // Will be overriden in test to inject customized AssignmentManager
@@ -983,7 +998,8 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
      */
     startupTaskGroup.addTask("Initializing Master file system");
 
-    this.masterActiveTime = EnvironmentEdgeManager.currentTime();
+    long initStartTime = getCurrentTimeForActiveTime();
+    this.masterActiveTime = initStartTime;
     // TODO: Do this using Dependency Injection, using PicoContainer, Guice or Spring.
 
     // always initialize the MemStoreLAB as we use a region to store data in master now, see
@@ -1027,6 +1043,11 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     // initialize master local region
     masterRegion = MasterRegionFactory.create(this);
     rsListStorage = new MasterRegionServerList(masterRegion, this);
+    // The active time is sent with remote procedures and must be greater than that of every earlier
+    // active master, see MasterActiveTimeStore. Opening the master local region has fenced off the
+    // earlier active master, and no remote procedure has been sent yet.
+    this.masterActiveTime = new MasterActiveTimeStore(masterRegion).advance(masterActiveTime,
+      conf.getLong(ServerManager.MAX_CLOCK_SKEW_MS, ServerManager.DEFAULT_MAX_CLOCK_SKEW_MS));
 
     // Initialize the ServerManager and register it as a configuration observer
     this.serverManager = createServerManager(this, rsListStorage);
@@ -1063,10 +1084,13 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     // it out).
     // We also pass dirs that are already 'splitting'... so we can do some checks down in tracker.
     // TODO: Generate the splitting and live Set in one pass instead of two as we currently do.
+    // The procedure store may hold more than one SCP for the same server; keep the earliest
+    // submit time as the crash time, matching DeadServer#putIfAbsent.
     this.regionServerTracker.upgrade(
       procsByType.getOrDefault(ServerCrashProcedure.class, Collections.emptyList()).stream()
-        .map(p -> (ServerCrashProcedure) p).collect(
-          Collectors.toMap(ServerCrashProcedure::getServerName, Procedure::getSubmittedTime)),
+        .map(p -> (ServerCrashProcedure) p)
+        .collect(Collectors.toMap(ServerCrashProcedure::getServerName, Procedure::getSubmittedTime,
+          Math::min)),
       Sets.union(rsListStorage.getAll(), walManager.getLiveServersFromWALDir()),
       walManager.getSplittingServersFromWALDir());
     // This manager must be accessed AFTER hbase:meta is confirmed on line..
@@ -1281,7 +1305,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     }
 
     LOG.info(String.format("Master has completed initialization %.3fsec",
-      (EnvironmentEdgeManager.currentTime() - masterActiveTime) / 1000.0f));
+      (EnvironmentEdgeManager.currentTime() - initStartTime) / 1000.0f));
     this.masterFinishedInitializationTime = EnvironmentEdgeManager.currentTime();
     configurationManager.registerObserver(this.balancer);
     configurationManager.registerObserver(this.logCleanerPool);
@@ -4807,5 +4831,10 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
           return "RefreshHfilesProcedure for all tables";
         }
       });
+  }
+
+  @Override
+  public RpcThrottleStateStore getRpcThrottleStateStore() {
+    return rpcThrottleStateStore;
   }
 }

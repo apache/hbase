@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Vector;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -61,6 +62,7 @@ import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FileUtil;
+import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PathFilter;
 import org.apache.hadoop.fs.StorageType;
@@ -110,6 +112,51 @@ public final class FSUtils {
 
   private static final String THREAD_POOLSIZE = "hbase.client.localityCheck.threadPoolSize";
   private static final int DEFAULT_THREAD_POOLSIZE = 2;
+
+  private enum OpenFileSupport {
+    SUPPORTED,
+    LEGACY_OPEN,
+    TRANSPARENT
+  }
+
+  private static final ClassValue<OpenFileSupport> OPEN_FILE_SUPPORT_BY_CLASS =
+    new ClassValue<OpenFileSupport>() {
+      @Override
+      protected OpenFileSupport computeValue(Class<?> type) {
+        if (!FilterFileSystem.class.isAssignableFrom(type)) {
+          return OpenFileSupport.SUPPORTED;
+        }
+        try {
+          Class<?> openClass = type.getMethod("open", Path.class).getDeclaringClass();
+          Class<?> bufferedOpenClass =
+            type.getMethod("open", Path.class, int.class).getDeclaringClass();
+          Class<?> openFileClass = type.getMethod("openFile", Path.class).getDeclaringClass();
+          boolean overridesOpen =
+            openClass != FilterFileSystem.class.getMethod("open", Path.class).getDeclaringClass()
+              || bufferedOpenClass != FilterFileSystem.class
+                .getMethod("open", Path.class, int.class).getDeclaringClass();
+          boolean overridesOpenFile = openFileClass
+              != FilterFileSystem.class.getMethod("openFile", Path.class).getDeclaringClass();
+          if (
+            overridesOpenFile && openClass.isAssignableFrom(openFileClass)
+              && bufferedOpenClass.isAssignableFrom(openFileClass)
+          ) {
+            return OpenFileSupport.SUPPORTED;
+          }
+          if (overridesOpen) {
+            LOG.info("FileSystem wrapper {} has a legacy open() override more derived than its "
+              + "openFile(Path) implementation; using legacy open() instead of the faster "
+              + "openFile() path", type.getName());
+            return OpenFileSupport.LEGACY_OPEN;
+          }
+          return OpenFileSupport.TRANSPARENT;
+        } catch (NoSuchMethodException e) {
+          // Both methods exist in the Hadoop version supported. Keep the fallback
+          // for an unexpected or incompatible Hadoop runtime.
+          return OpenFileSupport.LEGACY_OPEN;
+        }
+      }
+    };
 
   /** Set to true on Windows platforms */
   // currently only used in testing. TODO refactor into a test class
@@ -215,6 +262,75 @@ public final class FSUtils {
   public static FSDataOutputStream create(Configuration conf, FileSystem fs, Path path,
     FsPermission perm, InetSocketAddress[] favoredNodes) throws IOException {
     return create(conf, fs, path, perm, favoredNodes, true);
+  }
+
+  /**
+   * Opens a file for reading. When {@code fileStatus} is supplied and the {@link FileSystem}
+   * supports {@code FileSystem.openFile().withFileStatus()}, that path is used so the client can
+   * skip a redundant metadata lookup (for example {@code getFileInfo}).
+   * @param fs         filesystem
+   * @param path       file to open
+   * @param fileStatus status from a recent {@code listStatus} / {@code getFileStatus}, or
+   *                   {@code null}
+   * @return input stream for the file
+   * @throws IOException if the file cannot be opened
+   */
+  public static FSDataInputStream openForRead(FileSystem fs, Path path, FileStatus fileStatus)
+    throws IOException {
+    if (fileStatus != null && supportsOpenFile(fs)) {
+      try {
+        CompletableFuture<FSDataInputStream> future =
+          fs.openFile(path).withFileStatus(fileStatus).build();
+        try {
+          return future.get();
+        } catch (InterruptedException e) {
+          // The open may still complete asynchronously; close whatever stream it produces since
+          // the caller will never receive it. Do not cancel the future, as a cancelled future
+          // would discard a stream that is completed later without closing it.
+          future.whenComplete((in, t) -> IOUtils.cleanupWithLogger(LOG, in));
+          Thread.currentThread().interrupt();
+          throw (InterruptedIOException) new InterruptedIOException("Interrupted opening " + path)
+            .initCause(e);
+        }
+      } catch (UnsupportedOperationException | ExecutionException e) {
+        if (
+          e instanceof ExecutionException
+            && !(e.getCause() instanceof UnsupportedOperationException)
+        ) {
+          Throwable cause = e.getCause();
+          if (cause instanceof IOException) {
+            throw (IOException) cause;
+          }
+          throw new IOException("Failed opening " + path, cause);
+        }
+        if (LOG.isDebugEnabled()) {
+          LOG.debug("openFile().withFileStatus() not supported or failed for {}, "
+            + "fail back with open()", fs.getUri(), e);
+        }
+      }
+    }
+    return fs.open(path);
+  }
+
+  /**
+   * Returns whether it is safe to use {@link FileSystem#openFile(Path)} without bypassing a
+   * {@link FilterFileSystem} wrapper's legacy {@link FileSystem#open(Path, int)} override.
+   */
+  private static boolean supportsOpenFile(FileSystem fs) throws IOException {
+    FileSystem effectiveFs = fs instanceof HFileSystem ? ((HFileSystem) fs).getBackingFs() : fs;
+    while (true) {
+      OpenFileSupport support = OPEN_FILE_SUPPORT_BY_CLASS.get(effectiveFs.getClass());
+      if (support == OpenFileSupport.SUPPORTED) {
+        return true;
+      }
+      if (support == OpenFileSupport.LEGACY_OPEN) {
+        return false;
+      }
+      effectiveFs = ((FilterFileSystem) effectiveFs).getRawFileSystem();
+      if (effectiveFs == null) {
+        return false;
+      }
+    }
   }
 
   /**

@@ -68,7 +68,6 @@ import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Scan;
 import org.apache.hadoop.hbase.client.SnapshotDescription;
-import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.coprocessor.BulkLoadObserver;
@@ -280,11 +279,11 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
     // to and fro conversion overhead. get req is converted to PB req
     // and results are converted to PB results 1st and then to POJOs
     // again. We could have avoided such at least in ACL table context..
-    try (Table t = e.getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
+    try {
       for (byte[] entry : entries) {
         currentEntry = entry;
         ListMultimap<String, UserPermission> perms =
-          PermissionStorage.getPermissions(conf, entry, t, null, null, null, false);
+          PermissionStorage.getPermissions(e.getConnection(), entry);
         byte[] serialized = PermissionStorage.writePermissionsAsBytes(perms, conf);
         zkPermissionWatcher.writeToZookeeper(entry, serialized);
       }
@@ -798,11 +797,8 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
         User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
           @Override
           public Void run() throws Exception {
-            try (Table table =
-              c.getEnvironment().getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-              PermissionStorage.addUserPermission(c.getEnvironment().getConfiguration(),
-                userPermission, table);
-            }
+            PermissionStorage.addUserPermission(c.getEnvironment().getConnection(), userPermission,
+              false);
             return null;
           }
         });
@@ -819,14 +815,10 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   @Override
   public void postDeleteTable(ObserverContext<MasterCoprocessorEnvironment> c,
     final TableName tableName) throws IOException {
-    final Configuration conf = c.getEnvironment().getConfiguration();
     User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
       @Override
       public Void run() throws Exception {
-        try (Table table =
-          c.getEnvironment().getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-          PermissionStorage.removeTablePermissions(conf, tableName, table);
-        }
+        PermissionStorage.removeTablePermissions(c.getEnvironment().getConnection(), tableName);
         return null;
       }
     });
@@ -837,13 +829,11 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   public void preTruncateTable(ObserverContext<MasterCoprocessorEnvironment> c,
     final TableName tableName) throws IOException {
     requirePermission(c, "truncateTable", tableName, null, null, Action.ADMIN, Action.CREATE);
-
-    final Configuration conf = c.getEnvironment().getConfiguration();
     User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
       @Override
       public Void run() throws Exception {
         List<UserPermission> acls =
-          PermissionStorage.getUserTablePermissions(conf, tableName, null, null, null, false);
+          PermissionStorage.getTablePermissions(c.getEnvironment().getConnection(), tableName);
         if (acls != null) {
           tableAcls.put(tableName, acls);
         }
@@ -855,23 +845,26 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   @Override
   public void postTruncateTable(ObserverContext<MasterCoprocessorEnvironment> ctx,
     final TableName tableName) throws IOException {
-    final Configuration conf = ctx.getEnvironment().getConfiguration();
     User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
       @Override
       public Void run() throws Exception {
         List<UserPermission> perms = tableAcls.get(tableName);
         if (perms != null) {
           for (UserPermission perm : perms) {
-            try (Table table =
-              ctx.getEnvironment().getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-              PermissionStorage.addUserPermission(conf, perm, table);
-            }
+            PermissionStorage.addUserPermission(ctx.getEnvironment().getConnection(), perm, false);
           }
         }
         tableAcls.remove(tableName);
         return null;
       }
     });
+  }
+
+  @Override
+  public void preTruncateRegion(final ObserverContext<MasterCoprocessorEnvironment> ctx,
+    final RegionInfo regionInfo) throws IOException {
+    requirePermission(ctx, "truncateRegion", regionInfo.getTable(), null, null, Action.ADMIN,
+      Action.CREATE);
   }
 
   @Override
@@ -902,7 +895,6 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   @Override
   public void postModifyTable(ObserverContext<MasterCoprocessorEnvironment> c, TableName tableName,
     TableDescriptor oldDesc, TableDescriptor currentDesc) throws IOException {
-    final Configuration conf = c.getEnvironment().getConfiguration();
     // default the table owner to current user, if not specified.
     final String owner = getActiveUser(c).getShortName();
     User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
@@ -910,13 +902,28 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
       public Void run() throws Exception {
         UserPermission userperm = new UserPermission(owner,
           Permission.newBuilder(currentDesc.getTableName()).withActions(Action.values()).build());
-        try (Table table =
-          c.getEnvironment().getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-          PermissionStorage.addUserPermission(conf, userperm, table);
-        }
+        PermissionStorage.addUserPermission(c.getEnvironment().getConnection(), userperm, false);
         return null;
       }
     });
+    // Remove the permissions of the column families dropped from the table. Otherwise, if a
+    // column family with the same name is added back later, the stale permissions would be
+    // effective again.
+    final Set<byte[]> removedFamilies = new TreeSet<>(Bytes.BYTES_COMPARATOR);
+    if (oldDesc != null) {
+      removedFamilies.addAll(oldDesc.getColumnFamilyNames());
+      removedFamilies.removeAll(currentDesc.getColumnFamilyNames());
+    }
+    if (!removedFamilies.isEmpty()) {
+      User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
+        @Override
+        public Void run() throws Exception {
+          PermissionStorage.removeTableColumnFamiliesPermissions(c.getEnvironment().getConnection(),
+            tableName, removedFamilies);
+          return null;
+        }
+      });
+    }
   }
 
   @Override
@@ -1128,14 +1135,11 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   @Override
   public void postDeleteNamespace(ObserverContext<MasterCoprocessorEnvironment> ctx,
     final String namespace) throws IOException {
-    final Configuration conf = ctx.getEnvironment().getConfiguration();
     User.runAsLoginUser(new PrivilegedExceptionAction<Void>() {
       @Override
       public Void run() throws Exception {
-        try (Table table =
-          ctx.getEnvironment().getConnection().getTable(PermissionStorage.ACL_TABLE_NAME)) {
-          PermissionStorage.removeNamespacePermissions(conf, namespace, table);
-        }
+        PermissionStorage.removeNamespacePermissions(ctx.getEnvironment().getConnection(),
+          namespace);
         return null;
       }
     });
@@ -1990,7 +1994,10 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
           request.hasColumnFamily() ? request.getColumnFamily().toByteArray() : null;
         final byte[] cq =
           request.hasColumnQualifier() ? request.getColumnQualifier().toByteArray() : null;
-        preGetUserPermissions(caller, userName, namespace, table, cf, cq);
+        AccessControlProtos.Permission.Type protoType =
+          request.hasType() ? request.getType() : null;
+        Permission.Scope permissionScope = ShadedAccessControlUtil.toPermissionScope(protoType);
+        preGetUserPermissions(caller, userName, namespace, table, cf, cq, permissionScope);
         GetUserPermissionsRequest getUserPermissionsRequest = null;
         if (request.getType() == AccessControlProtos.Permission.Type.Table) {
           getUserPermissionsRequest = GetUserPermissionsRequest.newBuilder(table).withFamily(cf)
@@ -2418,9 +2425,26 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
 
   @Override
   public void preGetUserPermissions(ObserverContext<MasterCoprocessorEnvironment> ctx,
-    String userName, String namespace, TableName tableName, byte[] family, byte[] qualifier)
+    String userName, String namespace, TableName tableName, byte[] family, byte[] qualifier,
+    Permission.Scope permissionScope) throws IOException {
+    preGetUserPermissions(getActiveUser(ctx), userName, namespace, tableName, family, qualifier,
+      permissionScope);
+  }
+
+  private void preGetUserPermissions(User caller, String userName, String namespace,
+    TableName tableName, byte[] family, byte[] qualifier, Permission.Scope permissionScope)
     throws IOException {
-    preGetUserPermissions(getActiveUser(ctx), userName, namespace, tableName, family, qualifier);
+    if (permissionScope == Permission.Scope.TABLE) {
+      accessChecker.requirePermission(caller, "getUserPermissions", tableName, family, qualifier,
+        userName, Action.ADMIN);
+    } else if (permissionScope == Permission.Scope.NAMESPACE) {
+      accessChecker.requireNamespacePermission(caller, "getUserPermissions", namespace, userName,
+        Action.ADMIN);
+    } else if (permissionScope == Permission.Scope.GLOBAL) {
+      accessChecker.requirePermission(caller, "getUserPermissions", userName, Action.ADMIN);
+    } else {
+      preGetUserPermissions(caller, userName, namespace, tableName, family, qualifier);
+    }
   }
 
   private void preGetUserPermissions(User caller, String userName, String namespace,

@@ -17,16 +17,31 @@
  */
 package org.apache.hadoop.hbase.backup.util;
 
+import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONF_CONTINUOUS_BACKUP_WAL_DIR;
+import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONTINUOUS_BACKUP_REPLICATION_PEER;
+import static org.apache.hadoop.hbase.backup.replication.ContinuousBackupReplicationEndpoint.ONE_DAY_IN_MILLISECONDS;
+import static org.apache.hadoop.hbase.backup.util.BackupFileSystemManager.WALS_DIR;
+import static org.apache.hadoop.hbase.replication.regionserver.ReplicationMarkerChore.REPLICATION_MARKER_ENABLED_DEFAULT;
+import static org.apache.hadoop.hbase.replication.regionserver.ReplicationMarkerChore.REPLICATION_MARKER_ENABLED_KEY;
+
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URLDecoder;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
+import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -40,6 +55,7 @@ import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PathFilter;
 import org.apache.hadoop.fs.RemoteIterator;
 import org.apache.hadoop.fs.permission.FsPermission;
+import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.MetaTableAccessor;
 import org.apache.hadoop.hbase.ServerName;
@@ -57,6 +73,11 @@ import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.master.region.MasterRegionFactory;
+import org.apache.hadoop.hbase.replication.ReplicationException;
+import org.apache.hadoop.hbase.replication.ReplicationGroupOffset;
+import org.apache.hadoop.hbase.replication.ReplicationQueueId;
+import org.apache.hadoop.hbase.replication.ReplicationQueueStorage;
+import org.apache.hadoop.hbase.replication.ReplicationStorageFactory;
 import org.apache.hadoop.hbase.tool.BulkLoadHFiles;
 import org.apache.hadoop.hbase.util.CommonFSUtils;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
@@ -68,6 +89,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.com.google.common.base.Splitter;
+import org.apache.hbase.thirdparty.com.google.common.base.Strings;
 import org.apache.hbase.thirdparty.com.google.common.collect.ImmutableMap;
 import org.apache.hbase.thirdparty.com.google.common.collect.Iterables;
 import org.apache.hbase.thirdparty.com.google.common.collect.Iterators;
@@ -80,9 +102,22 @@ public final class BackupUtils {
   private static final Logger LOG = LoggerFactory.getLogger(BackupUtils.class);
   public static final String LOGNAME_SEPARATOR = ".";
   public static final int MILLISEC_IN_HOUR = 3600000;
+  public static final String DATE_FORMAT = "yyyy-MM-dd";
 
   private BackupUtils() {
     throw new AssertionError("Instantiating utility class...");
+  }
+
+  /**
+   * Returns the key under which the backup code tracks a region server. The key is the server's
+   * host:port with the hostname lowercased. WAL file names contain the lowercased hostname (see
+   * {@link ServerName#toString()}), while {@link ServerName#getAddress()} keeps the hostname's
+   * original case, so both spellings must map to the same key.
+   * @param hostAndPort host:port of a region server, in any case
+   * @return the lowercased host:port
+   */
+  public static String toHostKey(String hostAndPort) {
+    return hostAndPort.toLowerCase(Locale.ROOT);
   }
 
   /**
@@ -174,7 +209,7 @@ public final class BackupUtils {
       } else {
         ServerName sname = AbstractFSWALProvider.getServerNameFromWALDirectoryName(p);
         if (sname != null) {
-          return sname.getAddress().toString();
+          return toHostKey(sname.getAddress().toString());
         } else {
           LOG.error("Skip log file (can't parse): " + p);
           return null;
@@ -184,6 +219,86 @@ public final class BackupUtils {
       LOG.error("Skip log file (can't parse): " + p, e);
       return null;
     }
+  }
+
+  /**
+   * Returns the log roll result of every region server that took part in the log roll that happened
+   * between reading {@code previousLogRolls} and {@code latestLogRolls}. A region server that did
+   * not take part (for example because it is offline) keeps its old roll result, which is never
+   * removed, so it is recognized by its roll result not changing.
+   * @param previousLogRolls roll results by host, read before the log roll
+   * @param latestLogRolls   roll results by host, read after the log roll
+   * @return roll results by host, for the hosts that took part in the log roll
+   */
+  public static Map<String, Long> getRolledHosts(Map<String, Long> previousLogRolls,
+    Map<String, Long> latestLogRolls) {
+    return latestLogRolls.entrySet().stream()
+      .filter(entry -> !entry.getValue().equals(previousLogRolls.get(entry.getKey())))
+      .collect(Collectors.toMap(Entry::getKey, Entry::getValue));
+  }
+
+  /**
+   * Computes the per-host log boundaries stored by a backup that has no previous boundaries to
+   * carry forward, such as a full backup. See
+   * {@link #computeLogBoundaries(Map, Map, Set, Collection, Collection)}.
+   */
+  public static Map<String, Long> computeLogBoundaries(Map<String, Long> rolledHosts,
+    Collection<String> coveredLogs, Collection<String> pendingLogs) throws IOException {
+    return computeLogBoundaries(rolledHosts, Collections.emptyMap(), Collections.emptySet(),
+      coveredLogs, pendingLogs);
+  }
+
+  /**
+   * Computes the per-host log boundaries stored by a backup. Everything up to a host's boundary is
+   * covered by backups, so later incremental backups only include that host's logs that are newer.
+   * <ul>
+   * <li>A host that took part in the backup's log roll gets its roll result.</li>
+   * <li>Any other host gets the creation time of its newest covered log, capped to just below its
+   * oldest pending log, so that pending logs are included in a later backup.</li>
+   * <li>A host without covered or pending logs keeps its previous boundary while it still has logs,
+   * and otherwise gets no boundary.</li>
+   * </ul>
+   * Capping is needed because a host's logs can still be pending while some of its newer logs are
+   * already covered, for example when a dead server's logs are split and archived out of order. As
+   * a result, the next backup includes the covered logs that are newer than the cap a second time:
+   * losing the pending logs is worse than repeating edits that are already backed up. A host is
+   * also kept while any of its logs are pending, even if none are covered, because without a
+   * boundary the next backup would treat it as unknown and skip its older logs. For the same reason
+   * a host keeps its previous boundary while it still has logs: without it, the next backup would
+   * include its logs that are already covered, which can bring back deleted data.
+   * @param rolledHosts        roll results of the hosts that took part in the log roll
+   * @param previousBoundaries boundaries stored by the previous backup
+   * @param hostsWithLogs      hosts that still have logs, whether or not this backup includes them
+   * @param coveredLogs        logs whose edits are included in the backup
+   * @param pendingLogs        logs whose edits are not to be included in the backup
+   * @return boundaries by host
+   */
+  public static Map<String, Long> computeLogBoundaries(Map<String, Long> rolledHosts,
+    Map<String, Long> previousBoundaries, Set<String> hostsWithLogs, Collection<String> coveredLogs,
+    Collection<String> pendingLogs) throws IOException {
+    Map<String, Long> otherHosts = new HashMap<>();
+    for (String log : coveredLogs) {
+      Path path = new Path(log);
+      String host = parseHostNameFromLogFile(path);
+      if (host != null && !rolledHosts.containsKey(host)) {
+        otherHosts.merge(host, getCreationTime(path), Math::max);
+      }
+    }
+    for (String log : pendingLogs) {
+      Path path = new Path(log);
+      String host = parseHostNameFromLogFile(path);
+      if (host != null && !rolledHosts.containsKey(host)) {
+        otherHosts.merge(host, getCreationTime(path) - 1, Math::min);
+      }
+    }
+    Map<String, Long> boundaries = new HashMap<>(rolledHosts);
+    boundaries.putAll(otherHosts);
+    for (Entry<String, Long> previous : previousBoundaries.entrySet()) {
+      if (hostsWithLogs.contains(previous.getKey())) {
+        boundaries.putIfAbsent(previous.getKey(), previous.getValue());
+      }
+    }
+    return boundaries;
   }
 
   /**
@@ -323,6 +438,22 @@ public final class BackupUtils {
   }
 
   /**
+   * Get the min value for all the Values a map.
+   * @param map map
+   * @return the min value
+   */
+  public static <T> Long getMinValue(Map<T, Long> map) {
+    Long minTimestamp = null;
+    if (map != null) {
+      ArrayList<Long> timestampList = new ArrayList<>(map.values());
+      Collections.sort(timestampList);
+      // The min among all the RS log timestamps will be kept in backup system table table.
+      minTimestamp = timestampList.get(0);
+    }
+    return minTimestamp;
+  }
+
+  /**
    * Parses host name:port from archived WAL path
    * @param p path
    * @return host name
@@ -334,14 +465,14 @@ public final class BackupUtils {
     }
     Path parent = p.getParent();
     if (parent != null && ServerName.isFullServerName(parent.getName())) {
-      return ServerName.valueOf(parent.getName()).getAddress().toString();
+      return toHostKey(ServerName.valueOf(parent.getName()).getAddress().toString());
     }
     try {
       String urlDecodedName = URLDecoder.decode(p.getName(), "UTF8");
       Iterable<String> nameSplitsOnComma = Splitter.on(",").split(urlDecodedName);
       String host = Iterables.get(nameSplitsOnComma, 0);
       String port = Iterables.get(nameSplitsOnComma, 1);
-      return host + ":" + port;
+      return toHostKey(host + ":" + port);
     } catch (Exception e) {
       LOG.warn("Skip log file (can't parse): {}", p);
       return null;
@@ -410,16 +541,28 @@ public final class BackupUtils {
     }
   }
 
-  private static void cleanupTargetDir(BackupInfo backupInfo, Configuration conf) {
-    try {
-      // clean up the data at target directory
-      LOG.debug("Trying to cleanup up target dir : " + backupInfo.getBackupId());
-      String targetDir = backupInfo.getBackupRootDir();
-      if (targetDir == null) {
-        LOG.warn("No target directory specified for " + backupInfo.getBackupId());
-        return;
-      }
+  /**
+   * Delete the data of a backup from its target directory.
+   * @throws IOException if the backup completion marker could not be removed. In that case no data
+   *                     is deleted and the caller must not remove the backup's metadata.
+   */
+  private static void cleanupTargetDir(BackupInfo backupInfo, Configuration conf)
+    throws IOException {
+    // clean up the data at target directory
+    LOG.debug("Trying to cleanup up target dir : " + backupInfo.getBackupId());
+    String targetDir = backupInfo.getBackupRootDir();
+    if (targetDir == null) {
+      LOG.warn("No target directory specified for " + backupInfo.getBackupId());
+      return;
+    }
 
+    // Delete the completion marker before any data so that a partial delete never leaves a marker
+    // on a backup with missing tables. If this fails, propagate the error before any data or
+    // metadata is removed: the marker, data, and system table record all remain, which is
+    // consistent, and the delete operation can be retried.
+    HBackupFileSystem.deleteBackupCompleteMarker(conf, targetDir, backupInfo.getBackupId());
+
+    try {
       FileSystem outputFs = FileSystem.get(new Path(backupInfo.getBackupRootDir()).toUri(), conf);
 
       for (TableName table : backupInfo.getTables()) {
@@ -740,7 +883,7 @@ public final class BackupUtils {
         ServerName serverName = entry.getKey();
         long newHighestWALFilenum = entry.getValue();
 
-        String address = serverName.getAddress().toString();
+        String address = toHostKey(serverName.getAddress().toString());
         Long lastHighestWALFilenum = lastLogRollResult.get(address);
         if (lastHighestWALFilenum != null && lastHighestWALFilenum > newHighestWALFilenum) {
           LOG.warn("Won't update last roll log result for server {}: current = {}, new = {}",
@@ -755,5 +898,235 @@ public final class BackupUtils {
         }
       }
     }
+  }
+
+  /**
+   * Calculates the replication checkpoint timestamp used for continuous backup.
+   * <p>
+   * A replication checkpoint is the earliest timestamp across all region servers such that every
+   * WAL entry before that point is known to be replicated to the target system. This is essential
+   * for features like Point-in-Time Restore (PITR) and incremental backups, where we want to
+   * confidently restore data to a consistent state without missing updates.
+   * <p>
+   * The checkpoint is calculated using a combination of:
+   * <ul>
+   * <li>The start timestamps of WAL files currently being replicated for each server.</li>
+   * <li>The latest successfully replicated timestamp recorded by the replication marker chore.</li>
+   * </ul>
+   * <p>
+   * We combine these two sources to handle the following challenges:
+   * <ul>
+   * <li><b>Stale WAL start times:</b> If replication traffic is low or WALs are long-lived, the
+   * replication offset may point to the same WAL for a long time, resulting in stale timestamps
+   * that underestimate progress. This could delay PITR unnecessarily.</li>
+   * <li><b>Limitations of marker-only tracking:</b> The replication marker chore stores the last
+   * successfully replicated timestamp per region server in a system table. However, this data may
+   * become stale if the server goes offline or region ownership changes. For example, if a region
+   * initially belonged to rs1 and was later moved to rs4 due to re-balancing, rs1’s marker would
+   * persist even though it no longer holds any regions. Relying solely on these stale markers could
+   * lead to incorrect or outdated checkpoints.</li>
+   * </ul>
+   * <p>
+   * To handle these limitations, the method:
+   * <ol>
+   * <li>Verifies that the continuous backup peer exists to ensure replication is enabled.</li>
+   * <li>Retrieves WAL replication queue information for the peer, collecting WAL start times per
+   * region server. This gives us a lower bound for replication progress.</li>
+   * <li>Reads the marker chore's replicated timestamps from the backup system table.</li>
+   * <li>For servers found in both sources, if the marker timestamp is more recent than the WAL's
+   * start timestamp, we use the marker (since replication has progressed beyond the WAL).</li>
+   * <li>We discard marker entries for region servers that are not present in WAL queues, assuming
+   * those servers are no longer relevant (e.g., decommissioned or reassigned).</li>
+   * <li>The checkpoint is the minimum of all chosen timestamps — i.e., the slowest replicating
+   * region server.</li>
+   * <li>Finally, we persist the updated marker information to include any newly participating
+   * region servers.</li>
+   * </ol>
+   * <p>
+   * Note: If the replication marker chore is disabled, we fall back to using only the WAL start
+   * times. This ensures correctness but may lead to conservative checkpoint estimates during idle
+   * periods.
+   * @param conn the HBase connection
+   * @return the calculated replication checkpoint timestamp
+   * @throws IOException if reading replication queues or updating the backup system table fails
+   */
+  public static long getReplicationCheckpoint(Connection conn) throws IOException {
+    Configuration conf = conn.getConfiguration();
+    long checkpoint = EnvironmentEdgeManager.getDelegate().currentTime();
+
+    // Step 1: Ensure the continuous backup replication peer exists
+    if (!continuousBackupReplicationPeerExists(conn.getAdmin())) {
+      String msg = "Replication peer '" + CONTINUOUS_BACKUP_REPLICATION_PEER
+        + "' not found. Continuous backup not enabled.";
+      LOG.error(msg);
+      throw new IOException(msg);
+    }
+
+    // Step 2: Get all replication queues for the continuous backup peer
+    ReplicationQueueStorage queueStorage =
+      ReplicationStorageFactory.getReplicationQueueStorage(conn, conf);
+
+    List<ReplicationQueueId> queueIds;
+    try {
+      queueIds = queueStorage.listAllQueueIds(CONTINUOUS_BACKUP_REPLICATION_PEER);
+    } catch (ReplicationException e) {
+      String msg = "Failed to retrieve replication queue IDs for peer '"
+        + CONTINUOUS_BACKUP_REPLICATION_PEER + "'";
+      LOG.error(msg, e);
+      throw new IOException(msg, e);
+    }
+
+    if (queueIds.isEmpty()) {
+      String msg = "Replication peer '" + CONTINUOUS_BACKUP_REPLICATION_PEER + "' has no queues. "
+        + "This may indicate that continuous backup replication is not initialized correctly.";
+      LOG.error(msg);
+      throw new IOException(msg);
+    }
+
+    // Step 3: Build a map of ServerName -> WAL start timestamp (lowest seen per server)
+    Map<ServerName, Long> serverToCheckpoint = new HashMap<>();
+    for (ReplicationQueueId queueId : queueIds) {
+      Map<String, ReplicationGroupOffset> offsets;
+      try {
+        offsets = queueStorage.getOffsets(queueId);
+      } catch (ReplicationException e) {
+        String msg = "Failed to fetch WAL offsets for replication queue: " + queueId;
+        LOG.error(msg, e);
+        throw new IOException(msg, e);
+      }
+
+      for (ReplicationGroupOffset offset : offsets.values()) {
+        String walFile = offset.getWal();
+        long ts = AbstractFSWALProvider.getTimestamp(walFile); // WAL creation time
+        ServerName server = queueId.getServerName();
+        // Store the minimum timestamp per server (ts - 1 to avoid edge boundary issues)
+        serverToCheckpoint.merge(server, ts - 1, Math::min);
+      }
+    }
+
+    // Step 4: If replication markers are enabled, overlay fresher timestamps from backup system
+    // table
+    boolean replicationMarkerEnabled =
+      conf.getBoolean(REPLICATION_MARKER_ENABLED_KEY, REPLICATION_MARKER_ENABLED_DEFAULT);
+    if (replicationMarkerEnabled) {
+      try (BackupSystemTable backupSystemTable = new BackupSystemTable(conn)) {
+        Map<ServerName, Long> markerTimestamps = backupSystemTable.getBackupCheckpointTimestamps();
+
+        for (Map.Entry<ServerName, Long> entry : markerTimestamps.entrySet()) {
+          ServerName server = entry.getKey();
+          long markerTs = entry.getValue();
+
+          // If marker timestamp is newer, override
+          if (serverToCheckpoint.containsKey(server)) {
+            long current = serverToCheckpoint.get(server);
+            if (markerTs > current) {
+              serverToCheckpoint.put(server, markerTs);
+            }
+          } else {
+            // This server is no longer active (e.g., RS moved or removed); skip
+            if (LOG.isDebugEnabled()) {
+              LOG.debug("Skipping replication marker timestamp for inactive server: {}", server);
+            }
+          }
+        }
+
+        // Step 5: Persist current server timestamps into backup system table
+        for (Map.Entry<ServerName, Long> entry : serverToCheckpoint.entrySet()) {
+          backupSystemTable.updateBackupCheckpointTimestamp(entry.getKey(), entry.getValue());
+        }
+      }
+    } else {
+      LOG.warn(
+        "Replication marker chore is disabled. Using WAL-based timestamps only for checkpoint calculation.");
+    }
+
+    // Step 6: Calculate final checkpoint as minimum timestamp across all active servers
+    for (long ts : serverToCheckpoint.values()) {
+      checkpoint = Math.min(checkpoint, ts);
+    }
+
+    return checkpoint;
+  }
+
+  private static boolean continuousBackupReplicationPeerExists(Admin admin) throws IOException {
+    return admin.listReplicationPeers().stream()
+      .anyMatch(peer -> peer.getPeerId().equals(CONTINUOUS_BACKUP_REPLICATION_PEER));
+  }
+
+  /**
+   * Convert dayInMillis to "yyyy-MM-dd" format
+   */
+  public static String formatToDateString(long dayInMillis) {
+    SimpleDateFormat dateFormat = new SimpleDateFormat(DATE_FORMAT);
+    dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+    return dateFormat.format(new Date(dayInMillis));
+  }
+
+  /**
+   * Fetches bulkload filepaths based on the given time range from backup WAL directory.
+   */
+  public static List<Path> collectBulkFiles(Connection conn, TableName sourceTable,
+    TableName targetTable, long startTime, long endTime, Path restoreRootDir, List<String> walDirs)
+    throws IOException {
+
+    if (walDirs.isEmpty()) {
+      String walBackupDir = conn.getConfiguration().get(CONF_CONTINUOUS_BACKUP_WAL_DIR);
+      if (Strings.isNullOrEmpty(walBackupDir)) {
+        throw new IOException(
+          "WAL backup directory is not configured " + CONF_CONTINUOUS_BACKUP_WAL_DIR);
+      }
+      Path walDirPath = new Path(walBackupDir);
+      walDirs =
+        BackupUtils.getValidWalDirs(conn.getConfiguration(), walDirPath, startTime, endTime);
+    }
+
+    if (walDirs.isEmpty()) {
+      LOG.warn("No valid WAL directories found for range {} - {}. Skipping bulk-file collection.",
+        startTime, endTime);
+      return Collections.emptyList();
+    }
+
+    LOG.info(
+      "Starting WAL bulk-file collection for source: {}, target: {}, time range: {} - {}, WAL "
+        + "backup dir: {}, restore root: {}",
+      sourceTable, targetTable, startTime, endTime, walDirs, restoreRootDir);
+    String walDirsCsv = String.join(",", walDirs);
+
+    return BulkFilesCollector.collectFromWalDirs(HBaseConfiguration.create(conn.getConfiguration()),
+      walDirsCsv, restoreRootDir, sourceTable, targetTable, startTime, endTime);
+  }
+
+  /**
+   * Fetches valid WAL directories based on the given time range.
+   */
+  public static List<String> getValidWalDirs(Configuration conf, Path walBackupDir, long startTime,
+    long endTime) throws IOException {
+    FileSystem backupFs = FileSystem.get(walBackupDir.toUri(), conf);
+    FileStatus[] dayDirs = backupFs.listStatus(new Path(walBackupDir, WALS_DIR));
+
+    List<String> validDirs = new ArrayList<>();
+    SimpleDateFormat dateFormat = new SimpleDateFormat(DATE_FORMAT);
+    dateFormat.setTimeZone(TimeZone.getTimeZone(ZoneOffset.UTC));
+
+    for (FileStatus dayDir : dayDirs) {
+      if (!dayDir.isDirectory()) {
+        continue; // Skip files, only process directories
+      }
+
+      String dirName = dayDir.getPath().getName();
+      try {
+        Date dirDate = dateFormat.parse(dirName);
+        long dirStartTime = dirDate.getTime(); // Start of that day (00:00:00)
+        long dirEndTime = dirStartTime + ONE_DAY_IN_MILLISECONDS - 1; // End time of day (23:59:59)
+
+        // Check if this day's WAL files overlap with the required time range
+        if (dirEndTime >= startTime && dirStartTime <= endTime) {
+          validDirs.add(dayDir.getPath().toString());
+        }
+      } catch (ParseException e) {
+        LOG.warn("Skipping invalid directory name: {}", dirName, e);
+      }
+    }
+    return validDirs;
   }
 }
