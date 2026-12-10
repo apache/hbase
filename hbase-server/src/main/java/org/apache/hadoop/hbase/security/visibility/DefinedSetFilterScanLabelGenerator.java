@@ -79,17 +79,9 @@ public class DefinedSetFilterScanLabelGenerator implements ScanLabelGenerator {
         droppedLabels.add(label);
       }
     }
-    if (!droppedLabels.isEmpty()) {
-      StringBuilder sb = new StringBuilder();
-      sb.append("Dropping invalid authorizations requested by user ");
-      sb.append(userName);
-      sb.append(": [ ");
-      for (String label : droppedLabels) {
-        sb.append(label);
-        sb.append(' ');
-      }
-      sb.append(']');
-      LOG.warn(sb.toString());
+    if (!droppedLabels.isEmpty() && LOG.isDebugEnabled()) {
+      LOG.debug("Dropping invalid authorizations requested by user {}: {}", userName,
+        VisibilityUtils.labelsForLogging(droppedLabels));
     }
     return passedLabels;
   }
