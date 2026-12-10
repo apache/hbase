@@ -24,6 +24,7 @@ import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
+import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.conf.ConfigKey;
 import org.apache.hadoop.hbase.regionserver.BloomType;
@@ -153,5 +154,65 @@ public class TestTableDescriptorChecker {
       t.setColumnFamily(cf.build());
       TableDescriptorChecker.sanityCheck(conf, t.build());
     }
+  }
+
+  private static TableDescriptorBuilder newTableWithReplication(int regionReplication) {
+    return TableDescriptorBuilder.newBuilder(TableName.valueOf("test"))
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of("cf"))
+      .setRegionReplication(regionReplication);
+  }
+
+  @Test
+  public void testRegionReplicationAboveConfiguredMaximumIsRejected() throws IOException {
+    Configuration conf = new Configuration();
+    conf.setInt(TableDescriptorChecker.MASTER_MAX_REGION_REPLICATION, 3);
+
+    // Replication equal to the configured maximum is accepted.
+    TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(3).build());
+
+    // Replication above the configured maximum is rejected.
+    assertThrows(DoNotRetryIOException.class,
+      () -> TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(4).build()));
+  }
+
+  @Test
+  public void testRegionReplicationMaximumIgnoresDescriptorOverride() throws IOException {
+    Configuration conf = new Configuration();
+    conf.setInt(TableDescriptorChecker.MASTER_MAX_REGION_REPLICATION, 3);
+
+    // Table descriptor overrides cannot raise the server configured ceiling.
+    TableDescriptorBuilder t = newTableWithReplication(4)
+      .setValue(TableDescriptorChecker.MASTER_MAX_REGION_REPLICATION, "100");
+    assertThrows(DoNotRetryIOException.class,
+      () -> TableDescriptorChecker.sanityCheck(conf, t.build()));
+  }
+
+  @Test
+  public void testRegionReplicationMaximumBypassedWhenSanityChecksDisabled() throws IOException {
+    Configuration conf = new Configuration();
+    conf.setInt(TableDescriptorChecker.MASTER_MAX_REGION_REPLICATION, 3);
+
+    // Disabling sanity checks in the table descriptor turns ceiling violations into warnings.
+    TableDescriptor td = newTableWithReplication(4)
+      .setValue(TableDescriptorChecker.TABLE_SANITY_CHECKS, Boolean.FALSE.toString()).build();
+    TableDescriptorChecker.sanityCheck(conf, td);
+
+    // Disabling sanity checks in server configuration also turns ceiling violations into warnings.
+    conf.setBoolean(TableDescriptorChecker.TABLE_SANITY_CHECKS, false);
+    TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(4).build());
+  }
+
+  @Test
+  public void testRegionReplicationMaximumDefaultAndDisabled() throws IOException {
+    // Default ceiling permits up to DEFAULT_MASTER_MAX_REGION_REPLICATION replicas.
+    Configuration conf = new Configuration();
+    int max = TableDescriptorChecker.DEFAULT_MASTER_MAX_REGION_REPLICATION;
+    TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(max).build());
+    assertThrows(DoNotRetryIOException.class,
+      () -> TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(max + 1).build()));
+
+    // Non-positive values disable the ceiling.
+    conf.setInt(TableDescriptorChecker.MASTER_MAX_REGION_REPLICATION, 0);
+    TableDescriptorChecker.sanityCheck(conf, newTableWithReplication(max + 1).build());
   }
 }
