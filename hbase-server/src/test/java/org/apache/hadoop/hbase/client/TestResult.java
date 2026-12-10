@@ -41,6 +41,7 @@ import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellComparator;
 import org.apache.hadoop.hbase.CellScanner;
 import org.apache.hadoop.hbase.CellUtil;
+import org.apache.hadoop.hbase.IndividualBytesFieldCell;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.Tag;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
@@ -259,6 +260,17 @@ public class TestResult {
     // these are different (HBASE-4800)
     Exception x = assertThrows(Exception.class, () -> Result.compareResults(r1, r2));
     assertThat(x.getMessage(), startsWith("This result was different:"));
+  }
+
+  @Test
+  public void testCompareResultsWithDistinctCellInstances() throws Exception {
+    Cell first =
+      new IndividualBytesFieldCell(row, family, qual, 1L, KeyValue.Type.Put, 0L, value, null);
+    Cell second =
+      new IndividualBytesFieldCell(row, family, qual, 1L, KeyValue.Type.Put, 0L, value, null);
+
+    Result.compareResults(Result.create(new Cell[] { first }),
+      Result.create(new Cell[] { second }));
   }
 
   @Test
