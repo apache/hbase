@@ -99,6 +99,22 @@ public class TestRegistryEndpointsRefresher {
   }
 
   @Test
+  public void testDefaultInitialDelay() throws InterruptedException {
+    // With initial delay unset, the default delay is one-tenth of the 10-second refresh interval.
+    conf.setLong(INTERVAL_SECS_CONFIG_NAME, 10);
+    conf.setLong(MIN_INTERVAL_SECS_CONFIG_NAME, 0);
+    long startTime = EnvironmentEdgeManager.currentTime();
+    refresher = RegistryEndpointsRefresher.create(conf, INITIAL_DELAY_SECS_CONFIG_NAME,
+      INTERVAL_SECS_CONFIG_NAME, MIN_INTERVAL_SECS_CONFIG_NAME, this::refresh);
+    Waiter.waitFor(conf, 5000, () -> refreshCallCounter.get() == 1);
+    long firstRefreshDelayMs = callTimestamps.get(0) - startTime;
+    assertTrue(firstRefreshDelayMs >= 900, String.valueOf(firstRefreshDelayMs));
+    // Confirm no second refresh fires within the 10-second periodic interval.
+    Thread.sleep(3000);
+    assertEquals(1, refreshCallCounter.get());
+  }
+
+  @Test
   public void testPeriodicMasterEndPointRefresh() {
     // Refresh every 1 second.
     createRefresher(1, 1, 0);
