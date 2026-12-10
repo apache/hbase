@@ -19,10 +19,12 @@ package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import org.apache.hadoop.conf.Configuration;
@@ -120,6 +122,38 @@ public class TestConnectionRegistryUriParsing {
     assertEquals("server1:123,server2:456,server3:789",
       conf.get(HConstants.CLIENT_ZOOKEEPER_QUORUM));
     assertEquals("/root/path", conf.get(HConstants.ZOOKEEPER_ZNODE_PARENT));
+  }
+
+  @Test
+  public void testParseZkTrailingSlash() throws Exception {
+    ConnectionRegistryFactory.create(new URI("hbase+zk://server1:123/root/path/"), conf, user);
+    assertEquals(1, mockedZkRegistry.constructed().size());
+    Configuration conf = (Configuration) args.get(0);
+    assertEquals("/root/path", conf.get(HConstants.ZOOKEEPER_ZNODE_PARENT));
+  }
+
+  @Test
+  public void testRejectZkNoParent() throws Exception {
+    for (String uri : new String[] { "hbase+zk://server1:123", "hbase+zk://server1:123/",
+      "hbase+zk://server1:123//", "hbase+zk://server1:123?a=1" }) {
+      assertThrows(IOException.class,
+        () -> ConnectionRegistryFactory.create(new URI(uri), conf, user), uri);
+    }
+    assertEquals(0, mockedZkRegistry.constructed().size());
+  }
+
+  @Test
+  public void testRejectZkNoQuorum() throws Exception {
+    assertThrows(IOException.class,
+      () -> ConnectionRegistryFactory.create(new URI("hbase+zk:///root"), conf, user));
+    assertEquals(0, mockedZkRegistry.constructed().size());
+  }
+
+  @Test
+  public void testRejectRpcNoBootstrapNodes() throws Exception {
+    assertThrows(IOException.class,
+      () -> ConnectionRegistryFactory.create(new URI("hbase+rpc:///"), conf, user));
+    assertEquals(0, mockedRpcRegistry.constructed().size());
   }
 
   @Test
