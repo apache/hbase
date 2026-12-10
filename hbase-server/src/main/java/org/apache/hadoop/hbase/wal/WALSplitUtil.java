@@ -559,36 +559,43 @@ public final class WALSplitUtil {
   }
 
   /**
-   * Return path to recovered.hfiles directory of the region's column family: e.g.
-   * /hbase/some_table/2323432434/cf/recovered.hfiles/. This method also ensures existence of
-   * recovered.hfiles directory under the region's column family, creating it if necessary.
-   * @param rootFS            the root file system
-   * @param conf              configuration
-   * @param tableName         the table name
-   * @param encodedRegionName the encoded region name
-   * @param familyName        the column family name
-   * @return Path to recovered.hfiles directory of the region's column family.
-   */
-  static Path tryCreateRecoveredHFilesDir(FileSystem rootFS, Configuration conf,
-    TableName tableName, String encodedRegionName, String familyName) throws IOException {
-    Path rootDir = CommonFSUtils.getRootDir(conf);
-    Path regionDir = FSUtils.getRegionDirFromTableDir(CommonFSUtils.getTableDir(rootDir, tableName),
-      encodedRegionName);
-    Path dir = getRecoveredHFilesDir(regionDir, familyName);
-    if (!rootFS.exists(dir) && !rootFS.mkdirs(dir)) {
-      LOG.warn("mkdir failed on {}, region {}, column family {}", dir, encodedRegionName,
-        familyName);
-    }
-    return dir;
-  }
-
-  /**
    * @param regionDir  This regions directory in the filesystem
    * @param familyName The column family name
    * @return The directory that holds recovered hfiles for the region's column family
    */
   private static Path getRecoveredHFilesDir(final Path regionDir, String familyName) {
     return new Path(new Path(regionDir, familyName), HConstants.RECOVERED_HFILES_DIR);
+  }
+
+  /**
+   * Return the temp directory used to write recovered hfiles during WAL splitting. HFiles are
+   * written here first and renamed into {@code recovered.hfiles/} only after they are fully
+   * written, so a crash mid-write never leaves a partial file in the final directory.
+   * <p>
+   * The WAL file name is included as a subdirectory to isolate each splitting session, preventing
+   * concurrent clients from interfering with each other's temp files.
+   * @param regionDir   This regions directory in the filesystem
+   * @param familyName  The column family name
+   * @param walFileName WAL file name used as a unique session identifier in the temp dir path
+   * @return Path to the temp directory (e.g.
+   *         {@code <region>/<cf>/recovered.hfiles.tmp/<walFileName>/})
+   */
+  static Path getRecoveredHFilesTmpDir(final Path regionDir, String familyName,
+    String walFileName) {
+    return new Path(new Path(new Path(regionDir, familyName),
+      HConstants.RECOVERED_HFILES_DIR + ".tmp"), walFileName);
+  }
+
+  /**
+   * Compute the final path for a recovered HFile that has been fully written to the temp directory.
+   * @param regionDir  This regions directory in the filesystem
+   * @param familyName The column family name
+   * @param fileName   The HFile name
+   * @return the path under {@code recovered.hfiles/} for the given file name
+   */
+  static Path getCompletedRecoveredHFilePath(final Path regionDir, String familyName,
+    String fileName) {
+    return new Path(getRecoveredHFilesDir(regionDir, familyName), fileName);
   }
 
   public static FileStatus[] getRecoveredHFiles(final FileSystem rootFS, final Path regionDir,

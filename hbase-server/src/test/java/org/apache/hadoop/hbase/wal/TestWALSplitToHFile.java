@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.wal;
 import static org.apache.hadoop.hbase.regionserver.wal.AbstractTestWALReplay.addRegionEdits;
 import static org.apache.hadoop.hbase.wal.WALSplitter.WAL_SPLIT_TO_HFILE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -286,6 +287,48 @@ public class TestWALSplitToHFile {
       assertNotNull(files);
       assertEquals(1, files.length);
       assertTrue(files[0].getPath().getName().contains("corrupt"));
+    }
+  }
+
+  @Test
+  public void testRecoveredHFileWrittenViaTempDir() throws Exception {
+    Pair<TableDescriptor, RegionInfo> pair = setupTableAndRegion();
+    TableDescriptor td = pair.getFirst();
+    RegionInfo ri = pair.getSecond();
+
+    WAL wal = createWAL(this.conf, rootDir, logName);
+    HRegion region = HRegion.openHRegion(this.conf, this.fs, rootDir, ri, td, wal);
+    writeData(td, region);
+
+    // Now close the region without flush
+    region.close(true);
+    wal.shutdown();
+    // split the log
+    WALSplitter.split(rootDir, logDir, oldLogDir, FileSystem.get(this.conf), this.conf, wals);
+
+    // The recovered hfiles should be in recovered.hfiles/, with no file left behind in the temp
+    // dir, and the region should reopen with the recovered data intact.
+    Path regionDir =
+      new Path(CommonFSUtils.getTableDir(rootDir, td.getTableName()), ri.getEncodedName());
+    for (ColumnFamilyDescriptor cfd : td.getColumnFamilies()) {
+      String familyName = cfd.getNameAsString();
+      FileStatus[] files = WALSplitUtil.getRecoveredHFiles(this.fs, regionDir, familyName);
+      assertNotNull(files);
+      assertTrue(files.length > 0);
+      Path tmpParent =
+        new Path(new Path(regionDir, familyName), HConstants.RECOVERED_HFILES_DIR + ".tmp");
+      if (fs.exists(tmpParent)) {
+        assertFalse(fs.listFiles(tmpParent, true).hasNext(),
+          "no recovered hfile should be left in the temp dir " + tmpParent);
+      }
+    }
+
+    WAL wal2 = createWAL(this.conf, rootDir, logName);
+    HRegion region2 = HRegion.openHRegion(this.conf, this.fs, rootDir, ri, td, wal2);
+    Result result2 = region2.get(new Get(ROW));
+    assertEquals(td.getColumnFamilies().length, result2.size());
+    for (ColumnFamilyDescriptor cfd : td.getColumnFamilies()) {
+      assertTrue(Bytes.equals(VALUE1, result2.getValue(cfd.getName(), QUALIFIER)));
     }
   }
 
