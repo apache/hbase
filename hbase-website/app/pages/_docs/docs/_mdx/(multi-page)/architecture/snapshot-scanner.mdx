@@ -11,6 +11,10 @@ snapshot HFiles.
 
 To read HFiles directly, the user must have sufficient permissions to access snapshots or in-place HBase HFiles.
 
+Reading HFiles directly does not go through the RegionServer, so it is not subject to visibility labels
+or cell ACLs. Those checks are applied only by the RegionServer when it serves a read. A user who can
+read the HFiles of a table can read every cell in them, whatever its visibility expression or cell ACL.
+
 ## TableSnapshotScanner
 
 TableSnapshotScanner provides a means for running a single client-side scan over snapshot files.
@@ -78,6 +82,15 @@ See the design doc in [HBASE-18659](https://issues.apache.org/jira/browse/HBASE-
   fs.permissions.umask-mode = 027
   ```
 
+  The feature makes the HBase root, data, archive, MOB, temporary, and snapshot directories
+  traversable by all users (mode 751 by default). Files and directories below them are then
+  protected only by the permissions they were created with, so the umask must remove all
+  permissions for "other".
+  Set it on the Master, the RegionServers, and any other process that writes under the HBase root
+  directory. With a wider umask, such as the Hadoop default of 022, files below these directories
+  become readable by any HDFS user. The Master logs an error at startup when its own effective
+  umask leaves permissions for "other".
+
 - Add master coprocessor, please make sure the SnapshotScannerHDFSAclController is configured after AccessController
 
   ```
@@ -110,3 +123,4 @@ There are some limitations for this feature:
   The 32 entries include four fixed users for each directory or file: owner, group, other, and mask. For a directory, the four users contain 8 ACL entries(access and default) and for a file, the four users contain 4 ACL entries(access). This means there are 24 ACL entries left for named users or groups.  
    Based on this limitation, we can only sync up to 12 HBase granted users' ACLs. This means, if a table enables this feature, then the total users with table, namespace of this table, global READ permission should not be greater than 12.
 - There are some cases that this coprocessor has not handled or could not handle, so the user HDFS ACLs are not synced normally. It will not make a reference link to another hfile of other tables.
+- Users granted read access to the HFiles of a table can read all cells in them. Visibility labels and cell ACLs are not applied when HFiles are read directly. Do not set `hbase.acl.sync.to.hdfs.enable` on a table that relies on visibility labels or cell ACLs to restrict reads.
