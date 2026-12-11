@@ -34,9 +34,11 @@ import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.CellComparatorImpl;
 import org.apache.hadoop.hbase.ExtendedCell;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.PrivateCellUtil;
 import org.apache.hadoop.hbase.io.compress.Compression;
+import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.CorruptHFileException;
 import org.apache.hadoop.hbase.io.hfile.HFile;
@@ -342,6 +344,49 @@ public class TestEncodedBlockFirstKey {
         CorruptHFileException e =
           assertThrows(CorruptHFileException.class, () -> scanner.seekBefore(last));
         assertTrue(e.getMessage().contains("row length 30000"), e.getMessage());
+        assertTrue(e.getMessage().contains(path.getName()), e.getMessage());
+      }
+    }
+  }
+
+  /**
+   * Verifies that {@link HFileScanner#seekBefore} reports a block that ends inside its first key as
+   * a {@link CorruptHFileException} with file context.
+   */
+  @Test
+  public void testReaderReportsBlockEndingInFirstKey(TestInfo testInfo) throws IOException {
+    KeyValue last = new KeyValue(Bytes.toBytes("zz"), FAMILY, QUALIFIER, 1L, VALUE);
+    for (DataBlockEncoding encoding : new DataBlockEncoding[] { DataBlockEncoding.PREFIX,
+      DataBlockEncoding.FAST_DIFF }) {
+      Path path = new Path(TEST_UTIL.getDataTestDir(testInfo.getTestMethod().get().getName()),
+        encoding.name());
+      HFileContext context = new HFileContextBuilder().withDataBlockEncoding(encoding)
+        .withChecksumType(ChecksumType.NULL).withIncludesTags(false).build();
+      CacheConfig cacheConf = new CacheConfig(conf);
+      try (HFile.Writer writer = HFile.getWriterFactory(conf, cacheConf).withPath(fs, path)
+        .withFileContext(context).create()) {
+        writer.append(FIRST);
+        writer.append(last);
+      }
+      byte[] file = new byte[(int) fs.getFileStatus(path).getLen()];
+      try (FSDataInputStream in = fs.open(path)) {
+        in.readFully(file);
+      }
+      // The data block is the first block of the file. Turn everything from the key length of
+      // its first cell to the end of the block into a variable length integer that never ends.
+      int blockEnd = HConstants.HFILEBLOCK_HEADER_SIZE + Bytes.toInt(file, BlockType.MAGIC_LENGTH);
+      int keyLengthOffset = HConstants.HFILEBLOCK_HEADER_SIZE + DataBlockEncoding.ID_SIZE
+        + Bytes.SIZEOF_INT + (encoding == DataBlockEncoding.FAST_DIFF ? Bytes.SIZEOF_BYTE : 0);
+      assertTrue(keyLengthOffset < blockEnd && blockEnd < file.length, encoding.name());
+      Arrays.fill(file, keyLengthOffset, blockEnd, (byte) 0xff);
+      try (FSDataOutputStream out = fs.create(path, true)) {
+        out.write(file);
+      }
+      try (HFile.Reader reader = HFile.createReader(fs, path, cacheConf, true, conf);
+        HFileScanner scanner = reader.getScanner(conf, false, false)) {
+        CorruptHFileException e =
+          assertThrows(CorruptHFileException.class, () -> scanner.seekBefore(last));
+        assertTrue(e.getMessage().contains("the block ends inside its first key"), e.getMessage());
         assertTrue(e.getMessage().contains(path.getName()), e.getMessage());
       }
     }

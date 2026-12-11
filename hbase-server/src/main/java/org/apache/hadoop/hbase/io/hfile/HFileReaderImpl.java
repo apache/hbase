@@ -23,6 +23,7 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import java.io.DataInput;
 import java.io.IOException;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Optional;
@@ -717,11 +718,15 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       ExtendedCell firstKey;
       try {
         firstKey = getFirstKeyCellInBlock(seekToBlock);
-      } catch (IllegalArgumentException e) {
-        // Translate corrupt first-key validation failure into CorruptHFileException.
+      } catch (IllegalArgumentException | BufferUnderflowException e) {
+        // Translate corrupt first-key validation failure into CorruptHFileException. A block that
+        // ends before the end of its first key is reported the same way.
         releaseIfNotCurBlock(seekToBlock);
-        throw new CorruptHFileException(e.getMessage() + ", block offset=" + seekToBlock.getOffset()
-          + ", path=" + reader.getPath(), e);
+        String problem = e instanceof BufferUnderflowException
+          ? "Corrupt data block: the block ends inside its first key"
+          : e.getMessage();
+        throw new CorruptHFileException(
+          problem + ", block offset=" + seekToBlock.getOffset() + ", path=" + reader.getPath(), e);
       }
       if (PrivateCellUtil.compareKeyIgnoresMvcc(reader.getComparator(), firstKey, key) >= 0) {
         long previousBlockOffset = seekToBlock.getPrevBlockOffset();
