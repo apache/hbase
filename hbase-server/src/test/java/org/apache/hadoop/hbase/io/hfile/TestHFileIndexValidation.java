@@ -43,6 +43,9 @@ import org.apache.hadoop.hbase.io.hfile.HFileBlockIndex.BlockIndexReader;
 import org.apache.hadoop.hbase.io.hfile.NoOpIndexBlockEncoder.NoOpEncodedSeeker;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.nio.SingleByteBuff;
+import org.apache.hadoop.hbase.regionserver.BloomType;
+import org.apache.hadoop.hbase.regionserver.HStoreFile;
+import org.apache.hadoop.hbase.regionserver.StoreFileInfo;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -413,6 +416,39 @@ public class TestHFileIndexValidation {
       appendCells(writer);
     }
     assertOpenFails(path, "file info key of biggest cell");
+  }
+
+  /**
+   * Writes a store file whose file info declares a ROWCOL Bloom filter with the given last Bloom
+   * key.
+   */
+  private static HStoreFile storeFileWithLastBloomKey(TestInfo testInfo, byte[] lastBloomKey)
+    throws IOException {
+    Path path = new Path(new Path(ROOT_DIR, testInfo.getTestMethod().get().getName()),
+      Bytes.toHex(Bytes.toBytes(lastBloomKey.length)));
+    HFileContext context = new HFileContextBuilder().build();
+    try (HFile.Writer writer = HFile.getWriterFactory(conf, CacheConfig.DISABLED).withPath(fs, path)
+      .withFileContext(context).create()) {
+      appendCells(writer);
+      writer.appendFileInfo(HStoreFile.BLOOM_FILTER_TYPE_KEY,
+        Bytes.toBytes(BloomType.ROWCOL.toString()));
+      writer.appendFileInfo(HStoreFile.LAST_BLOOM_KEY, lastBloomKey);
+    }
+    StoreFileInfo storeFileInfo = StoreFileInfo.createStoreFileInfoForHFile(conf, fs, path, true);
+    return new HStoreFile(storeFileInfo, BloomType.ROWCOL, cacheConf);
+  }
+
+  @Test
+  public void testMalformedLastBloomKey(TestInfo testInfo) throws IOException {
+    HStoreFile valid = storeFileWithLastBloomKey(testInfo, key("row-00199"));
+    valid.initReader();
+    valid.closeStoreFile(true);
+
+    for (byte[] lastBloomKey : new byte[][] { keyWithLongRow(), new byte[] { 0, 5 } }) {
+      HStoreFile storeFile = storeFileWithLastBloomKey(testInfo, lastBloomKey);
+      CorruptHFileException e = assertThrows(CorruptHFileException.class, storeFile::initReader);
+      assertTrue(e.getMessage().contains("file info last Bloom key"), e.getMessage());
+    }
   }
 
   /**

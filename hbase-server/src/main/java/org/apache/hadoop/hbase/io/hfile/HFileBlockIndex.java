@@ -149,7 +149,7 @@ public class HFileBlockIndex {
    * Validates that a serialized {@link KeyValue} key's embedded row and family lengths fit within
    * the key slice.
    */
-  static void checkKeyStructure(byte[] key, int offset, int length, String source)
+  public static void checkKeyStructure(byte[] key, int offset, int length, String source)
     throws CorruptHFileException {
     if (length < KeyValue.KEY_INFRASTRUCTURE_SIZE) {
       throw malformedKey(source, length, -1, -1);
