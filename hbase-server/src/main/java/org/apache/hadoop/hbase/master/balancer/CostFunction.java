@@ -77,7 +77,7 @@ abstract class CostFunction {
         regionMoved(a.getToRegion(), a.getToServer(), a.getFromServer());
         break;
       default:
-        throw new RuntimeException("Uknown action:" + action.getType());
+        throw new RuntimeException("Unknown action:" + action.getType());
     }
   }
 

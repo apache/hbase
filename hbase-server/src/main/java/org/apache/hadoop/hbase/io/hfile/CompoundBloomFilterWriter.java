@@ -227,7 +227,7 @@ public class CompoundBloomFilterWriter extends CompoundBloomFilterBase
 
     @Override
     public void readFields(DataInput in) throws IOException {
-      throw new IOException("Cant read with this class.");
+      throw new IOException("Can't read with this class.");
     }
 
     /**

@@ -67,7 +67,7 @@ public class DefaultViolationPolicyEnforcement extends AbstractViolationPolicyEn
         size += getFileSize(fs, path);
       } catch (IOException e) {
         throw new SpaceLimitingException(getPolicyName(),
-          "Colud not verify length of file to bulk load: " + path, e);
+          "Could not verify length of file to bulk load: " + path, e);
       }
       if (size > sizeAvailableForBulkLoads) {
         throw new SpaceLimitingException(getPolicyName(), "Bulk load of " + paths

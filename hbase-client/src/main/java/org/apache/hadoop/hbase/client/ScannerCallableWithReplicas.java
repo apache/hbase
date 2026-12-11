@@ -268,8 +268,8 @@ class ScannerCallableWithReplicas implements RetryingCallable<Result[]> {
       // calls succeeded or failed. In all case, we stop all our tasks.
       cs.cancelAll();
     }
-    LOG.error("Imposible? Arrive at an unreachable line..."); // unreachable
-    throw new IOException("Imposible? Arrive at an unreachable line...");
+    LOG.error("Impossible? Arrive at an unreachable line..."); // unreachable
+    throw new IOException("Impossible? Arrive at an unreachable line...");
   }
 
   @SuppressWarnings("FutureReturnValueIgnored")

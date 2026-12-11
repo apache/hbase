@@ -6478,7 +6478,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     }
 
     throw new WrongRegionException(
-      exceptionMsg + payload + " targetted for region " + Bytes.toStringBinary(encodedRegionName)
+      exceptionMsg + payload + " targeted for region " + Bytes.toStringBinary(encodedRegionName)
         + " does not match this region: " + this.getRegionInfo());
   }
 

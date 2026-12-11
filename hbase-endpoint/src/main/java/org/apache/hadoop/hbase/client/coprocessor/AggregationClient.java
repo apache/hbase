@@ -327,7 +327,7 @@ public class AggregationClient implements Closeable {
           return null;
         }
       }, minCallBack);
-    log.debug("Min fom all regions is: " + minCallBack.getMinimum());
+    log.debug("Min from all regions is: " + minCallBack.getMinimum());
     return minCallBack.getMinimum();
   }
 

@@ -928,7 +928,7 @@ public class RestoreSnapshotHelper {
             tablePerm.getQualifier(), tablePerm.getActions());
         }
       } catch (Throwable e) {
-        throw new IOException("Grant acl into newly creatd table failed. snapshot: " + snapshot
+        throw new IOException("Grant acl into newly created table failed. snapshot: " + snapshot
           + ", table: " + newTableName, e);
       }
     }
