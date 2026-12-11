@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.rsgroup;
 import static org.apache.hadoop.hbase.util.Threads.sleep;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -290,6 +291,81 @@ public class TestRSGroupsAdmin2 extends TestRSGroupsBase {
 
     assertTrue(OBSERVER.preRemoveServersCalled);
     assertTrue(OBSERVER.postRemoveServersCalled);
+  }
+
+  @Test
+  public void testMoveServersWithDisabledTable() throws Exception {
+    LOG.info("testMoveServersWithDisabledTable");
+    final RSGroupInfo newGroup = addGroup(getGroupName(name.getMethodName()), 2);
+    final byte[] familyNameBytes = Bytes.toBytes("f");
+    TEST_UTIL.createMultiRegionTable(tableName, familyNameBytes, 5);
+    TEST_UTIL.waitFor(WAIT_TIMEOUT, new Waiter.Predicate<Exception>() {
+      @Override
+      public boolean evaluate() throws Exception {
+        List<String> regions = getTableRegionMap().get(tableName);
+        return regions != null && regions.size() >= 5;
+      }
+    });
+
+    // put the table into the new group and wait until all its regions are on that group's servers
+    ADMIN.setRSGroup(Sets.newHashSet(tableName), newGroup.getName());
+    TEST_UTIL.waitFor(WAIT_TIMEOUT, new Waiter.Predicate<Exception>() {
+      @Override
+      public boolean evaluate() throws Exception {
+        Map<ServerName, List<String>> serverMap = getTableServerRegionMap().get(tableName);
+        int count = 0;
+        if (serverMap != null) {
+          for (ServerName rs : serverMap.keySet()) {
+            if (newGroup.containsServer(rs.getAddress())) {
+              count += serverMap.get(rs).size();
+            }
+          }
+        }
+        return count == 5;
+      }
+    });
+
+    // pick a server of the group that hosts regions of the table, a group that contains tables
+    // must keep at least one server, so only this one is moved out
+    ServerName serverToMove = null;
+    String regionOnServerToMove = null;
+    for (ServerName server : getTableServerRegionMap().get(tableName).keySet()) {
+      if (newGroup.containsServer(server.getAddress())) {
+        serverToMove = server;
+        regionOnServerToMove = getTableServerRegionMap().get(tableName).get(server).get(0);
+        break;
+      }
+    }
+    assertNotNull(serverToMove);
+
+    ADMIN.disableTable(tableName);
+
+    // simulate a region of the disabled table whose location has not been cleared yet, e.g. the
+    // disable is still in progress or the region failed to close
+    RegionInfo region =
+      MASTER.getAssignmentManager().getRegionInfo(Bytes.toBytesBinary(regionOnServerToMove));
+    RegionStateNode rsn =
+      MASTER.getAssignmentManager().getRegionStates().getRegionStateNode(region);
+    rsn.setState(RegionState.State.OPEN);
+    rsn.setRegionLocation(serverToMove);
+    // keep the test short, the regions of a disabled table can never be moved
+    MASTER.getConfiguration().setInt(RSGroupInfoManagerImpl.FAILED_MOVE_MAX_RETRY, 2);
+    try {
+      // the regions of the disabled table must not block moving the server out of the group
+      ADMIN.moveServersToRSGroup(Sets.newHashSet(serverToMove.getAddress()),
+        RSGroupInfo.DEFAULT_GROUP);
+    } finally {
+      MASTER.getConfiguration().setInt(RSGroupInfoManagerImpl.FAILED_MOVE_MAX_RETRY,
+        RSGroupInfoManagerImpl.DEFAULT_MAX_RETRY_VALUE);
+      rsn.setState(RegionState.State.CLOSED);
+      rsn.setRegionLocation(null);
+    }
+    assertFalse(ADMIN.getRSGroup(newGroup.getName()).containsServer(serverToMove.getAddress()));
+
+    ADMIN.setRSGroup(Sets.newHashSet(tableName), RSGroupInfo.DEFAULT_GROUP);
+    ADMIN.moveServersToRSGroup(ADMIN.getRSGroup(newGroup.getName()).getServers(),
+      RSGroupInfo.DEFAULT_GROUP);
+    ADMIN.removeRSGroup(newGroup.getName());
   }
 
   @Test
