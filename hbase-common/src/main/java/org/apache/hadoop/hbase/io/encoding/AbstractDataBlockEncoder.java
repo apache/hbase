@@ -25,6 +25,8 @@ import org.apache.hadoop.hbase.ExtendedCell;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
+import org.apache.hadoop.hbase.nio.ByteBuff;
+import org.apache.hadoop.hbase.util.ByteBufferUtils;
 import org.apache.yetus.audience.InterfaceAudience;
 
 @InterfaceAudience.Private
@@ -57,6 +59,51 @@ public abstract class AbstractDataBlockEncoder implements DataBlockEncoder {
     } else {
       return new ByteBufferKeyOnlyKeyValue(key, key.position(), keyLength);
     }
+  }
+
+  /**
+   * Reads and validates the first key of an encoded block at {@code block}'s current position,
+   * checking both block bounds and the embedded row and family lengths before wrapping it as a
+   * cell.
+   * @throws IllegalArgumentException if the key slice exceeds block bounds or has malformed row or
+   *                                  family lengths
+   */
+  protected ExtendedCell readFirstKeyCell(ByteBuff block, int keyLength) {
+    if (keyLength < KeyValue.KEY_INFRASTRUCTURE_SIZE || keyLength > block.remaining()) {
+      throw corruptFirstKey(
+        "length " + keyLength + " with " + block.remaining() + " bytes left in the block");
+    }
+    ByteBuffer key = block.asSubByteBuffer(keyLength).duplicate();
+    int offset = key.position();
+    short rowLength = ByteBufferUtils.toShort(key, offset);
+    checkFirstKeyRowAndFamily(keyLength, rowLength, 0);
+    byte familyLength = ByteBufferUtils.toByte(key, offset + KeyValue.ROW_LENGTH_SIZE + rowLength);
+    checkFirstKeyRowAndFamily(keyLength, rowLength, familyLength);
+    return createFirstKeyCell(key, keyLength);
+  }
+
+  /**
+   * Validates that the row, family, and fixed key metadata fit within {@code keyLength}.
+   */
+  protected static void checkFirstKeyRowAndFamily(int keyLength, int rowLength, int familyLength) {
+    if (
+      rowLength < 0 || familyLength < 0
+        || KeyValue.KEY_INFRASTRUCTURE_SIZE + rowLength + familyLength > keyLength
+    ) {
+      throw corruptFirstKey("row length " + rowLength + " and family length " + familyLength
+        + " do not fit in key length " + keyLength);
+    }
+  }
+
+  /** Validates that the first key of a block declares a zero common prefix length. */
+  protected static void checkFirstKeyCommonPrefix(int commonLength) {
+    if (commonLength != 0) {
+      throw corruptFirstKey("common prefix length " + commonLength);
+    }
+  }
+
+  protected static IllegalArgumentException corruptFirstKey(String detail) {
+    return new IllegalArgumentException("Corrupt encoded data block: first key " + detail);
   }
 
   /**

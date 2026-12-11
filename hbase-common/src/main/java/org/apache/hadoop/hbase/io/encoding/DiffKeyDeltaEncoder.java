@@ -295,12 +295,27 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
     block.mark();
     block.position(Bytes.SIZEOF_INT);
     byte familyLength = block.get();
+    if (familyLength < 0 || familyLength > block.remaining()) {
+      throw corruptFirstKey("family length " + familyLength + " with " + block.remaining()
+        + " bytes left in the block");
+    }
     block.skip(familyLength);
     byte flag = block.get();
     int keyLength = ByteBuff.readCompressedInt(block);
     // TODO : See if we can avoid these reads as the read values are not getting used
     ByteBuff.readCompressedInt(block); // valueLength
-    ByteBuff.readCompressedInt(block); // commonLength
+    int commonLength = ByteBuff.readCompressedInt(block);
+    checkFirstKeyCommonPrefix(commonLength);
+    // Family is stored once in the block header. Remaining key bytes are row, qualifier,
+    // timestamp, and type.
+    if (
+      keyLength < KeyValue.KEY_INFRASTRUCTURE_SIZE + familyLength
+        || keyLength - familyLength - KeyValue.FAMILY_LENGTH_SIZE - KeyValue.TIMESTAMP_TYPE_SIZE
+            > block.remaining()
+    ) {
+      throw corruptFirstKey("length " + keyLength + " and family length " + familyLength + " with "
+        + block.remaining() + " bytes left in the block");
+    }
     ByteBuffer result = ByteBuffer.allocate(keyLength);
 
     // copy row
@@ -309,6 +324,7 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
     block.get(result.array(), pos, Bytes.SIZEOF_SHORT);
     pos += Bytes.SIZEOF_SHORT;
     short rowLength = result.getShort();
+    checkFirstKeyRowAndFamily(keyLength, rowLength, familyLength);
     block.get(result.array(), pos, rowLength);
     pos += rowLength;
 
@@ -326,6 +342,10 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
 
     // copy the timestamp and type
     int timestampFitInBytes = ((flag & MASK_TIMESTAMP_LENGTH) >>> SHIFT_TIMESTAMP_LENGTH) + 1;
+    if (timestampFitInBytes + Bytes.SIZEOF_BYTE > block.remaining()) {
+      throw corruptFirstKey(
+        "timestamp and type do not fit in the " + block.remaining() + " bytes left in the block");
+    }
     long timestamp = ByteBuff.readLong(block, timestampFitInBytes);
     if ((flag & FLAG_TIMESTAMP_SIGN) != 0) {
       timestamp = -timestamp;
