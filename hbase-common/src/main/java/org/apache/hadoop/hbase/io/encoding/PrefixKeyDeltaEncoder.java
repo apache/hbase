@@ -196,13 +196,21 @@ public class PrefixKeyDeltaEncoder extends BufferedDataBlockEncoder {
 
     @Override
     protected void decodeNext() {
+      decode(false);
+    }
+
+    private void decode(boolean isFirst) {
+      int prevKeyLength = isFirst ? 0 : current.keyLength;
       current.keyLength = ByteBuff.readCompressedInt(currentBuffer);
       current.valueLength = ByteBuff.readCompressedInt(currentBuffer);
       current.lastCommonPrefix = ByteBuff.readCompressedInt(currentBuffer);
       current.keyLength += current.lastCommonPrefix;
+      checkDecodedLengths(prevKeyLength, 0, 0);
       current.ensureSpaceForKey();
       currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
         current.keyLength - current.lastCommonPrefix);
+      checkKey();
+      checkValueLength();
       current.valueOffset = currentBuffer.position();
       currentBuffer.skip(current.valueLength);
       if (includesTags()) {
@@ -219,7 +227,7 @@ public class PrefixKeyDeltaEncoder extends BufferedDataBlockEncoder {
     @Override
     protected void decodeFirst() {
       currentBuffer.skip(Bytes.SIZEOF_INT);
-      decodeNext();
+      decode(true);
     }
   }
 }

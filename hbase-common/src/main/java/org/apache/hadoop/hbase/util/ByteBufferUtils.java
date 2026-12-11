@@ -1445,12 +1445,23 @@ public final class ByteBufferUtils {
    * @param sourceOffset      offset of source bytebuffer
    * @param destinationOffset offset of destination array
    * @param length            the number of bytes to copy
+   * @throws IndexOutOfBoundsException if the source range exceeds the buffer limit or the
+   *                                   destination range exceeds the array bounds
    */
   public static void copyFromBufferToArray(byte[] out, ByteBuffer in, int sourceOffset,
     int destinationOffset, int length) {
     if (in.hasArray()) {
       System.arraycopy(in.array(), sourceOffset + in.arrayOffset(), out, destinationOffset, length);
     } else if (UNSAFE_AVAIL) {
+      // Match the bounds checks performed by System.arraycopy and ByteBuffer.get on other paths.
+      if (
+        (sourceOffset | destinationOffset | length) < 0 || sourceOffset > in.limit() - length
+          || destinationOffset > out.length - length
+      ) {
+        throw new IndexOutOfBoundsException("Copy of " + length + " bytes from offset "
+          + sourceOffset + " of a buffer with limit " + in.limit() + " to offset "
+          + destinationOffset + " of an array of length " + out.length);
+      }
       UnsafeAccess.copy(in, sourceOffset, out, destinationOffset, length);
     } else {
       ByteBuffer inDup = in.duplicate();
