@@ -241,6 +241,38 @@ public class ByteBufferUtilsTestBase {
   }
 
   /**
+   * Verifies round trip encoding across 7-bit length boundaries and five byte negative values.
+   */
+  @Test
+  public void testCompressedIntBoundaries() throws IOException {
+    for (int shift = 7; shift < Integer.SIZE; shift += 7) {
+      testCompressedInt((1 << shift) - 1);
+      testCompressedInt(1 << shift);
+      testCompressedInt(-(1 << shift));
+    }
+    testCompressedInt(1);
+    testCompressedInt(-1);
+    testCompressedInt(Integer.MAX_VALUE - 1);
+    testCompressedInt(Integer.MIN_VALUE + 1);
+  }
+
+  /**
+   * Verifies that overlong 7-bit int encodings and long continuation byte runs fail with
+   * {@link IllegalStateException}.
+   */
+  @Test
+  public void testCompressedIntTooLong() {
+    assertThrows(IllegalStateException.class, () -> ByteBufferUtils.readCompressedInt(ByteBuffer
+      .wrap(new byte[] { (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x00 })));
+    assertThrows(IllegalStateException.class, () -> ByteBufferUtils.readCompressedInt(ByteBuffer
+      .wrap(new byte[] { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x01 })));
+    byte[] run = new byte[64 * 1024];
+    Arrays.fill(run, (byte) 0xFF);
+    assertThrows(IllegalStateException.class,
+      () -> ByteBufferUtils.readCompressedInt(ByteBuffer.wrap(run)));
+  }
+
+  /**
    * Test how much bytes we need to store integer.
    */
   @Test

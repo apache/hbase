@@ -424,14 +424,21 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
     return (nBytes > 0) ? nBytes : ret;
   }
 
-  /** Read integer from ByteBuff coded in 7 bits and increment position. */
+  /**
+   * Read integer from ByteBuff coded in 7 bits and increment position.
+   * @throws IllegalStateException if the encoding is longer than
+   *                               {@link ByteBufferUtils#MAX_COMPRESSED_INT_LENGTH} bytes
+   */
   public static int readCompressedInt(ByteBuff buf) {
-    byte b = buf.get();
-    if ((b & ByteBufferUtils.NEXT_BIT_MASK) != 0) {
-      return (b & ByteBufferUtils.VALUE_MASK)
-        + (readCompressedInt(buf) << ByteBufferUtils.NEXT_BIT_SHIFT);
+    int result = 0;
+    for (int i = 0; i < ByteBufferUtils.MAX_COMPRESSED_INT_LENGTH; i++) {
+      byte b = buf.get();
+      result += (b & ByteBufferUtils.VALUE_MASK) << (ByteBufferUtils.NEXT_BIT_SHIFT * i);
+      if ((b & ByteBufferUtils.NEXT_BIT_MASK) == 0) {
+        return result;
+      }
     }
-    return b & ByteBufferUtils.VALUE_MASK;
+    throw ByteBufferUtils.compressedIntTooLong(buf.position());
   }
 
   /**

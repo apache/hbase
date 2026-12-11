@@ -49,6 +49,8 @@ public final class ByteBufferUtils {
   public final static int VALUE_MASK = 0x7f;
   public final static int NEXT_BIT_SHIFT = 7;
   public final static int NEXT_BIT_MASK = 1 << 7;
+  /** Maximum encoded length in bytes of a 7-bit compressed int. */
+  public final static int MAX_COMPRESSED_INT_LENGTH = Bytes.SIZEOF_INT + 1;
   final static boolean UNSAFE_AVAIL = HBasePlatformDependent.isUnsafeAvailable();
   public final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
 
@@ -868,13 +870,30 @@ public final class ByteBufferUtils {
   /**
    * Read integer from buffer coded in 7 bits and increment position.
    * @return Read integer.
+   * @throws IllegalStateException if the encoding is longer than {@link #MAX_COMPRESSED_INT_LENGTH}
+   *                               bytes
    */
   public static int readCompressedInt(ByteBuffer buffer) {
-    byte b = buffer.get();
-    if ((b & NEXT_BIT_MASK) != 0) {
-      return (b & VALUE_MASK) + (readCompressedInt(buffer) << NEXT_BIT_SHIFT);
+    int result = 0;
+    for (int i = 0; i < MAX_COMPRESSED_INT_LENGTH; i++) {
+      byte b = buffer.get();
+      result += (b & VALUE_MASK) << (NEXT_BIT_SHIFT * i);
+      if ((b & NEXT_BIT_MASK) == 0) {
+        return result;
+      }
     }
-    return b & VALUE_MASK;
+    throw compressedIntTooLong(buffer.position());
+  }
+
+  /**
+   * Builds the exception for a corrupt 7-bit compressed int whose continuation bit remains set past
+   * {@link #MAX_COMPRESSED_INT_LENGTH} bytes.
+   * @param position buffer position immediately after the final byte read
+   */
+  public static IllegalStateException compressedIntTooLong(int position) {
+    return new IllegalStateException("Corrupt 7-bit encoded int ending at position "
+      + (position - 1) + ": continuation bit set on byte " + MAX_COMPRESSED_INT_LENGTH
+      + ", but an int occupies at most " + MAX_COMPRESSED_INT_LENGTH + " bytes");
   }
 
   /**
