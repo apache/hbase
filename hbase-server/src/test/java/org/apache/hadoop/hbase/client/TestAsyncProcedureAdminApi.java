@@ -20,12 +20,16 @@ package org.apache.hadoop.hbase.client;
 import static org.apache.hadoop.hbase.client.AsyncConnectionConfiguration.START_LOG_ERRORS_AFTER_COUNT_KEY;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.master.snapshot.SnapshotManager;
@@ -109,13 +113,18 @@ public class TestAsyncProcedureAdminApi extends TestAsyncAdminBase {
 
   @TestTemplate
   public void isProcedureFinished() throws Exception {
-    boolean failed = false;
-    try {
-      admin.isProcedureFinished("fake-signature", "fake-instance", new HashMap<>()).get();
-    } catch (Exception e) {
-      failed = true;
-    }
-    assertTrue(failed);
+    // Unregistered procedure signatures should fail immediately as nonretryable errors.
+    ExecutionException e = assertThrows(ExecutionException.class,
+      () -> admin.isProcedureFinished("fake-signature", "fake-instance", new HashMap<>()).get());
+    assertInstanceOf(DoNotRetryIOException.class, e.getCause());
+  }
+
+  @TestTemplate
+  public void testExecProcedureWithRetUnknownSignature() throws Exception {
+    // Verify execProcedureWithReturn reports unregistered signatures as nonretryable.
+    ExecutionException e = assertThrows(ExecutionException.class, () -> admin
+      .execProcedureWithReturn("fake-signature", "fake-instance", new HashMap<>()).get());
+    assertInstanceOf(DoNotRetryIOException.class, e.getCause());
   }
 
   @TestTemplate

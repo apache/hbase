@@ -110,6 +110,7 @@ import org.apache.hadoop.hbase.exceptions.DeserializationException;
 import org.apache.hadoop.hbase.filter.BinaryComparator;
 import org.apache.hadoop.hbase.filter.ByteArrayComparable;
 import org.apache.hadoop.hbase.filter.Filter;
+import org.apache.hadoop.hbase.filter.IncompatibleFilterException;
 import org.apache.hadoop.hbase.io.TimeRange;
 import org.apache.hadoop.hbase.master.RegionState;
 import org.apache.hadoop.hbase.net.Address;
@@ -1157,12 +1158,17 @@ public final class ProtobufUtil {
       TimeRange timeRange = toTimeRange(proto.getTimeRange());
       scan.setTimeRange(timeRange.getMin(), timeRange.getMax());
     }
-    if (proto.hasFilter()) {
-      FilterProtos.Filter filter = proto.getFilter();
-      scan.setFilter(ProtobufUtil.toFilter(filter));
-    }
-    if (proto.hasBatchSize()) {
-      scan.setBatch(proto.getBatchSize());
+    try {
+      if (proto.hasFilter()) {
+        FilterProtos.Filter filter = proto.getFilter();
+        scan.setFilter(ProtobufUtil.toFilter(filter));
+      }
+      if (proto.hasBatchSize()) {
+        scan.setBatch(proto.getBatchSize());
+      }
+    } catch (IncompatibleFilterException e) {
+      // Filter and batch conflicts are permanent request errors and should not be retried.
+      throw new DoNotRetryIOException(e.getMessage(), e);
     }
     if (proto.hasMaxResultSize()) {
       scan.setMaxResultSize(proto.getMaxResultSize());
