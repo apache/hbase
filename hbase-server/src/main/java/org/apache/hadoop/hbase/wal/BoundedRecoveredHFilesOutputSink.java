@@ -21,6 +21,8 @@ import static org.apache.hadoop.hbase.TableName.META_TABLE_NAME;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,14 +38,17 @@ import org.apache.hadoop.hbase.CellUtil;
 import org.apache.hadoop.hbase.ExtendedCell;
 import org.apache.hadoop.hbase.MetaCellComparator;
 import org.apache.hadoop.hbase.PrivateCellUtil;
-import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileContextBuilder;
 import org.apache.hadoop.hbase.regionserver.CellSet;
 import org.apache.hadoop.hbase.regionserver.StoreFileWriter;
 import org.apache.hadoop.hbase.regionserver.StoreUtils;
+import org.apache.hadoop.hbase.util.Addressing;
 import org.apache.hadoop.hbase.util.Bytes;
+import org.apache.hadoop.hbase.util.CommonFSUtils;
+import org.apache.hadoop.hbase.util.FSUtils;
 import org.apache.hadoop.hbase.wal.EntryBuffers.RegionEntryBuffer;
 import org.apache.hadoop.hbase.wal.WAL.Entry;
 import org.apache.yetus.audience.InterfaceAudience;
@@ -59,6 +64,7 @@ import org.slf4j.LoggerFactory;
 @InterfaceAudience.Private
 public class BoundedRecoveredHFilesOutputSink extends OutputSink {
   private static final Logger LOG = LoggerFactory.getLogger(BoundedRecoveredHFilesOutputSink.class);
+  private static final int MAX_RENAME_RETRY_COUNT = 5;
 
   private final WALSplitter walSplitter;
 
@@ -103,26 +109,80 @@ public class BoundedRecoveredHFilesOutputSink extends OutputSink {
 
     // Create a new hfile writer for each column family, write edits then close writer.
     String regionName = Bytes.toString(buffer.encodedRegionName);
+    Path regionDir = FSUtils.getRegionDirFromTableDir(
+      CommonFSUtils.getTableDir(walSplitter.rootDir, buffer.tableName), regionName);
+    // Write to a temp directory first, then rename to recovered.hfiles/ after the writer is
+    // closed. This prevents a partial hfile from being picked up by region open if the process
+    // crashes mid-write. The WAL file name and worker name are included in the temp dir path to
+    // isolate each splitting session, so concurrent workers splitting the same WAL won't interfere.
+    String walFileName = walSplitter.getFileBeingSplit().getPath().getName();
+    String workerNameComponent = getWorkerNameComponent();
     for (Map.Entry<String, CellSet<ExtendedCell>> cellsEntry : familyCells.entrySet()) {
       String familyName = cellsEntry.getKey();
-      StoreFileWriter writer = createRecoveredHFileWriter(buffer.tableName, regionName,
-        familySeqIds.get(familyName), familyName, isMetaTable);
+
+      Path tempDir = WALSplitUtil.getRecoveredHFilesTmpDir(regionDir, familyName, walFileName,
+        workerNameComponent);
+      // The session dir is owned by this worker for this WAL; remove any leftovers from a previous
+      // failed split attempt before writing fresh files.
+      if (walSplitter.rootFS.exists(tempDir) && !walSplitter.rootFS.delete(tempDir, true)) {
+        LOG.warn("Failed to delete stale temp dir {}", tempDir);
+      }
+      if (!walSplitter.rootFS.mkdirs(tempDir)) {
+        throw new IOException("Failed to create temp dir for recovered hfiles: " + tempDir);
+      }
+
+      StoreFileWriter writer = createRecoveredHFileWriter(tempDir, isMetaTable);
       LOG.trace("Created {}", writer.getPath());
       openingWritersNum.incrementAndGet();
+      Path tempFilePath;
       try {
         for (ExtendedCell cell : cellsEntry.getValue()) {
           writer.append(cell);
         }
         // Append the max seqid to hfile, used when recovery.
         writer.appendMetadata(familySeqIds.get(familyName), false);
-        regionEditsWrittenMap.compute(Bytes.toString(buffer.encodedRegionName),
-          (k, v) -> v == null ? buffer.entryBuffer.size() : v + buffer.entryBuffer.size());
-        splits.add(writer.getPath());
-        openingWritersNum.decrementAndGet();
+        tempFilePath = writer.getPath();
       } finally {
-        writer.close();
-        LOG.trace("Closed {}, edits={}", writer.getPath(), familyCells.size());
+        try {
+          writer.close();
+        } finally {
+          openingWritersNum.decrementAndGet();
+        }
       }
+
+      // The writer is closed, so the hfile is complete. Rename it into recovered.hfiles/ only now,
+      // so a crash before this point leaves the partial file in the temp dir, not the final dir.
+      Path finalPath =
+        WALSplitUtil.getCompletedRecoveredHFilePath(regionDir, familyName, tempFilePath.getName());
+      Path finalDir = finalPath.getParent();
+      try {
+        boolean renamed = false;
+        for (int i = 0; i < MAX_RENAME_RETRY_COUNT && !renamed; i++) {
+          // The recovered.hfiles dir may have been removed concurrently by a region open that
+          // already replayed an earlier split result, so (re)create it before each attempt.
+          if (!walSplitter.rootFS.exists(finalDir) && !walSplitter.rootFS.mkdirs(finalDir)) {
+            throw new IOException("Failed to create final dir for recovered hfiles: " + finalDir);
+          }
+          renamed = walSplitter.rootFS.rename(tempFilePath, finalPath);
+        }
+        if (!renamed) {
+          throw new IOException("Failed to rename recovered hfile from " + tempFilePath + " to "
+            + finalPath + " in " + MAX_RENAME_RETRY_COUNT + " retries");
+        }
+      } finally {
+        // Delete only our own temp file, then the session dir if empty. Never delete the session
+        // dir recursively here: a concurrent splitter of the same WAL may still be writing.
+        if (!walSplitter.rootFS.delete(tempFilePath, false)) {
+          LOG.debug("Temp recovered hfile {} already renamed or absent", tempFilePath);
+        }
+        if (!walSplitter.rootFS.delete(tempDir, false)) {
+          LOG.debug("Temp dir {} not empty or already removed", tempDir);
+        }
+      }
+      LOG.debug("Renamed recovered hfile {} to {}", tempFilePath, finalPath);
+      regionEditsWrittenMap.compute(Bytes.toString(buffer.encodedRegionName),
+        (k, v) -> v == null ? buffer.entryBuffer.size() : v + buffer.entryBuffer.size());
+      splits.add(finalPath);
     }
   }
 
@@ -189,14 +249,23 @@ public class BoundedRecoveredHFilesOutputSink extends OutputSink {
     return false;
   }
 
+  private String getWorkerNameComponent() {
+    if (walSplitter.rsServices == null) {
+      return "";
+    }
+    return URLEncoder.encode(
+      walSplitter.rsServices.getServerName().toShortString()
+        .replace(Addressing.HOSTNAME_PORT_SEPARATOR, ServerName.SERVERNAME_SEPARATOR),
+      StandardCharsets.UTF_8);
+  }
+
   /**
+   * @param outputDir the directory to write the HFile to (temp or final)
    * @return Returns a base HFile without compressions or encodings; good enough for recovery given
    *         hfile has metadata on how it was written.
    */
-  private StoreFileWriter createRecoveredHFileWriter(TableName tableName, String regionName,
-    long seqId, String familyName, boolean isMetaTable) throws IOException {
-    Path outputDir = WALSplitUtil.tryCreateRecoveredHFilesDir(walSplitter.rootFS, walSplitter.conf,
-      tableName, regionName, familyName);
+  private StoreFileWriter createRecoveredHFileWriter(Path outputDir, boolean isMetaTable)
+    throws IOException {
     StoreFileWriter.Builder writerBuilder =
       new StoreFileWriter.Builder(walSplitter.conf, CacheConfig.DISABLED, walSplitter.rootFS)
         .withOutputDir(outputDir);
