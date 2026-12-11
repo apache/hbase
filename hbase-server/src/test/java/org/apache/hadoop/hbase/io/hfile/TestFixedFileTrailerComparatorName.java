@@ -19,12 +19,15 @@ package org.apache.hadoop.hbase.io.hfile;
 
 import static org.apache.hadoop.hbase.io.hfile.FixedFileTrailer.createComparator;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInput;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -34,14 +37,20 @@ import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.hbase.CellComparator;
 import org.apache.hadoop.hbase.CellComparatorImpl;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.InnerStoreCellComparator;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.MetaCellComparator;
+import org.apache.hadoop.hbase.regionserver.BloomType;
+import org.apache.hadoop.hbase.regionserver.HStoreFile;
+import org.apache.hadoop.hbase.regionserver.StoreFileInfo;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.BloomFilterFactory;
 import org.apache.hadoop.hbase.util.Bytes;
+import org.apache.hadoop.hbase.util.Hash;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -56,6 +65,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.HFileProtos;
 public class TestFixedFileTrailerComparatorName {
 
   private static final int MAX_COMPARATOR_NAME_LENGTH = 128;
+
+  private static final int BLOOM_FILE_CELLS = 100;
 
   private static final AtomicInteger NOT_A_COMPARATOR_INITIALIZED = new AtomicInteger();
   private static final AtomicInteger NOT_A_COMPARATOR_CONSTRUCTED = new AtomicInteger();
@@ -72,6 +83,12 @@ public class TestFixedFileTrailerComparatorName {
     public NotAComparator() {
       NOT_A_COMPARATOR_CONSTRUCTED.incrementAndGet();
     }
+  }
+
+  /**
+   * A cell comparator that is not one of the comparators recognized in HFile metadata.
+   */
+  public static final class UnlistedComparator extends CellComparatorImpl {
   }
 
   private static final HBaseTestingUtil UTIL = new HBaseTestingUtil();
@@ -191,6 +208,88 @@ public class TestFixedFileTrailerComparatorName {
     assertEquals(0, NOT_A_COMPARATOR_INITIALIZED.get());
     assertEquals(0, NOT_A_COMPARATOR_CONSTRUCTED.get());
     fs.delete(dir, true);
+  }
+
+  @Test
+  public void testOpenStoreFileWithKnownBloomComparatorName() throws IOException {
+    Path path = writeFileWithBloomFilter("testOpenStoreFileWithKnownBloomComparatorName",
+      CellComparatorImpl.COMPARATOR);
+    Configuration conf = UTIL.getConfiguration();
+    FileSystem fs = FileSystem.getLocal(conf);
+    try (HFile.Reader reader = HFile.createReader(fs, path, conf)) {
+      DataInput meta = reader.getGeneralBloomFilterMetadata();
+      assertNotNull(meta);
+      assertNotNull(BloomFilterFactory.createFromMeta(meta, reader));
+    }
+    HStoreFile sf = new HStoreFile(StoreFileInfo.createStoreFileInfoForHFile(conf, fs, path, true),
+      BloomType.ROWCOL, new CacheConfig(conf));
+    sf.initReader();
+    try {
+      assertNotNull(sf.getReader().getGeneralBloomFilter());
+      assertEquals(BLOOM_FILE_CELLS, sf.getReader().getEntries());
+    } finally {
+      sf.closeStoreFile(true);
+    }
+    fs.delete(path.getParent(), true);
+  }
+
+  @Test
+  public void testOpenStoreFileWithUnknownBloomComparatorName() throws IOException {
+    Path path = writeFileWithBloomFilter("testOpenStoreFileWithUnknownBloomComparatorName",
+      new UnlistedComparator());
+    String name = UnlistedComparator.class.getName();
+    Configuration conf = UTIL.getConfiguration();
+    FileSystem fs = FileSystem.getLocal(conf);
+    // The name in the Bloom filter metadata is not accepted.
+    try (HFile.Reader reader = HFile.createReader(fs, path, conf)) {
+      DataInput meta = reader.getGeneralBloomFilterMetadata();
+      assertNotNull(meta);
+      IOException e =
+        assertThrows(IOException.class, () -> BloomFilterFactory.createFromMeta(meta, reader));
+      assertTrue(e.getMessage().contains(name), e.getMessage());
+    }
+    // The store file opens and is read without the Bloom filter.
+    HStoreFile sf = new HStoreFile(StoreFileInfo.createStoreFileInfoForHFile(conf, fs, path, true),
+      BloomType.ROWCOL, new CacheConfig(conf));
+    sf.initReader();
+    try {
+      assertNull(sf.getReader().getGeneralBloomFilter());
+      assertEquals(BLOOM_FILE_CELLS, sf.getReader().getEntries());
+    } finally {
+      sf.closeStoreFile(true);
+    }
+    fs.delete(path.getParent(), true);
+  }
+
+  /**
+   * Writes a store file with a ROWCOL Bloom filter whose metadata names the class of the given
+   * comparator.
+   */
+  private static Path writeFileWithBloomFilter(String testName, CellComparator bloomComparator)
+    throws IOException {
+    Configuration conf = UTIL.getConfiguration();
+    FileSystem fs = FileSystem.getLocal(conf);
+    // The file name must be a valid store file name.
+    Path path = new Path(new Path(UTIL.getDataTestDir(), testName), "0123456789abcdef");
+    HFileContext context = new HFileContextBuilder().withBlockSize(1024).build();
+    CompoundBloomFilterWriter bloomWriter = new CompoundBloomFilterWriter(4096, 0.01f,
+      Hash.MURMUR_HASH, 7, false, bloomComparator, BloomType.ROWCOL);
+    try (HFile.Writer writer = HFile.getWriterFactory(conf, CacheConfig.DISABLED).withPath(fs, path)
+      .withFileContext(context).create()) {
+      writer.addInlineBlockWriter(bloomWriter);
+      KeyValue last = null;
+      for (int i = 0; i < BLOOM_FILE_CELLS; i++) {
+        byte[] row = Bytes.toBytes(String.format("row%05d", i));
+        last = new KeyValue(row, Bytes.toBytes("f"), Bytes.toBytes("q"), row);
+        bloomWriter.append(last);
+        writer.append(last);
+      }
+      writer.addGeneralBloomFilter(bloomWriter);
+      writer.appendFileInfo(HStoreFile.BLOOM_FILTER_TYPE_KEY,
+        Bytes.toBytes(BloomType.ROWCOL.toString()));
+      writer.appendFileInfo(HStoreFile.LAST_BLOOM_KEY, last.getKey());
+    }
+    return path;
   }
 
   private static FixedFileTrailer deserialize(byte[] bytes, int majorVersion, int minorVersion)
