@@ -51,6 +51,7 @@ import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.HFileScanner;
+import org.apache.hadoop.hbase.io.util.Dictionary;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.nio.MultiByteBuff;
 import org.apache.hadoop.hbase.nio.SingleByteBuff;
@@ -280,6 +281,38 @@ public class TestCorruptEncodedDataBlocks {
   public void testPrefixValueLongerThanBlock() throws IOException {
     byte[] block = prefixCell(new Block(), K1, 0, 1000, VALUE, null).toArray();
     assertCorrupt(DataBlockEncoding.PREFIX, false, block, NEXT_ALL, "value length 1000");
+  }
+
+  /**
+   * Verifies that compressed tags holding a tag length or a dictionary index that does not fit are
+   * reported as a corrupt block.
+   */
+  @Test
+  public void testPrefixCompressedTagsCannotBeUncompressed() throws IOException {
+    HFileContext meta = new HFileContextBuilder().withHBaseCheckSum(false).withIncludesMvcc(false)
+      .withIncludesTags(true).withCompressTags(true).withCompression(Compression.Algorithm.NONE)
+      .build();
+    DataBlockEncoder encoder = DataBlockEncoding.PREFIX.getEncoder();
+    // One tag of type 1 and value x, stored in full
+    byte[] valid = prefixCell(new Block(), K1, 0, VALUE.length, VALUE, null).vint(4)
+      .b(Dictionary.NOT_IN_DICTIONARY).b(2).b(1).b('x').toArray();
+    // The tag declares 100 bytes but the block ends after 2
+    byte[] longTag = prefixCell(new Block(), K1, 0, VALUE.length, VALUE, null).vint(4)
+      .b(Dictionary.NOT_IN_DICTIONARY).b(100).b(1).b('x').toArray();
+    // The tag refers to a dictionary entry that was never added
+    byte[] missingEntry =
+      prefixCell(new Block(), K1, 0, VALUE.length, VALUE, null).vint(4).b(0).b(5).toArray();
+    for (BufferKind kind : BufferKind.values()) {
+      DataBlockEncoder.EncodedSeeker seeker =
+        encoder.createSeeker(encoder.newDataBlockDecodingContext(conf, meta));
+      seeker.setCurrentBuffer(wrap(valid, kind));
+      assertEquals(4, seeker.getCell().getTagsLength(), kind.name());
+      for (byte[] block : new byte[][] { longTag, missingEntry }) {
+        CorruptEncodedBlockException e = assertThrows(CorruptEncodedBlockException.class,
+          () -> seeker.setCurrentBuffer(wrap(block, kind)), kind.name());
+        assertTrue(e.getMessage().contains("cannot be uncompressed"), kind + ": " + e.getMessage());
+      }
+    }
   }
 
   /** Starts a DIFF block with the shared column family and first cell header. */

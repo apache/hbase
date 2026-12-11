@@ -918,7 +918,11 @@ abstract class BufferedDataBlockEncoder extends AbstractDataBlockEncoder {
             current.tagsCompressedLength = tagCompressionContext.uncompressTags(currentBuffer,
               current.tagsBuffer, 0, current.tagsLength);
           } catch (Exception e) {
-            throw new RuntimeException("Exception while uncompressing tags", e);
+            // A tag length or dictionary index inside the compressed tags does not fit.
+            CorruptEncodedBlockException ex =
+              corrupt("tags of length " + current.tagsLength + " cannot be uncompressed");
+            ex.initCause(e);
+            throw ex;
           }
         } else {
           currentBuffer.skip(current.tagsCompressedLength);
