@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.client;
 
 import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.canUpdateOnError;
+import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.createRegionLocations;
 import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.removeRegionLocation;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.isEmptyStopRow;
 import static org.apache.hadoop.hbase.util.Bytes.BYTES_COMPARATOR;
@@ -71,9 +72,10 @@ final class AsyncRegionLocationCache {
 
     // check whether the regions are the same, this usually happens when table is split/merged,
     // or deleted and recreated again.
+    // Compare ignoring replica id since each replica has a distinct encoded name.
     RegionInfo region = locs.getRegionLocation().getRegion();
     RegionInfo oldRegion = oldLocs.getRegionLocation().getRegion();
-    if (region.getEncodedName().equals(oldRegion.getEncodedName())) {
+    if (RegionReplicaUtil.isReplicasForSameRegion(region, oldRegion)) {
       RegionLocations mergedLocs = oldLocs.mergeLocations(locs);
       if (isEqual(mergedLocs, oldLocs)) {
         // the merged one is the same with the old one, give up
@@ -95,6 +97,33 @@ final class AsyncRegionLocationCache {
     cache.put(startKey, locs);
     cleanProblematicOverlappedRegions(locs);
     return locs;
+  }
+
+  /**
+   * Add a single replica location to the cache, updating only its replica slot when the same
+   * region is already cached so other cached replicas are preserved. Delegates to
+   * {@link #add(RegionLocations)} when inserting or replacing an entry.
+   * @param loc the location to cache
+   * @return the resulting cached locations for the region
+   */
+  public synchronized RegionLocations add(HRegionLocation loc) {
+    RegionLocations oldLocs = cache.get(loc.getRegion().getStartKey());
+    if (
+      oldLocs == null || !RegionReplicaUtil.isReplicasForSameRegion(loc.getRegion(),
+        oldLocs.getRegionLocation().getRegion())
+    ) {
+      return add(createRegionLocations(loc));
+    }
+    // Update only the target replica slot rather than merging, since mergeLocations sizes the
+    // result to the incoming entry and would drop higher-indexed cached replicas.
+    RegionLocations newLocs = oldLocs.updateLocation(loc, true, false);
+    if (isEqual(newLocs, oldLocs)) {
+      LOG.trace("Will not add {} to cache because the old value {} "
+        + " is newer than us or has the same server name.", loc, oldLocs);
+      return oldLocs;
+    }
+    cache.put(loc.getRegion().getStartKey(), newLocs);
+    return newLocs;
   }
 
   /**
