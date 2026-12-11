@@ -136,6 +136,56 @@ public class TestProtobufUtil {
     assertEquals(getBuilder.build(), ProtobufUtil.toGet(get));
   }
 
+  /**
+   * Verifies that decoding a protobuf TimeRange fills in default unbounded timestamps for any
+   * omitted bounds, treating an empty message or null input as all time.
+   */
+  @Test
+  public void testToTimeRangeWithUnsetBounds() {
+    TimeRange empty = ProtobufUtil.toTimeRange(HBaseProtos.TimeRange.getDefaultInstance());
+    assertEquals(0L, empty.getMin());
+    assertEquals(Long.MAX_VALUE, empty.getMax());
+    assertTrue(empty.isAllTime());
+
+    TimeRange fromOnly =
+      ProtobufUtil.toTimeRange(HBaseProtos.TimeRange.newBuilder().setFrom(100L).build());
+    assertEquals(100L, fromOnly.getMin());
+    assertEquals(Long.MAX_VALUE, fromOnly.getMax());
+
+    TimeRange toOnly =
+      ProtobufUtil.toTimeRange(HBaseProtos.TimeRange.newBuilder().setTo(200L).build());
+    assertEquals(0L, toOnly.getMin());
+    assertEquals(200L, toOnly.getMax());
+
+    TimeRange both = ProtobufUtil
+      .toTimeRange(HBaseProtos.TimeRange.newBuilder().setFrom(100L).setTo(200L).build());
+    assertEquals(100L, both.getMin());
+    assertEquals(200L, both.getMax());
+
+    assertTrue(ProtobufUtil.toTimeRange((HBaseProtos.TimeRange) null).isAllTime());
+  }
+
+  /**
+   * Verifies that an empty protobuf TimeRange on a Get decodes to all time for both the row level
+   * time range and per-column-family time ranges.
+   */
+  @Test
+  public void testToGetWithEmptyTimeRange() throws IOException {
+    byte[] family = Bytes.toBytes("f1");
+    ClientProtos.Get proto =
+      ClientProtos.Get.newBuilder().setRow(ByteString.copyFromUtf8("row"))
+        .setTimeRange(HBaseProtos.TimeRange.getDefaultInstance())
+        .addCfTimeRange(HBaseProtos.ColumnFamilyTimeRange.newBuilder()
+          .setColumnFamily(ByteString.copyFrom(family))
+          .setTimeRange(HBaseProtos.TimeRange.getDefaultInstance()))
+        .build();
+    Get get = ProtobufUtil.toGet(proto);
+    assertTrue(get.getTimeRange().isAllTime());
+    TimeRange cfTimeRange = get.getColumnFamilyTimeRange().get(family);
+    assertNotNull(cfTimeRange);
+    assertTrue(cfTimeRange.isAllTime());
+  }
+
   @Test
   public void testEmptyResultWithQueryMetrics() throws IOException {
     long blockBytesScanned = 123L;
