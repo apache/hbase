@@ -135,6 +135,74 @@ public class TestQuotaCacheRefreshRetry {
     }
   }
 
+  @Test
+  public void testFailedFirstScanIsRetried() throws Exception {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setInt(QuotaCache.REFRESH_RETRY_CONF_KEY, RETRY_PERIOD_MS);
+
+    QuotaProtos.Quotas quotas = QuotaProtos.Quotas.newBuilder()
+      .setThrottle(QuotaProtos.Throttle.newBuilder()
+        .setReadNum(QuotaProtos.TimedQuota.newBuilder().setTimeUnit(HBaseProtos.TimeUnit.MINUTES)
+          .setSoftLimit(3737).setScope(QuotaProtos.QuotaScope.MACHINE).build())
+        .build())
+      .build();
+    Result tableQuotaRow = Result.create(
+      new Cell[] { new KeyValue(QuotaUtil.getTableRowKey(TABLE), QuotaUtil.QUOTA_FAMILY_INFO,
+        QuotaUtil.QUOTA_QUALIFIER_SETTINGS, QuotaUtil.quotasToData(quotas)) });
+
+    // The table and its scanners are handed out without error, as they are by the connection of
+    // a RegionServer. A read error is only reported once the scan results are iterated.
+    ResultScanner failingScanner = mock(ResultScanner.class);
+    when(failingScanner.next()).thenThrow(new IOException("quota table is not available"));
+    when(failingScanner.iterator()).thenCallRealMethod();
+
+    AtomicBoolean quotaTableReadable = new AtomicBoolean(false);
+    AtomicInteger quotaTableScans = new AtomicInteger();
+    Table table = mock(Table.class);
+    when(table.get(any(Get.class))).thenReturn(Result.EMPTY_RESULT);
+    when(table.getScanner(any(Scan.class))).thenAnswer(invocation -> {
+      quotaTableScans.incrementAndGet();
+      if (!quotaTableReadable.get()) {
+        return failingScanner;
+      }
+      Scan scan = invocation.getArgument(0);
+      boolean tableScan =
+        Bytes.startsWith(scan.getStartRow(), QuotaUtil.QUOTA_TABLE_ROW_KEY_PREFIX);
+      return new ListResultScanner(
+        tableScan ? Collections.singletonList(tableQuotaRow) : Collections.emptyList());
+    });
+    Connection connection = mock(Connection.class);
+    when(connection.getTable(any(TableName.class))).thenReturn(table);
+    when(connection.getAdmin()).thenThrow(new IOException("admin is not available"));
+
+    ChoreService choreService = new ChoreService(getClass().getSimpleName());
+    RegionServerServices rsServices = mock(RegionServerServices.class);
+    when(rsServices.getConfiguration()).thenReturn(conf);
+    when(rsServices.getConnection()).thenReturn(connection);
+    when(rsServices.getChoreService()).thenReturn(choreService);
+
+    QuotaCache quotaCache = new QuotaCache(rsServices);
+    try {
+      quotaCache.start();
+
+      // Initial load fails while hbase:quota cannot be scanned, leaving limits unpopulated.
+      assertEquals(Long.MAX_VALUE, quotaCache.getTableLimiter(TABLE).getReadNumLimit());
+      assertTrue(quotaCache.isRefreshFailed());
+      // Each reload performs four hbase:quota scans.
+      // Confirm retries continue while unavailable.
+      Waiter.waitFor(conf, 30_000, () -> quotaTableScans.get() >= 12);
+      assertTrue(quotaCache.isRefreshFailed());
+
+      // Once hbase:quota can be scanned, the retry chore loads the configured throttle.
+      quotaTableReadable.set(true);
+      Waiter.waitFor(conf, 30_000, () -> !quotaCache.isRefreshFailed());
+      assertEquals(3737, quotaCache.getTableLimiter(TABLE).getReadNumLimit());
+    } finally {
+      quotaCache.stop("test complete");
+      choreService.shutdown();
+    }
+  }
+
   private static final class ListResultScanner implements ResultScanner {
     private final Iterator<Result> results;
 

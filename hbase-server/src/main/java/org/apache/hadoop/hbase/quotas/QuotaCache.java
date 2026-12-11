@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.quotas;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Map;
@@ -337,12 +338,14 @@ public class QuotaCache implements Stoppable {
         updateQuotaFactors();
         boolean failed = false;
 
+        // A scan of the quota table reports a read error while its results are iterated, where
+        // it is rethrown as an UncheckedIOException, so both are handled as a failed fetch.
         try {
           Map<String, UserQuotaState> newUserQuotaCache =
             new ConcurrentHashMap<>(fetchUserQuotaStateEntries());
           updateNewCacheFromOld(userQuotaCache, newUserQuotaCache);
           userQuotaCache = newUserQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while fetching user quotas", e);
           failed = true;
         }
@@ -352,7 +355,7 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchRegionServerQuotaStateEntries());
           updateNewCacheFromOld(regionServerQuotaCache, newRegionServerQuotaCache);
           regionServerQuotaCache = newRegionServerQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while fetching region server quotas", e);
           failed = true;
         }
@@ -362,7 +365,7 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchTableQuotaStateEntries());
           updateNewCacheFromOld(tableQuotaCache, newTableQuotaCache);
           tableQuotaCache = newTableQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while refreshing table quotas", e);
           failed = true;
         }
@@ -372,7 +375,7 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchNamespaceQuotaStateEntries());
           updateNewCacheFromOld(namespaceQuotaCache, newNamespaceQuotaCache);
           namespaceQuotaCache = newNamespaceQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while refreshing namespace quotas", e);
           failed = true;
         }
