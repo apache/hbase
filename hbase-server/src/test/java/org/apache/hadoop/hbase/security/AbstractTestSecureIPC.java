@@ -56,6 +56,7 @@ import org.apache.hadoop.hbase.ipc.RpcClient;
 import org.apache.hadoop.hbase.ipc.RpcClientFactory;
 import org.apache.hadoop.hbase.ipc.RpcServer;
 import org.apache.hadoop.hbase.ipc.RpcServerFactory;
+import org.apache.hadoop.hbase.ipc.UnsupportedCryptoException;
 import org.apache.hadoop.ipc.RemoteException;
 import org.apache.hadoop.minikdc.MiniKdc;
 import org.apache.hadoop.security.UserGroupInformation;
@@ -218,6 +219,22 @@ public class AbstractTestSecureIPC {
     RemoteException remoteError = (RemoteException) error;
     assertEquals(AccessDeniedException.class.getName(), remoteError.getClassName());
     assertThat(remoteError.getMessage(), containsString("Authentication is required"));
+  }
+
+  /**
+   * Verifies that a client negotiating Crypto AES receives the server error when the server fails
+   * the connection header instead of answering it.
+   */
+  @TestTemplate
+  public void testConnectionHeaderErrorWithCryptoAES() throws Exception {
+    setRpcProtection("privacy", "privacy");
+    setCryptoAES("true", "true");
+    // The server can not set up a cipher for this key size, so it fails the connection header.
+    serverConf.setInt("hbase.rpc.crypto.encryption.aes.cipher.keySizeBits", 64);
+    Exception error = assertThrows(Exception.class, () -> callRpcService());
+    assertThat(error, instanceOf(RemoteException.class));
+    assertEquals(UnsupportedCryptoException.class.getName(),
+      ((RemoteException) error).getClassName());
   }
 
   @TestTemplate
