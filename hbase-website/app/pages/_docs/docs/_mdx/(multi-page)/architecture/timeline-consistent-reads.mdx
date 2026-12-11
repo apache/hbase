@@ -266,6 +266,16 @@ admin.createTable(htd);
 
 You can also use `setRegionReplication()` and alter table to increase, decrease the region replication for a table.
 
+The master rejects a table whose region replication is larger than
+`hbase.master.table.region.replication.max`, which is set in the master configuration and enforced
+as part of `hbase.table.sanity.checks`. A table descriptor cannot override the limit itself, though
+disabling `hbase.table.sanity.checks` in the configuration or table descriptor bypasses it with a
+warning. It applies when a table is created, altered, cloned from a snapshot or restored from a
+snapshot, so after lowering it below the replication of an existing table, that table must reduce
+its region replication (or disable sanity checks) before it can be altered again. The default is
+10. A value of 0 or less removes the limit, in which case the effective limit becomes 65536, the
+maximum number of replicas representable in region names.
+
 ## Read API and Usage
 
 ### Shell [#timeline-consistent-reads-shell-read-api]

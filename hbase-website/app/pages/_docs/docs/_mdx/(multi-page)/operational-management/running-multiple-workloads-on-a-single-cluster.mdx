@@ -146,6 +146,23 @@ hbase> alter_namespace 'ns2', {METHOD => 'set', 'hbase.namespace.quota.maxregion
 hbase> alter_namespace 'ns2', {METHOD => 'unset', NAME=> 'hbase.namespace.quota.maxregions'}
 ```
 
+### Bounding Region Growth
+
+The number of regions in a table grows as regions split, and how quickly they split depends on
+settings that each table descriptor controls, such as `MAX_FILESIZE` and the split policy. Every
+region, and every replica of every region, is tracked in `hbase:meta` and in master memory, so a
+table that splits very often consumes capacity that all tables share. There is no cluster-wide
+setting that caps the number of regions in a single table. Use the namespace quotas described
+above as the control for this growth: `hbase.namespace.quota.maxregions` bounds the number of
+regions in a namespace, including regions created by splits, and `hbase.namespace.quota.maxtables`
+bounds the number of tables in a namespace. When a namespace reaches its region quota, further
+splits of its regions are rejected. Namespace quotas are enforced only when quotas are enabled with
+`hbase.quota.enabled`.
+
+The number of replicas per region is bounded separately by
+`hbase.master.table.region.replication.max` in the master configuration. See
+[Creating a table with region replication](/docs/architecture/timeline-consistent-reads#creating-a-table-with-region-replication).
+
 ## Request Queues
 
 If no throttling policy is configured, when the RegionServer receives multiple requests, they are now placed into a queue waiting for a free execution slot (HBASE-6721). The simplest queue is a FIFO queue, where each request waits for all previous requests in the queue to finish before running. Fast or interactive queries can get stuck behind large requests.
