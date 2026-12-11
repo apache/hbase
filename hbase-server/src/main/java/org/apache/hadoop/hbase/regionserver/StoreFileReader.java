@@ -42,6 +42,7 @@ import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
 import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.BloomFilterMetrics;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
+import org.apache.hadoop.hbase.io.hfile.CorruptHFileException;
 import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
 import org.apache.hadoop.hbase.io.hfile.HFileInfo;
@@ -465,11 +466,13 @@ public class StoreFileReader {
 
     byte[] p = fi.get(BLOOM_FILTER_PARAM_KEY);
     if (bloomFilterType == BloomType.ROWPREFIX_FIXED_LENGTH) {
+      checkRequiredEntry(BLOOM_FILTER_PARAM_KEY, p);
       prefixLength = Bytes.toInt(p);
     }
 
     lastBloomKey = fi.get(LAST_BLOOM_KEY);
     if (bloomFilterType == BloomType.ROWCOL) {
+      checkRequiredEntry(LAST_BLOOM_KEY, lastBloomKey);
       lastBloomKeyOnlyKV = new KeyValue.KeyOnlyKeyValue(lastBloomKey, 0, lastBloomKey.length);
     }
     byte[] cnt = fi.get(DELETE_FAMILY_COUNT);
@@ -478,6 +481,17 @@ public class StoreFileReader {
     }
 
     return fi;
+  }
+
+  /**
+   * Checks that a file info entry the writer records together with the Bloom filter type is
+   * present. A missing entry fails with an error indicating which entry is missing.
+   */
+  private void checkRequiredEntry(byte[] key, byte[] value) throws CorruptHFileException {
+    if (value == null) {
+      throw new CorruptHFileException("Missing required file info entry " + Bytes.toString(key)
+        + " for Bloom filter type " + bloomFilterType);
+    }
   }
 
   @RestrictedApi(explanation = "Should only be called in tests", link = "",
