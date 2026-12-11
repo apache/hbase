@@ -45,7 +45,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
+import org.apache.hbase.thirdparty.com.google.protobuf.CodedInputStream;
 import org.apache.hbase.thirdparty.com.google.protobuf.CodedOutputStream;
+import org.apache.hbase.thirdparty.com.google.protobuf.InvalidProtocolBufferException;
 import org.apache.hbase.thirdparty.com.google.protobuf.Message;
 import org.apache.hbase.thirdparty.com.google.protobuf.UnsafeByteOperations;
 import org.apache.hbase.thirdparty.io.netty.buffer.ByteBuf;
@@ -54,15 +56,17 @@ import org.apache.hbase.thirdparty.io.netty.util.concurrent.FastThreadLocal;
 
 import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.CellBlockMeta;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ConnectionHeaderResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ExceptionResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.RequestHeader;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ResponseHeader;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.TracingProtos.RPCTInfo;
 
 /**
  * Utility to help ipc'ing.
  */
 @InterfaceAudience.Private
-class IPCUtil {
+public class IPCUtil {
 
   private static final Logger LOG = LoggerFactory.getLogger(IPCUtil.class);
 
@@ -161,6 +165,36 @@ class IPCUtil {
         e.getPort(), doNotRetry, serverOverloaded)
       : new RemoteWithExtrasException(innerExceptionClassName, e.getStackTrace(), doNotRetry,
         serverOverloaded);
+  }
+
+  /**
+   * Parses the reply to a connection header that asked for a {@link ConnectionHeaderResponse}. A
+   * server which fails the connection header replies with an error response on a negative call id
+   * instead, in which case the error is thrown so the caller can fail the connection with it.
+   * @param buf the reply, without its leading length
+   * @return the connection header response
+   * @throws RemoteException if the server replied with an error
+   */
+  public static ConnectionHeaderResponse parseConnectionHeaderResponse(byte[] buf)
+    throws IOException {
+    ExceptionResponse error = null;
+    try {
+      CodedInputStream cis = CodedInputStream.newInstance(buf);
+      int headerSize = cis.readRawVarint32();
+      // An error response is exactly one delimited ResponseHeader carrying the exception
+      if (headerSize > 0 && headerSize == buf.length - cis.getTotalBytesRead()) {
+        ResponseHeader header = ResponseHeader.parseFrom(cis);
+        if (header.hasCallId() && header.getCallId() < 0 && header.hasException()) {
+          error = header.getException();
+        }
+      }
+    } catch (InvalidProtocolBufferException e) {
+      // not an error response, fall through
+    }
+    if (error != null) {
+      throw createRemoteException(error);
+    }
+    return ConnectionHeaderResponse.parseFrom(buf);
   }
 
   /** Returns True if the exception is a fatal connection exception. */
