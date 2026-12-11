@@ -349,8 +349,13 @@ public class Export extends ExportProtos.ExportService implements RegionCoproces
     }
     byte[] regionEndKey = region.getEndKey();
     byte[] originEndKey = scan.getStopRow();
-    if (originEndKey == null || Bytes.compareTo(originEndKey, regionEndKey) > 0) {
-      scan.withStartRow(regionEndKey);
+    // Clamp the stop row to the region's upper bound when the region is bounded and the scan is
+    // either unbounded or extends past this region.
+    if (
+      regionEndKey.length > 0 && (originEndKey == null || originEndKey.length == 0
+        || Bytes.compareTo(originEndKey, regionEndKey) > 0)
+    ) {
+      scan.withStopRow(regionEndKey);
     }
     return scan;
   }
