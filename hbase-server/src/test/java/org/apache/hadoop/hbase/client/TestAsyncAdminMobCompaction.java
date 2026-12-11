@@ -1,0 +1,192 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.hadoop.hbase.client;
+
+import static org.hamcrest.CoreMatchers.instanceOf;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import org.apache.hadoop.hbase.HBaseTestingUtil;
+import org.apache.hadoop.hbase.InvalidFamilyOperationException;
+import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.TableNotFoundException;
+import org.apache.hadoop.hbase.regionserver.HRegion;
+import org.apache.hadoop.hbase.regionserver.NoSuchColumnFamilyException;
+import org.apache.hadoop.hbase.regionserver.compactions.CompactionConfiguration;
+import org.apache.hadoop.hbase.testclassification.ClientTests;
+import org.apache.hadoop.hbase.testclassification.MediumTests;
+import org.apache.hadoop.hbase.util.Bytes;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+
+/**
+ * Verifies {@link CompactType#MOB} compactions target only MOB-enabled column families on region
+ * servers rather than routing compaction requests to the master.
+ */
+@Tag(MediumTests.TAG)
+@Tag(ClientTests.TAG)
+public class TestAsyncAdminMobCompaction {
+
+  private static final HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();
+
+  private static final byte[] MOB_FAMILY = Bytes.toBytes("mob");
+
+  private static final byte[] NORMAL_FAMILY = Bytes.toBytes("normal");
+
+  private static final byte[] QUALIFIER = Bytes.toBytes("q");
+
+  private static final int FLUSHES = 4;
+
+  private static AsyncConnection ASYNC_CONN;
+
+  private TableName tableName;
+
+  @BeforeAll
+  public static void setUpBeforeClass() throws Exception {
+    // Suppress automatic minor compactions so store file counts only change on explicit major
+    // compactions.
+    TEST_UTIL.getConfiguration().setInt(CompactionConfiguration.HBASE_HSTORE_COMPACTION_MIN_KEY,
+      100);
+    TEST_UTIL.startMiniCluster(1);
+    ASYNC_CONN = ConnectionFactory.createAsyncConnection(TEST_UTIL.getConfiguration()).get();
+  }
+
+  @AfterAll
+  public static void tearDownAfterClass() throws Exception {
+    if (ASYNC_CONN != null) {
+      ASYNC_CONN.close();
+    }
+    TEST_UTIL.shutdownMiniCluster();
+  }
+
+  @BeforeEach
+  public void setUp(TestInfo testInfo) {
+    tableName = TableName.valueOf(testInfo.getTestMethod().get().getName());
+  }
+
+  private void createTable(boolean withMobFamily) throws Exception {
+    TableDescriptorBuilder builder = TableDescriptorBuilder.newBuilder(tableName)
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of(NORMAL_FAMILY));
+    if (withMobFamily) {
+      builder.setColumnFamily(ColumnFamilyDescriptorBuilder.newBuilder(MOB_FAMILY)
+        .setMobEnabled(true).setMobThreshold(0).build());
+    }
+    ASYNC_CONN.getAdmin().createTable(builder.build()).get();
+  }
+
+  private void loadAndFlush(byte[]... families) throws Exception {
+    AsyncTable<?> table = ASYNC_CONN.getTable(tableName);
+    for (int i = 0; i < FLUSHES; i++) {
+      List<CompletableFuture<Void>> futures = new ArrayList<>();
+      for (int k = 0; k < 10; k++) {
+        Put put = new Put(Bytes.toBytes("row-" + i + "-" + k));
+        for (byte[] family : families) {
+          put.addColumn(family, QUALIFIER, Bytes.toBytes("value-" + i + "-" + k));
+        }
+        futures.add(table.put(put));
+      }
+      CompletableFuture.allOf(futures.toArray(new CompletableFuture<?>[0])).get();
+      TEST_UTIL.flush(tableName);
+    }
+  }
+
+  private int countStoreFiles(byte[] family) {
+    int count = 0;
+    for (HRegion region : TEST_UTIL.getHBaseCluster().getRegions(tableName)) {
+      count += region.getStoreFileList(new byte[][] { family }).size();
+    }
+    return count;
+  }
+
+  private void assertMajorCompactsOnlyMobFamily(CompletableFuture<Void> request) throws Exception {
+    request.get();
+    TEST_UTIL.waitFor(60000, () -> countStoreFiles(MOB_FAMILY) == 1);
+    assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
+  }
+
+  @Test
+  public void testMajorCompactTable() throws Exception {
+    createTable(true);
+    loadAndFlush(MOB_FAMILY, NORMAL_FAMILY);
+    assertEquals(FLUSHES, countStoreFiles(MOB_FAMILY));
+    assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
+    assertMajorCompactsOnlyMobFamily(
+      ASYNC_CONN.getAdmin().majorCompact(tableName, CompactType.MOB));
+  }
+
+  @Test
+  public void testMajorCompactFamily() throws Exception {
+    createTable(true);
+    loadAndFlush(MOB_FAMILY, NORMAL_FAMILY);
+    assertMajorCompactsOnlyMobFamily(
+      ASYNC_CONN.getAdmin().majorCompact(tableName, MOB_FAMILY, CompactType.MOB));
+  }
+
+  @Test
+  public void testSyncAdminMajorCompact() throws Exception {
+    createTable(true);
+    loadAndFlush(MOB_FAMILY, NORMAL_FAMILY);
+    try (Admin admin = TEST_UTIL.getConnection().getAdmin()) {
+      admin.majorCompact(tableName, CompactType.MOB);
+    }
+    TEST_UTIL.waitFor(60000, () -> countStoreFiles(MOB_FAMILY) == 1);
+    assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
+  }
+
+  @Test
+  public void testMinorCompact() throws Exception {
+    createTable(true);
+    // Verify minor MOB compaction requests are accepted by region servers.
+    ASYNC_CONN.getAdmin().compact(tableName, CompactType.MOB).get();
+    ASYNC_CONN.getAdmin().compact(tableName, MOB_FAMILY, CompactType.MOB).get();
+  }
+
+  private static void assertFailsWith(Class<? extends Throwable> expected,
+    CompletableFuture<Void> request) {
+    ExecutionException e = assertThrows(ExecutionException.class, request::get);
+    assertThat(e.getCause(), instanceOf(expected));
+  }
+
+  @Test
+  public void testInvalidRequests() throws Exception {
+    createTable(true);
+    AsyncAdmin admin = ASYNC_CONN.getAdmin();
+    assertFailsWith(InvalidFamilyOperationException.class,
+      admin.majorCompact(tableName, NORMAL_FAMILY, CompactType.MOB));
+    assertFailsWith(NoSuchColumnFamilyException.class,
+      admin.compact(tableName, Bytes.toBytes("missing"), CompactType.MOB));
+    assertFailsWith(TableNotFoundException.class,
+      admin.majorCompact(TableName.valueOf("missingTable"), CompactType.MOB));
+  }
+
+  @Test
+  public void testTableWithoutMobFamily() throws Exception {
+    createTable(false);
+    assertFailsWith(InvalidFamilyOperationException.class,
+      ASYNC_CONN.getAdmin().majorCompact(tableName, CompactType.MOB));
+  }
+}

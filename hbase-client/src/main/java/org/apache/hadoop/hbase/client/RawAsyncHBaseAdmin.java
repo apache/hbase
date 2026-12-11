@@ -57,6 +57,7 @@ import org.apache.hadoop.hbase.ClusterMetricsBuilder;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionLocation;
+import org.apache.hadoop.hbase.InvalidFamilyOperationException;
 import org.apache.hadoop.hbase.NamespaceDescriptor;
 import org.apache.hadoop.hbase.RegionLocations;
 import org.apache.hadoop.hbase.RegionMetrics;
@@ -1333,53 +1334,106 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
    */
   private CompletableFuture<Void> compact(TableName tableName, byte[] columnFamily, boolean major,
     CompactType compactType) {
-    CompletableFuture<Void> future = new CompletableFuture<>();
-
     switch (compactType) {
       case MOB:
-        addListener(connection.registry.getActiveMaster(), (serverName, err) -> {
-          if (err != null) {
-            future.completeExceptionally(err);
-            return;
-          }
-          RegionInfo regionInfo = RegionInfo.createMobRegionInfo(tableName);
-          addListener(compact(serverName, regionInfo, major, columnFamily), (ret, err2) -> {
-            if (err2 != null) {
-              future.completeExceptionally(err2);
-            } else {
-              future.complete(ret);
-            }
-          });
-        });
-        break;
+        return compactMobFamilies(tableName, columnFamily, major);
       case NORMAL:
-        addListener(getTableHRegionLocations(tableName), (locations, err) -> {
-          if (err != null) {
-            future.completeExceptionally(err);
-            return;
-          }
-          if (locations == null || locations.isEmpty()) {
-            future.completeExceptionally(new TableNotFoundException(tableName));
-            return;
-          }
-          CompletableFuture<?>[] compactFutures =
-            locations.stream().filter(l -> l.getRegion() != null)
-              .filter(l -> !l.getRegion().isOffline()).filter(l -> l.getServerName() != null)
-              .map(l -> compact(l.getServerName(), l.getRegion(), major, columnFamily))
-              .toArray(CompletableFuture<?>[]::new);
-          // future complete unless all of the compact futures are completed.
-          addListener(CompletableFuture.allOf(compactFutures), (ret, err2) -> {
-            if (err2 != null) {
-              future.completeExceptionally(err2);
-            } else {
-              future.complete(ret);
-            }
-          });
-        });
-        break;
+        return compactTableRegions(tableName, Collections.singletonList(columnFamily), major);
       default:
         throw new IllegalArgumentException("Unknown compactType: " + compactType);
     }
+  }
+
+  /**
+   * Dispatches compactions for MOB-enabled column families directly to the hosting region servers.
+   * Major compactions on MOB-enabled stores also compact their MOB files.
+   */
+  private CompletableFuture<Void> compactMobFamilies(TableName tableName, byte[] columnFamily,
+    boolean major) {
+    CompletableFuture<Void> future = new CompletableFuture<>();
+    addListener(getDescriptor(tableName), (desc, err) -> {
+      if (err != null) {
+        future.completeExceptionally(err);
+        return;
+      }
+      List<byte[]> mobFamilies;
+      try {
+        mobFamilies = getMobFamilies(desc, columnFamily);
+      } catch (IOException e) {
+        future.completeExceptionally(e);
+        return;
+      }
+      addListener(compactTableRegions(tableName, mobFamilies, major), (ret, err2) -> {
+        if (err2 != null) {
+          future.completeExceptionally(err2);
+        } else {
+          future.complete(ret);
+        }
+      });
+    });
+    return future;
+  }
+
+  /**
+   * Resolves the MOB-enabled column families to compact from {@code desc}, rejecting missing or
+   * non-MOB families and tables that define no MOB-enabled families.
+   */
+  private static List<byte[]> getMobFamilies(TableDescriptor desc, byte[] columnFamily)
+    throws IOException {
+    TableName tableName = desc.getTableName();
+    if (columnFamily != null) {
+      ColumnFamilyDescriptor cfd = desc.getColumnFamily(columnFamily);
+      if (cfd == null) {
+        throw new NoSuchColumnFamilyException("Column family " + Bytes.toString(columnFamily)
+          + " does not exist in table " + tableName);
+      }
+      if (!cfd.isMobEnabled()) {
+        throw new InvalidFamilyOperationException("Column family " + Bytes.toString(columnFamily)
+          + " of table " + tableName + " is not MOB enabled");
+      }
+      return Collections.singletonList(columnFamily);
+    }
+    List<byte[]> mobFamilies =
+      Arrays.stream(desc.getColumnFamilies()).filter(ColumnFamilyDescriptor::isMobEnabled)
+        .map(ColumnFamilyDescriptor::getName).collect(Collectors.toList());
+    if (mobFamilies.isEmpty()) {
+      throw new InvalidFamilyOperationException(
+        "Table " + tableName + " has no MOB enabled column family");
+    }
+    return mobFamilies;
+  }
+
+  /**
+   * Requests compactions of the specified column families (or all families when an entry is
+   * {@code null}) across every online region of {@code tableName}, completing once all region
+   * servers have accepted the RPCs.
+   */
+  private CompletableFuture<Void> compactTableRegions(TableName tableName, List<byte[]> families,
+    boolean major) {
+    CompletableFuture<Void> future = new CompletableFuture<>();
+    addListener(getTableHRegionLocations(tableName), (locations, err) -> {
+      if (err != null) {
+        future.completeExceptionally(err);
+        return;
+      }
+      if (locations == null || locations.isEmpty()) {
+        future.completeExceptionally(new TableNotFoundException(tableName));
+        return;
+      }
+      CompletableFuture<?>[] compactFutures = locations.stream().filter(l -> l.getRegion() != null)
+        .filter(l -> !l.getRegion().isOffline()).filter(l -> l.getServerName() != null)
+        .flatMap(l -> families.stream()
+          .map(family -> compact(l.getServerName(), l.getRegion(), major, family)))
+        .toArray(CompletableFuture<?>[]::new);
+      // future complete unless all of the compact futures are completed.
+      addListener(CompletableFuture.allOf(compactFutures), (ret, err2) -> {
+        if (err2 != null) {
+          future.completeExceptionally(err2);
+        } else {
+          future.complete(ret);
+        }
+      });
+    });
     return future;
   }
 
