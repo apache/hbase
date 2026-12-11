@@ -404,7 +404,7 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
       LOG.debug("Snapshot '" + ssString + "' has completed, notifying client.");
       return true;
     } else if (LOG.isDebugEnabled()) {
-      LOG.debug("Snapshoting '" + ssString + "' is still in progress!");
+      LOG.debug("Snapshotting '" + ssString + "' is still in progress!");
     }
     return false;
   }
@@ -650,7 +650,7 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
       throw new SnapshotCreationException(msg, e, ProtobufUtil.createSnapshotDesc(snapshot));
     } catch (IOException e) {
       throw new SnapshotCreationException(
-        "Error while geting table description for table " + snapshot.getTable(), e,
+        "Error while getting table description for table " + snapshot.getTable(), e,
         ProtobufUtil.createSnapshotDesc(snapshot));
     }
     if (desc == null) {

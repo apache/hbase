@@ -200,7 +200,7 @@ public class FileIOEngine extends PersistentIOEngine {
           rafs[i].close();
         }
       } catch (IOException ex) {
-        LOG.error("Failed closing " + filePaths[i] + " when shudown the IOEngine", ex);
+        LOG.error("Failed closing " + filePaths[i] + " when shutdown the IOEngine", ex);
       }
     }
   }

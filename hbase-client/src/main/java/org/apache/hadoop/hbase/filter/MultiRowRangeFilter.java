@@ -424,7 +424,7 @@ public class MultiRowRangeFilter extends FilterBase implements HintingFilter {
   private static void throwExceptionForInvalidRanges(List<RowRange> invalidRanges,
     boolean details) {
     StringBuilder sb = new StringBuilder();
-    sb.append(invalidRanges.size()).append(" invaild ranges.\n");
+    sb.append(invalidRanges.size()).append(" invalid ranges.\n");
     if (details) {
       for (RowRange range : invalidRanges) {
         sb.append("Invalid range: start row => " + Bytes.toString(range.startRow) + ", stop row => "
