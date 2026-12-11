@@ -80,7 +80,9 @@ class AsyncSingleRequestRpcRetryingCaller<T> extends AsyncRpcRetryingCaller<T> {
         err -> conn.getLocator().updateCachedLocationOnError(loc, err));
       return;
     }
-    resetCallTimeout();
+    if (!resetCallTimeout()) {
+      return;
+    }
     addListener(callable.call(controller, loc, stub), (result, error) -> {
       if (error != null) {
         onError(error,
