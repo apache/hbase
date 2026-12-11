@@ -2757,6 +2757,27 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   }
 
   /**
+   * Pre-check for HBCK2 repair RPCs. Unlike {@link #rpcPreCheck(String)}, this requires only that
+   * Master services have started rather than full Master initialization, allowing superusers (and
+   * global admins when ACLs are cached in ZooKeeper) to intervene when startup is blocked waiting
+   * on system tables such as hbase:meta. Checks in order:
+   * <ol>
+   * <li>Master services are started</li>
+   * <li>RPC caller has global admin (or superuser) permissions</li>
+   * </ol>
+   * @param requestName name of RPC request, used for failure context
+   * @throws ServiceException if any pre-check fails
+   */
+  private void hbckRepairRpcPreCheck(String requestName) throws ServiceException {
+    try {
+      server.checkServiceStarted();
+      requirePermission(requestName, Permission.Action.ADMIN);
+    } catch (IOException ioe) {
+      throw new ServiceException(ioe);
+    }
+  }
+
+  /**
    * @throws ServiceException If no MasterProcedureExecutor
    */
   private void checkMasterProcedureExecutor() throws ServiceException {
@@ -2772,7 +2793,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.AssignsResponse assigns(RpcController controller,
     MasterProtos.AssignsRequest request) throws ServiceException {
-    rpcPreCheck("assigns");
+    hbckRepairRpcPreCheck("assigns");
     checkMasterProcedureExecutor();
     final ProcedureExecutor<MasterProcedureEnv> pe = server.getMasterProcedureExecutor();
     final AssignmentManager am = server.getAssignmentManager();
@@ -2801,7 +2822,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.UnassignsResponse unassigns(RpcController controller,
     MasterProtos.UnassignsRequest request) throws ServiceException {
-    rpcPreCheck("unassigns");
+    hbckRepairRpcPreCheck("unassigns");
     checkMasterProcedureExecutor();
     final ProcedureExecutor<MasterProcedureEnv> pe = server.getMasterProcedureExecutor();
     final AssignmentManager am = server.getAssignmentManager();
@@ -2834,7 +2855,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   @Override
   public MasterProtos.BypassProcedureResponse bypassProcedure(RpcController controller,
     MasterProtos.BypassProcedureRequest request) throws ServiceException {
-    rpcPreCheck("bypassProcedure");
+    hbckRepairRpcPreCheck("bypassProcedure");
     try {
       LOG.info("{} bypass procedures={}, waitTime={}, override={}, recursive={}",
         server.getClientIdAuditPrefix(), request.getProcIdList(), request.getWaitTime(),
@@ -2852,7 +2873,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   public MasterProtos.ScheduleServerCrashProcedureResponse scheduleServerCrashProcedure(
     RpcController controller, MasterProtos.ScheduleServerCrashProcedureRequest request)
     throws ServiceException {
-    rpcPreCheck("scheduleServerCrashProcedure");
+    hbckRepairRpcPreCheck("scheduleServerCrashProcedure");
     List<Long> pids = new ArrayList<>();
     for (HBaseProtos.ServerName sn : request.getServerNameList()) {
       ServerName serverName = ProtobufUtil.toServerName(sn);
@@ -2871,7 +2892,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
   public MasterProtos.ScheduleSCPsForUnknownServersResponse scheduleSCPsForUnknownServers(
     RpcController controller, MasterProtos.ScheduleSCPsForUnknownServersRequest request)
     throws ServiceException {
-    rpcPreCheck("scheduleSCPsForUnknownServers");
+    hbckRepairRpcPreCheck("scheduleSCPsForUnknownServers");
     List<Long> pids = new ArrayList<>();
     final Set<ServerName> serverNames = server.getAssignmentManager().getRegionStates()
       .getRegionStates().stream().map(RegionState::getServerName).collect(Collectors.toSet());
