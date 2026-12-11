@@ -1071,7 +1071,11 @@ public final class BackupSystemTable implements Closeable {
     try (Table table = connection.getTable(tableName)) {
       try (ResultScanner scanner = table.getScanner(sets)) {
         Result result = scanner.next();
-        if (result != null) {
+        // Continuous backups keep their own membership and start time for PITR.
+        if (
+          result != null || table
+            .exists(new Get(rowkey(CONTINUOUS_BACKUP_SET)).addColumn(META_FAMILY, qualifier))
+        ) {
           // Keep the boundary even if the first full backup of the recreated table is deleted.
           List<BackupInfo> history = getBackupHistory(Order.NEW_TO_OLD, 1,
             withState(BackupState.COMPLETE), backup -> backup.getTables().contains(sourceTable));
@@ -1079,9 +1083,10 @@ public final class BackupSystemTable implements Closeable {
             long timestamp = RestoreTablesClient.getTsFromBackupId(history.get(0).getBackupId());
             recordTableDeletion(sourceTable, timestamp);
           }
-          do {
-            table.delete(new Delete(result.getRow()).addColumns(META_FAMILY, qualifier));
-          } while ((result = scanner.next()) != null);
+        }
+        while (result != null) {
+          table.delete(new Delete(result.getRow()).addColumns(META_FAMILY, qualifier));
+          result = scanner.next();
         }
       }
       // Scan independently so a retry can still find timestamps after the set entries are gone.

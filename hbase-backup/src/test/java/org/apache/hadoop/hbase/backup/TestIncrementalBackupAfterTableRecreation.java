@@ -26,7 +26,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.backup.impl.BackupAdminImpl;
@@ -35,11 +34,6 @@ import org.apache.hadoop.hbase.backup.impl.BackupSystemTable;
 import org.apache.hadoop.hbase.backup.util.BackupUtils;
 import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
-import org.apache.hadoop.hbase.client.Put;
-import org.apache.hadoop.hbase.client.Result;
-import org.apache.hadoop.hbase.client.ResultScanner;
-import org.apache.hadoop.hbase.client.Scan;
-import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
@@ -193,34 +187,5 @@ public class TestIncrementalBackupAfterTableRecreation extends TestBackupBase {
   private TableDescriptor descriptor(TableName name) {
     return TableDescriptorBuilder.newBuilder(name)
       .setColumnFamily(ColumnFamilyDescriptorBuilder.of(famName)).build();
-  }
-
-  private Map<String, String> restore(String root, String id, TableName name, String targetName)
-    throws IOException {
-    TableName target = TableName.valueOf(targetName);
-    try (BackupAdmin admin = getBackupAdmin()) {
-      admin.restore(BackupUtils.createRestoreRequest(root, id, false, new TableName[] { name },
-        new TableName[] { target }, false));
-    }
-    return scan(target);
-  }
-
-  private void put(TableName name, String key) throws IOException {
-    try (Table table = TEST_UTIL.getConnection().getTable(name)) {
-      table.put(
-        new Put(Bytes.toBytes(key)).addColumn(famName, qualName, Bytes.toBytes("value-" + key)));
-    }
-  }
-
-  private Map<String, String> scan(TableName name) throws IOException {
-    Map<String, String> rows = new TreeMap<>();
-    try (Table table = TEST_UTIL.getConnection().getTable(name);
-      ResultScanner scanner = table.getScanner(new Scan().addColumn(famName, qualName))) {
-      for (Result result : scanner) {
-        rows.put(Bytes.toString(result.getRow()),
-          Bytes.toString(result.getValue(famName, qualName)));
-      }
-    }
-    return rows;
   }
 }

@@ -198,8 +198,9 @@ public class BackupAdminImpl implements BackupAdmin {
       Map<TableName, Long> lastBackupBeforeDelete =
         table.getLastBackupBeforeTableDelete(incrTableSet);
       lastBackupBeforeDelete.forEach((tableName, timestamp) -> {
-        boolean hasNewFull = tableMap.get(tableName).stream().anyMatch(
-          info -> info.getType() == BackupType.FULL && info.getState() == BackupState.COMPLETE
+        boolean hasNewFull = tableMap.get(tableName).stream()
+          .anyMatch(info -> info.getType() == BackupType.FULL
+            && info.getState() == BackupState.COMPLETE && !info.isContinuousBackupEnabled()
             && RestoreTablesClient.getTsFromBackupId(info.getBackupId()) > timestamp);
         if (!hasNewFull) {
           incrTableSet.remove(tableName);
