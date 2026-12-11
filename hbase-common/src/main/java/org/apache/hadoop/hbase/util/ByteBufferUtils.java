@@ -17,6 +17,9 @@
  */
 package org.apache.hadoop.hbase.util;
 
+import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_AVAIL;
+import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_UNALIGNED;
+
 import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
 import java.io.DataInputStream;
@@ -49,9 +52,6 @@ public final class ByteBufferUtils {
   public final static int VALUE_MASK = 0x7f;
   public final static int NEXT_BIT_SHIFT = 7;
   public final static int NEXT_BIT_MASK = 1 << 7;
-  final static boolean UNSAFE_AVAIL = HBasePlatformDependent.isUnsafeAvailable();
-  public final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
-
   /*
    * The VarHandles below must be used directly, not via non-static aliases. Non-static usage of a
    * VarHandle is much slower than static usage. Big-endian access is used when the numeric value

@@ -22,21 +22,21 @@ import static org.mockito.Mockito.mockStatic;
 
 import org.apache.hadoop.hbase.testclassification.MiscTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
-import org.apache.hadoop.hbase.unsafe.HBasePlatformDependent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.mockito.MockedStatic;
+
+import org.apache.hbase.thirdparty.io.netty.util.internal.PlatformDependent;
 
 @Tag(MiscTests.TAG)
 @Tag(SmallTests.TAG)
 public class TestByteBufferUtilsWoUnsafe extends ByteBufferUtilsTestBase {
 
   private static void disableUnsafe() {
-    try (MockedStatic<HBasePlatformDependent> mocked = mockStatic(HBasePlatformDependent.class)) {
-      mocked.when(HBasePlatformDependent::isUnsafeAvailable).thenReturn(false);
-      mocked.when(HBasePlatformDependent::unaligned).thenReturn(false);
-      assertFalse(ByteBufferUtils.UNSAFE_AVAIL);
-      assertFalse(ByteBufferUtils.UNSAFE_UNALIGNED);
+    try (MockedStatic<PlatformDependent> mocked = mockStatic(PlatformDependent.class)) {
+      mocked.when(PlatformDependent::hasUnsafe).thenReturn(false);
+      assertFalse(UnsafeAccess.UNSAFE_AVAIL);
+      assertFalse(UnsafeAccess.UNSAFE_UNALIGNED);
     }
   }
 

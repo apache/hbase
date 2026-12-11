@@ -25,7 +25,7 @@ import java.nio.ByteBuffer;
 import org.apache.hadoop.hbase.testclassification.MiscTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.unsafe.HBasePlatformDependent;
-import org.apache.hadoop.hbase.util.ByteBufferUtils;
+import org.apache.hadoop.hbase.util.UnsafeAccess;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -64,7 +64,7 @@ public class TestSingleByteBuff {
 
   @Test
   public void testPositionalReadsBeyondLimitThrow() {
-    assumeFalse(HBasePlatformDependent.isUnsafeAvailable() || ByteBufferUtils.UNSAFE_UNALIGNED,
+    assumeFalse(HBasePlatformDependent.isUnsafeAvailable() || UnsafeAccess.UNSAFE_UNALIGNED,
       "Unsafe access does not check buffer bounds");
     // Off heap buffer
     testPositionalReadsBeyondLimitThrow(ByteBuffer.allocateDirect(16));

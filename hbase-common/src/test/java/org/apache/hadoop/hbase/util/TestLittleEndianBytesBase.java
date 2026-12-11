@@ -43,17 +43,22 @@ public abstract class TestLittleEndianBytesBase {
   @Test
   public void testByteBufferToInt() {
     byte[] b = generateByteArray(32);
-    ByteBuffer buf = ByteBuffer.wrap(b);
-
-    for (int i = 0; i <= b.length - Integer.BYTES; i++) {
-      int expected = readIntLE(b, i);
-      assertEquals(expected, LittleEndianBytes.toInt(buf, i));
+    for (ByteBuffer backing : new ByteBuffer[] { ByteBuffer.allocate(b.length + 3),
+      ByteBuffer.allocateDirect(b.length + 3) }) {
+      backing.position(3);
+      ByteBuffer buf = backing.slice();
+      buf.put(b);
+      buf.flip();
+      for (int i = 0; i <= b.length - Integer.BYTES; i++) {
+        int expected = readIntLE(b, i);
+        assertEquals(expected, LittleEndianBytes.toInt(buf, i));
+      }
     }
   }
 
   @Test
   public void testByteBufferToIntBeyondLimitThrows() {
-    assumeFalse(LittleEndianBytes.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : new ByteBuffer[] { ByteBuffer.allocate(16),
       ByteBuffer.allocateDirect(16) }) {
       buf.limit(8);

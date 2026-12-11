@@ -1507,7 +1507,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testAbsoluteReadsBeyondLimitThrow() {
-    assumeFalse(ByteBufferUtils.UNSAFE_AVAIL || ByteBufferUtils.UNSAFE_UNALIGNED,
+    assumeFalse(UnsafeAccess.UNSAFE_AVAIL || UnsafeAccess.UNSAFE_UNALIGNED,
       "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : buffersWithLimitBelowCapacity()) {
       // Reads ending exactly at the limit succeed
@@ -1532,7 +1532,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testRelativeReadBeyondLimitThrows() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : buffersWithLimitBelowCapacity()) {
       buf.position(5);
       assertThrows(IndexOutOfBoundsException.class, () -> ByteBufferUtils.toInt(buf));
@@ -1547,7 +1547,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testAbsoluteWritesBeyondLimitThrow() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : buffersWithLimitBelowCapacity()) {
       assertThrows(IndexOutOfBoundsException.class,
         () -> ByteBufferUtils.putShort(buf, 7, (short) 0));
@@ -1565,7 +1565,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testRelativeWritesBeyondLimitThrow() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : buffersWithLimitBelowCapacity()) {
       buf.position(7);
       assertThrows(IndexOutOfBoundsException.class, () -> ByteBufferUtils.putShort(buf, (short) 0));
@@ -1587,7 +1587,7 @@ public class ByteBufferUtilsTestBase {
    */
   @Test
   public void testSliceAccessIsBoundedBySlice() {
-    assumeFalse(ByteBufferUtils.UNSAFE_AVAIL || ByteBufferUtils.UNSAFE_UNALIGNED,
+    assumeFalse(UnsafeAccess.UNSAFE_AVAIL || UnsafeAccess.UNSAFE_UNALIGNED,
       "Unsafe access does not check buffer bounds");
     for (ByteBuffer parent : Arrays.asList(ByteBuffer.allocate(24),
       ByteBuffer.allocateDirect(24))) {
@@ -1613,7 +1613,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testCompareToBeyondLimitThrows() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer left : buffersWithLimitBelowCapacity()) {
       for (ByteBuffer right : buffersWithLimitBelowCapacity()) {
         byte[] array = new byte[16];
@@ -1643,7 +1643,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testEqualsBeyondLimitThrows() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer left : buffersWithLimitBelowCapacity()) {
       for (ByteBuffer right : buffersWithLimitBelowCapacity()) {
         byte[] array = new byte[16];
@@ -1662,7 +1662,7 @@ public class ByteBufferUtilsTestBase {
 
   @Test
   public void testFindCommonPrefixBeyondLimitThrows() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer left : buffersWithLimitBelowCapacity()) {
       for (ByteBuffer right : buffersWithLimitBelowCapacity()) {
         byte[] array = new byte[16];
@@ -1733,7 +1733,7 @@ public class ByteBufferUtilsTestBase {
    */
   @Test
   public void testSubLongTailBeyondLimitThrows() {
-    assumeFalse(ByteBufferUtils.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (boolean direct : new boolean[] { false, true }) {
       ByteBuffer left = direct ? ByteBuffer.allocateDirect(24) : ByteBuffer.allocate(24);
       ByteBuffer right = direct ? ByteBuffer.allocateDirect(24) : ByteBuffer.allocate(24);

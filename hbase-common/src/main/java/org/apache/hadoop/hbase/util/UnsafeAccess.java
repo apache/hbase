@@ -29,6 +29,11 @@ import org.apache.hbase.thirdparty.io.netty.util.internal.PlatformDependent;
 @InterfaceStability.Evolving
 public final class UnsafeAccess {
 
+  // Direct-buffer access requires Netty to obtain the buffer's address.
+  public static final boolean UNSAFE_AVAIL =
+    HBasePlatformDependent.isUnsafeAvailable() && PlatformDependent.hasUnsafe();
+  public static final boolean UNSAFE_UNALIGNED = UNSAFE_AVAIL && HBasePlatformDependent.unaligned();
+
   /** The offset to the first element in a byte array. */
   public static final long BYTE_ARRAY_BASE_OFFSET;
 
