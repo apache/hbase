@@ -39,6 +39,12 @@ import org.apache.yetus.audience.InterfaceAudience;
 @InterfaceAudience.Private
 public class CompoundBloomFilter extends CompoundBloomFilterBase implements BloomFilter {
 
+  /**
+   * Sanity ceiling on the hash function count read from Bloom filter metadata, well above any
+   * count produced by valid error rate configurations.
+   */
+  static final int MAX_HASH_COUNT = 1024;
+
   /** Used to load chunks on demand */
   private HFile.Reader reader;
   private final BloomFilterMetrics metrics;
@@ -69,6 +75,13 @@ public class CompoundBloomFilter extends CompoundBloomFilterBase implements Bloo
     totalKeyCount = meta.readLong();
     totalMaxKeys = meta.readLong();
     numChunks = meta.readInt();
+    if (hashCount < 0 || hashCount > MAX_HASH_COUNT) {
+      throw new CorruptHFileException("Invalid Bloom filter hash count " + hashCount
+        + ", expected between 0 and " + MAX_HASH_COUNT);
+    }
+    if (numChunks < 0) {
+      throw new CorruptHFileException("Invalid Bloom filter chunk count " + numChunks);
+    }
     byte[] comparatorClassName = Bytes.readByteArray(meta);
     // The writer would have return 0 as the vint length for the case of
     // Bytes.BYTES_RAWCOMPARATOR. In such cases do not initialize comparator, it can be
