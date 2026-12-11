@@ -105,6 +105,135 @@ public class HFileBlockIndex {
   protected static final int MID_KEY_METADATA_SIZE = Bytes.SIZEOF_LONG + 2 * Bytes.SIZEOF_INT;
 
   /**
+   * Maximum depth of a multi-level block index (root, leaf, and up to 14 intermediate levels).
+   */
+  static final int MAX_INDEX_LEVELS = 16;
+
+  /**
+   * Validates that the recorded data index depth falls within the supported range.
+   */
+  static void checkNumIndexLevels(int numLevels) throws CorruptHFileException {
+    if (numLevels < 1 || numLevels > MAX_INDEX_LEVELS) {
+      throw new CorruptHFileException("Invalid number of data index levels " + numLevels
+        + ", expected between 1 and " + MAX_INDEX_LEVELS);
+    }
+  }
+
+  /**
+   * Validates that a non-root index block is large enough to hold its entry count and secondary
+   * offset table.
+   */
+  static void checkNonRootEntryCount(int numEntries, int blockSize) throws CorruptHFileException {
+    if (numEntries < 0 || (numEntries + 2L) * Bytes.SIZEOF_INT > blockSize) {
+      throw new CorruptHFileException("Non-root index block entry count " + numEntries
+        + " does not fit in a block of " + blockSize + " bytes");
+    }
+  }
+
+  /**
+   * Validates that entry {@code i}'s secondary index offsets bound a valid key slice within the
+   * non-root index block.
+   */
+  static void checkNonRootEntryBounds(int i, int entriesOffset, int relOffset, int nextRelOffset,
+    int blockLimit) throws CorruptHFileException {
+    long keyOffset = (long) entriesOffset + relOffset + SECONDARY_INDEX_ENTRY_OVERHEAD;
+    long keyLength = (long) nextRelOffset - relOffset - SECONDARY_INDEX_ENTRY_OVERHEAD;
+    if (relOffset < 0 || keyLength < 0 || keyOffset + keyLength > blockLimit) {
+      throw new CorruptHFileException(
+        "Non-root index block entry " + i + " with offset " + relOffset + " and next offset "
+          + nextRelOffset + " does not fit in a block of " + blockLimit + " bytes");
+    }
+  }
+
+  /**
+   * Validates that a serialized {@link KeyValue} key's embedded row and family lengths fit within
+   * the key slice.
+   */
+  public static void checkKeyStructure(byte[] key, int offset, int length, String source)
+    throws CorruptHFileException {
+    if (length < KeyValue.KEY_INFRASTRUCTURE_SIZE) {
+      throw malformedKey(source, length, -1, -1);
+    }
+    short rowLength = Bytes.toShort(key, offset);
+    if (rowLength < 0 || rowLength + KeyValue.KEY_INFRASTRUCTURE_SIZE > length) {
+      throw malformedKey(source, length, rowLength, -1);
+    }
+    byte familyLength = key[offset + Bytes.SIZEOF_SHORT + rowLength];
+    if (familyLength < 0 || rowLength + familyLength + KeyValue.KEY_INFRASTRUCTURE_SIZE > length) {
+      throw malformedKey(source, length, rowLength, familyLength);
+    }
+  }
+
+  /**
+   * Validates a serialized {@link KeyValue} key directly in a non-root index block buffer whose
+   * slice bounds have already been verified.
+   */
+  private static void checkKeyStructure(ByteBuff block, int offset, int length)
+    throws CorruptHFileException {
+    if (length < KeyValue.KEY_INFRASTRUCTURE_SIZE) {
+      throw malformedKey("non-root index block", length, -1, -1);
+    }
+    short rowLength = block.getShort(offset);
+    if (rowLength < 0 || rowLength + KeyValue.KEY_INFRASTRUCTURE_SIZE > length) {
+      throw malformedKey("non-root index block", length, rowLength, -1);
+    }
+    byte familyLength = block.get(offset + Bytes.SIZEOF_SHORT + rowLength);
+    if (familyLength < 0 || rowLength + familyLength + KeyValue.KEY_INFRASTRUCTURE_SIZE > length) {
+      throw malformedKey("non-root index block", length, rowLength, familyLength);
+    }
+  }
+
+  private static CorruptHFileException malformedKey(String source, int keyLength, int rowLength,
+    int familyLength) {
+    return new CorruptHFileException("Malformed key in " + source + ": key length " + keyLength
+      + ", row length " + rowLength + ", family length " + familyLength);
+  }
+
+  /**
+   * Minimum serialized size of a root index entry (offset, on-disk size, and 1-byte key length).
+   */
+  static final int MIN_ROOT_INDEX_ENTRY_SIZE = Bytes.SIZEOF_LONG + Bytes.SIZEOF_INT + 1;
+
+  /**
+   * Validates a root index entry count against the remaining block bytes before allocating arrays
+   * sized from it.
+   */
+  static void checkRootIndexEntryCount(DataInput in, int numEntries) throws IOException {
+    if (numEntries < 0) {
+      throw new CorruptHFileException("Invalid root index entry count " + numEntries);
+    }
+    int remaining = remainingInBlock(in);
+    if (remaining >= 0 && numEntries > remaining / MIN_ROOT_INDEX_ENTRY_SIZE) {
+      throw new CorruptHFileException("Root index entry count " + numEntries
+        + " is inconsistent with the index block, which has " + remaining + " bytes remaining");
+    }
+  }
+
+  /**
+   * Reads a root index entry key after verifying that its declared length fits in the remaining
+   * block bytes.
+   */
+  static byte[] readRootIndexKey(DataInput in) throws IOException {
+    int length = WritableUtils.readVInt(in);
+    int remaining = remainingInBlock(in);
+    if (length < 0 || (remaining >= 0 && length > remaining)) {
+      throw new CorruptHFileException("Invalid root index key length " + length
+        + "; the index block has " + remaining + " bytes remaining");
+    }
+    byte[] key = new byte[length];
+    in.readFully(key);
+    return key;
+  }
+
+  /**
+   * Returns the remaining unread bytes in the underlying block stream, or -1 if unavailable.
+   * {@link HFileBlock#getByteStream()} exposes the exact byte count remaining in the block.
+   */
+  private static int remainingInBlock(DataInput in) throws IOException {
+    return in instanceof DataInputStream ? ((DataInputStream) in).available() : -1;
+  }
+
+  /**
    * An implementation of the BlockIndexReader that deals with block keys which are plain byte[]
    * like MetaBlock or the Bloom Block for ROW bloom. Does not need a comparator. It can work on
    * Bytes.BYTES_RAWCOMPARATOR
@@ -404,7 +533,10 @@ public class HFileBlockIndex {
           midLeafBlockOnDiskSize, true, true, false, true, BlockType.LEAF_INDEX, null);
         try {
           byte[] bytes = getNonRootIndexedKey(midLeafBlock.getBufferWithoutHeader(), midKeyEntry);
-          assert bytes != null;
+          if (bytes == null) {
+            throw new CorruptHFileException("Mid-key entry " + midKeyEntry
+              + " is out of range for the leaf index block at offset " + midLeafBlockOffset);
+          }
           targetMidKey = new KeyValue.KeyOnlyKeyValue(bytes, 0, bytes.length);
         } finally {
           midLeafBlock.release();
@@ -430,7 +562,8 @@ public class HFileBlockIndex {
      * @param dataSize the uncompressed data size
      */
     @Override
-    protected void add(final byte[] key, final long offset, final int dataSize) {
+    protected void add(final byte[] key, final long offset, final int dataSize) throws IOException {
+      checkKeyStructure(key, 0, key.length, "root index block");
       blockOffsets[rootCount] = offset;
       // Create the blockKeys as Cells once when the reader is opened
       blockKeys[rootCount] = new KeyValue.KeyOnlyKeyValue(key, 0, key.length);
@@ -699,8 +832,9 @@ public class HFileBlockIndex {
      * @param i the ith position
      * @return The indexed key at the ith position in the nonRootIndex.
      */
-    static byte[] getNonRootIndexedKey(ByteBuff nonRootIndex, int i) {
+    static byte[] getNonRootIndexedKey(ByteBuff nonRootIndex, int i) throws IOException {
       int numEntries = nonRootIndex.getInt(0);
+      checkNonRootEntryCount(numEntries, nonRootIndex.limit());
       if (i < 0 || i >= numEntries) {
         return null;
       }
@@ -719,11 +853,15 @@ public class HFileBlockIndex {
       // We subtract the two consecutive secondary index elements, which
       // gives us the size of the whole (offset, onDiskSize, key) tuple. We
       // then need to subtract the overhead of offset and onDiskSize.
-      int targetKeyLength = nonRootIndex.getInt(Bytes.SIZEOF_INT * (i + 2)) - targetKeyRelOffset
-        - SECONDARY_INDEX_ENTRY_OVERHEAD;
+      int nextKeyRelOffset = nonRootIndex.getInt(Bytes.SIZEOF_INT * (i + 2));
+      checkNonRootEntryBounds(i, entriesOffset, targetKeyRelOffset, nextKeyRelOffset,
+        nonRootIndex.limit());
+      int targetKeyLength = nextKeyRelOffset - targetKeyRelOffset - SECONDARY_INDEX_ENTRY_OVERHEAD;
 
       // TODO check whether we can make BB backed Cell here? So can avoid bytes copy.
-      return nonRootIndex.toBytes(targetKeyOffset, targetKeyLength);
+      byte[] key = nonRootIndex.toBytes(targetKeyOffset, targetKeyLength);
+      checkKeyStructure(key, 0, key.length, "non-root index block");
+      return key;
     }
 
     /**
@@ -734,10 +872,11 @@ public class HFileBlockIndex {
      * @return the index i in [0, numEntries - 1] such that keys[i] <= key < keys[i + 1], if keys is
      *         the array of all keys being searched, or -1 otherwise
      */
-    static int binarySearchNonRootIndex(Cell key, ByteBuff nonRootIndex,
-      CellComparator comparator) {
+    static int binarySearchNonRootIndex(Cell key, ByteBuff nonRootIndex, CellComparator comparator)
+      throws IOException {
 
       int numEntries = nonRootIndex.getIntAfterPosition(0);
+      checkNonRootEntryCount(numEntries, nonRootIndex.remaining());
       int low = 0;
       int high = numEntries - 1;
       int mid = 0;
@@ -765,8 +904,11 @@ public class HFileBlockIndex {
         // We subtract the two consecutive secondary index elements, which
         // gives us the size of the whole (offset, onDiskSize, key) tuple. We
         // then need to subtract the overhead of offset and onDiskSize.
-        int midLength = nonRootIndex.getIntAfterPosition(Bytes.SIZEOF_INT * (mid + 2))
-          - midKeyRelOffset - SECONDARY_INDEX_ENTRY_OVERHEAD;
+        int nextKeyRelOffset = nonRootIndex.getIntAfterPosition(Bytes.SIZEOF_INT * (mid + 2));
+        checkNonRootEntryBounds(mid, entriesOffset, midKeyRelOffset, nextKeyRelOffset,
+          nonRootIndex.limit());
+        int midLength = nextKeyRelOffset - midKeyRelOffset - SECONDARY_INDEX_ENTRY_OVERHEAD;
+        checkKeyStructure(nonRootIndex, midKeyOffset, midLength);
 
         // we have to compare in this order, because the comparator order
         // has special logic when the 'left side' is a special key.
@@ -815,7 +957,7 @@ public class HFileBlockIndex {
      *         given key is before the first key.
      */
     public static int locateNonRootIndexEntry(ByteBuff nonRootBlock, Cell key,
-      CellComparator comparator) {
+      CellComparator comparator) throws IOException {
       int entryIndex = binarySearchNonRootIndex(key, nonRootBlock, comparator);
 
       if (entryIndex != -1) {
@@ -842,6 +984,7 @@ public class HFileBlockIndex {
      * @param numEntries the number of root-level index entries
      */
     public void readRootIndex(DataInput in, final int numEntries) throws IOException {
+      checkRootIndexEntryCount(in, numEntries);
       blockOffsets = new long[numEntries];
       initialize(numEntries);
       blockDataSizes = new int[numEntries];
@@ -851,7 +994,7 @@ public class HFileBlockIndex {
         for (int i = 0; i < numEntries; ++i) {
           long offset = in.readLong();
           int dataSize = in.readInt();
-          byte[] key = Bytes.readByteArray(in);
+          byte[] key = readRootIndexKey(in);
           add(key, offset, dataSize);
         }
       }
@@ -859,7 +1002,8 @@ public class HFileBlockIndex {
 
     protected abstract void initialize(int numEntries);
 
-    protected abstract void add(final byte[] key, final long offset, final int dataSize);
+    protected abstract void add(final byte[] key, final long offset, final int dataSize)
+      throws IOException;
 
     /**
      * Read in the root-level index from the given input stream. Must match what was written into
@@ -1059,7 +1203,7 @@ public class HFileBlockIndex {
             // HBASE-16288: if firstKey is larger than maxChunkSize we will loop indefinitely
             && rootChunk.getNumEntries() > minIndexNumEntries
             // Sanity check. We will not hit this (minIndexNumEntries ^ 16) blocks can be addressed
-            && numLevels < 16
+            && numLevels < MAX_INDEX_LEVELS
         ) {
           rootChunk = writeIntermediateLevel(out, rootChunk);
           numLevels += 1;
@@ -1578,4 +1722,5 @@ public class HFileBlockIndex {
   public static int getMinIndexNumEntries(Configuration conf) {
     return conf.getInt(MIN_INDEX_NUM_ENTRIES_KEY, DEFAULT_MIN_INDEX_NUM_ENTRIES);
   }
+
 }
