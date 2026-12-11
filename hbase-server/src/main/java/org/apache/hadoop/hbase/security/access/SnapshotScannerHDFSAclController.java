@@ -25,7 +25,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.fs.permission.FsAction;
+import org.apache.hadoop.fs.permission.FsPermission;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellUtil;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
@@ -128,6 +131,7 @@ public class SnapshotScannerHDFSAclController implements MasterCoprocessor, Mast
         masterServices.getConnection());
       pathHelper = hdfsAclHelper.getPathHelper();
       hdfsAclHelper.setCommonDirectoryPermission();
+      checkUmask(masterServices.getConfiguration());
       initialized = true;
       userProvider = UserProvider.instantiate(c.getEnvironment().getConfiguration());
     } else {
@@ -135,6 +139,35 @@ public class SnapshotScannerHDFSAclController implements MasterCoprocessor, Mast
         + "because the config " + SnapshotScannerHDFSAclHelper.ACL_SYNC_TO_HDFS_ENABLE
         + " is false.");
     }
+  }
+
+  /**
+   * Logs an error if the Master's effective umask retains any permissions for "other" on newly
+   * created paths. Because the common HBase directories are made world traversable, subdirectories
+   * and files rely on restrictive creation permissions to prevent unintended HDFS read access.
+   * <p>
+   * This check is advisory and does not abort Master startup. umask is a client side setting that
+   * may differ on RegionServers or other writers, alternative access controls may protect the
+   * directory tree, and failing startup on upgrade would cause unnecessary cluster downtime.
+   */
+  private static void checkUmask(Configuration conf) {
+    if (umaskAllowsOtherAccess(conf)) {
+      LOG.error(
+        "{} is {}, which leaves permissions for \"other\" on newly created files and "
+          + "directories. {} makes the HBase root, data, archive and snapshot directories "
+          + "traversable by all users, so files below them may be readable by any HDFS user. "
+          + "Set {} to 027 on the master, RegionServers and other writers of the HBase root "
+          + "directory.",
+        FsPermission.UMASK_LABEL, String.format("%03o", FsPermission.getUMask(conf).toShort()),
+        SnapshotScannerHDFSAclController.class.getSimpleName(), FsPermission.UMASK_LABEL);
+    }
+  }
+
+  /**
+   * Returns true if the configured umask does not mask out all "other" permission bits.
+   */
+  static boolean umaskAllowsOtherAccess(Configuration conf) {
+    return FsPermission.getUMask(conf).getOtherAction() != FsAction.ALL;
   }
 
   @Override
