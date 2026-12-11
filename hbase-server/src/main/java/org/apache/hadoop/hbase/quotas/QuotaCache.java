@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.quotas;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Map;
@@ -65,9 +66,15 @@ public class QuotaCache implements Stoppable {
   public static final String QUOTA_USER_REQUEST_ATTRIBUTE_OVERRIDE_KEY =
     "hbase.quota.user.override.key";
   private static final int REFRESH_DEFAULT_PERIOD = 43_200_000; // 12 hours
+  // Interval in ms for retrying failed quota cache reloads until a reload succeeds.
+  // <= 0 disables.
+  public static final String REFRESH_RETRY_CONF_KEY = "hbase.quota.refresh.retry.period";
+  private static final int REFRESH_RETRY_DEFAULT_PERIOD = 60_000; // 1 minute
 
   private final Object initializerLock = new Object();
   private volatile boolean initialized = false;
+  // True when the most recent quota cache reload failed to read all settings from hbase:quota.
+  private volatile boolean refreshFailed = false;
 
   private volatile Map<String, QuotaState> namespaceQuotaCache = new ConcurrentHashMap<>();
   private volatile Map<TableName, QuotaState> tableQuotaCache = new ConcurrentHashMap<>();
@@ -83,6 +90,7 @@ public class QuotaCache implements Stoppable {
   private final String userOverrideRequestAttributeKey;
 
   private QuotaRefresherChore refreshChore;
+  private QuotaRefreshRetryChore refreshRetryChore;
   private boolean stopped = true;
 
   public QuotaCache(final RegionServerServices rsServices) {
@@ -101,6 +109,14 @@ public class QuotaCache implements Stoppable {
     int period = conf.getInt(REFRESH_CONF_KEY, REFRESH_DEFAULT_PERIOD);
     refreshChore = new QuotaRefresherChore(conf, period, this);
     rsServices.getChoreService().scheduleChore(refreshChore);
+
+    // Schedule a shorter interval retry chore to recover from failed reloads without waiting for
+    // the full periodic refresh interval.
+    int retryPeriod = conf.getInt(REFRESH_RETRY_CONF_KEY, REFRESH_RETRY_DEFAULT_PERIOD);
+    if (retryPeriod > 0 && retryPeriod < period) {
+      refreshRetryChore = new QuotaRefreshRetryChore(retryPeriod, this);
+      rsServices.getChoreService().scheduleChore(refreshRetryChore);
+    }
   }
 
   @Override
@@ -108,6 +124,9 @@ public class QuotaCache implements Stoppable {
     if (refreshChore != null) {
       LOG.debug("Stopping QuotaRefresherChore chore.");
       refreshChore.shutdown(true);
+    }
+    if (refreshRetryChore != null) {
+      refreshRetryChore.shutdown(true);
     }
     stopped = true;
   }
@@ -257,6 +276,11 @@ public class QuotaCache implements Stoppable {
   }
 
   /** visible for testing */
+  boolean isRefreshFailed() {
+    return refreshFailed;
+  }
+
+  /** visible for testing */
   Map<String, QuotaState> getNamespaceQuotaCache() {
     return namespaceQuotaCache;
   }
@@ -312,14 +336,18 @@ public class QuotaCache implements Stoppable {
       synchronized (this) {
         LOG.info("Reloading quota cache from hbase:quota table");
         updateQuotaFactors();
+        boolean failed = false;
 
+        // A scan of the quota table reports a read error while its results are iterated, where
+        // it is rethrown as an UncheckedIOException, so both are handled as a failed fetch.
         try {
           Map<String, UserQuotaState> newUserQuotaCache =
             new ConcurrentHashMap<>(fetchUserQuotaStateEntries());
           updateNewCacheFromOld(userQuotaCache, newUserQuotaCache);
           userQuotaCache = newUserQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while fetching user quotas", e);
+          failed = true;
         }
 
         try {
@@ -327,8 +355,9 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchRegionServerQuotaStateEntries());
           updateNewCacheFromOld(regionServerQuotaCache, newRegionServerQuotaCache);
           regionServerQuotaCache = newRegionServerQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while fetching region server quotas", e);
+          failed = true;
         }
 
         try {
@@ -336,8 +365,9 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchTableQuotaStateEntries());
           updateNewCacheFromOld(tableQuotaCache, newTableQuotaCache);
           tableQuotaCache = newTableQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while refreshing table quotas", e);
+          failed = true;
         }
 
         try {
@@ -345,20 +375,30 @@ public class QuotaCache implements Stoppable {
             new ConcurrentHashMap<>(fetchNamespaceQuotaStateEntries());
           updateNewCacheFromOld(namespaceQuotaCache, newNamespaceQuotaCache);
           namespaceQuotaCache = newNamespaceQuotaCache;
-        } catch (IOException e) {
+        } catch (IOException | UncheckedIOException e) {
           LOG.error("Error while refreshing namespace quotas", e);
+          failed = true;
         }
 
-        fetchExceedThrottleQuota();
+        if (!fetchExceedThrottleQuota()) {
+          failed = true;
+        }
+
+        refreshFailed = failed;
+        if (failed) {
+          LOG.warn("Quota cache reload did not complete; it will be retried");
+        }
       }
     }
 
-    private void fetchExceedThrottleQuota() {
+    private boolean fetchExceedThrottleQuota() {
       try {
         QuotaCache.this.exceedThrottleQuotaEnabled =
           QuotaUtil.isExceedThrottleQuotaEnabled(rsServices.getConnection());
+        return true;
       } catch (IOException e) {
         LOG.warn("Unable to read if exceed throttle quota enabled from quota table", e);
+        return false;
       }
     }
 
@@ -433,6 +473,24 @@ public class QuotaCache implements Stoppable {
       if (rsSize != 0) {
         // TODO if use rs group, the cluster limit should be shared by the rs group
         machineQuotaFactor = 1.0 / rsSize;
+      }
+    }
+  }
+
+  /**
+   * Retries quota cache reloads on a shorter cadence whenever the previous reload failed,
+   * preventing stale or empty quota state from persisting until the next periodic refresh.
+   */
+  private class QuotaRefreshRetryChore extends ScheduledChore {
+    QuotaRefreshRetryChore(final int period, final Stoppable stoppable) {
+      super("QuotaRefreshRetryChore", stoppable, period);
+    }
+
+    @Override
+    protected void chore() {
+      if (refreshFailed) {
+        LOG.info("Retrying quota cache reload after a failed reload");
+        refreshChore.chore();
       }
     }
   }
