@@ -180,4 +180,61 @@ public class TestDateTieredCompactionPolicyHeterogeneousStorage
     compactEqualsStoragePolicy(161, sfCreate(minTimestamps, maxTimestamps, sizes), expected, true,
       true);
   }
+
+  /**
+   * Test for major compaction when all the data is inside the hot (incoming) window. The only
+   * output boundary is the Long.MIN_VALUE sentinel, which stands for the incoming window
+   * [156, 162), so it must be classified by that window's start time and get the hot policy.
+   * Regresses: the sentinel used to be classified as a timestamp itself, always yielding the cold
+   * policy for the whole output.
+   */
+  @Test
+  public void testMajorCompactionAllDataInHotWindow() throws IOException {
+    long[] minTimestamps = new long[] { 156, 157, 159 };
+    long[] maxTimestamps = new long[] { 156, 158, 160 };
+    long[] sizes = new long[] { 10, 11, 12 };
+    Map<Long, String> expected = new HashMap<>();
+    // expected DateTieredCompactionRequest boundaries = { Long.MIN_VALUE }
+    // window start 156 >= now(161) - hot age(6), so the sentinel bucket is HOT
+    expected.put(Long.MIN_VALUE, HOT_WINDOW_SP);
+    compactEqualsStoragePolicy(161, sfCreate(minTimestamps, maxTimestamps, sizes), expected, true,
+      true);
+  }
+
+  /**
+   * Test for major compaction when the data spans multiple windows but the oldest window is still
+   * hot. The Long.MIN_VALUE sentinel stands for the oldest window [156, 162), whose start is
+   * within the hot window age (156 >= now(162) - hot age(6)), so the sentinel bucket must get the
+   * hot policy, not the cold one.
+   */
+  @Test
+  public void testMajorCompactionOldestWindowHot() throws IOException {
+    long[] minTimestamps = new long[] { 157, 158 };
+    long[] maxTimestamps = new long[] { 165, 160 };
+    long[] sizes = new long[] { 10, 11 };
+    Map<Long, String> expected = new HashMap<>();
+    // expected DateTieredCompactionRequest boundaries = { Long.MIN_VALUE, 162 }
+    expected.put(Long.MIN_VALUE, HOT_WINDOW_SP);
+    expected.put(162L, HOT_WINDOW_SP);
+    compactEqualsStoragePolicy(162, sfCreate(minTimestamps, maxTimestamps, sizes), expected, true,
+      true);
+  }
+
+  /**
+   * Test for major compaction when the oldest window is warm. The Long.MIN_VALUE sentinel stands
+   * for the window [150, 156), so it must follow that window (WARM: now(161) - warm age(12) = 149
+   * <= 150 < 155 = now(161) - hot age(6)) instead of falling through to the cold policy.
+   */
+  @Test
+  public void testMajorCompactionOldestWindowWarm() throws IOException {
+    long[] minTimestamps = new long[] { 152, 153 };
+    long[] maxTimestamps = new long[] { 157, 160 };
+    long[] sizes = new long[] { 10, 11 };
+    Map<Long, String> expected = new HashMap<>();
+    // expected DateTieredCompactionRequest boundaries = { Long.MIN_VALUE, 156 }
+    expected.put(Long.MIN_VALUE, WARM_WINDOW_SP);
+    expected.put(156L, HOT_WINDOW_SP);
+    compactEqualsStoragePolicy(161, sfCreate(minTimestamps, maxTimestamps, sizes), expected, true,
+      true);
+  }
 }
