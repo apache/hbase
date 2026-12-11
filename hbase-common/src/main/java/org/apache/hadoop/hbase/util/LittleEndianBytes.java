@@ -17,13 +17,14 @@
  */
 package org.apache.hadoop.hbase.util;
 
+import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_UNALIGNED;
+
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import org.apache.hadoop.hbase.ByteBufferExtendedCell;
 import org.apache.hadoop.hbase.Cell;
-import org.apache.hadoop.hbase.unsafe.HBasePlatformDependent;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
@@ -33,8 +34,6 @@ import org.apache.yetus.audience.InterfaceAudience;
  */
 @InterfaceAudience.Private
 public final class LittleEndianBytes {
-  final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
-
   static abstract class Converter {
     abstract int toInt(byte[] bytes, int offset);
 

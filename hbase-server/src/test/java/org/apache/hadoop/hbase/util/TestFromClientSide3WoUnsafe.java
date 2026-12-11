@@ -28,11 +28,12 @@ import org.apache.hadoop.hbase.client.RpcConnectionRegistry;
 import org.apache.hadoop.hbase.coprocessor.MultiRowMutationEndpoint;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
-import org.apache.hadoop.hbase.unsafe.HBasePlatformDependent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.provider.Arguments;
 import org.mockito.MockedStatic;
+
+import org.apache.hbase.thirdparty.io.netty.util.internal.PlatformDependent;
 
 @Tag(LargeTests.TAG)
 @Tag(ClientTests.TAG)
@@ -46,11 +47,10 @@ public class TestFromClientSide3WoUnsafe extends FromClientSideTest3 {
 
   @BeforeAll
   public static void setUpBeforeAll() throws Exception {
-    try (MockedStatic<HBasePlatformDependent> mocked = mockStatic(HBasePlatformDependent.class)) {
-      mocked.when(HBasePlatformDependent::isUnsafeAvailable).thenReturn(false);
-      mocked.when(HBasePlatformDependent::unaligned).thenReturn(false);
-      assertFalse(ByteBufferUtils.UNSAFE_AVAIL);
-      assertFalse(ByteBufferUtils.UNSAFE_UNALIGNED);
+    try (MockedStatic<PlatformDependent> mocked = mockStatic(PlatformDependent.class)) {
+      mocked.when(PlatformDependent::hasUnsafe).thenReturn(false);
+      assertFalse(UnsafeAccess.UNSAFE_AVAIL);
+      assertFalse(UnsafeAccess.UNSAFE_UNALIGNED);
     }
     startCluster(MultiRowMutationEndpoint.class);
   }
