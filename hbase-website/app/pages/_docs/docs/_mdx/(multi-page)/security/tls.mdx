@@ -74,6 +74,106 @@ keytool -keystore $JAVA_HOME/jre/lib/security/cacerts -list
 
 Password is empty by default.
 
+## Single EKU certificate support [#tls-single-eku]
+
+By default every HBase process uses one key store and one trust store for both sides of every TLS connection: Master and Region Servers accept connections as servers, but they also connect to each other as clients. This works when the certificate has both the `clientAuth` and `serverAuth` Extended Key Usage (EKU), or no EKU restriction at all.
+
+Since [HBASE-30387](https://issues.apache.org/jira/browse/HBASE-30387) HBase supports certificates with a single EKU. Some Certificate Authorities only issue such certificates. To use them, configure a dedicated key store and trust store for each role: one certificate with `serverAuth` only and one with `clientAuth` only.
+
+### RPC [#tls-single-eku-rpc]
+
+| Role   | Key store property                       | Trust store property                       |
+| ------ | ---------------------------------------- | ------------------------------------------ |
+| Server | `hbase.rpc.tls.server.keystore.location` | `hbase.rpc.tls.server.truststore.location` |
+| Client | `hbase.rpc.tls.client.keystore.location` | `hbase.rpc.tls.client.truststore.location` |
+
+The server role is used when the process accepts connections, e.g. on Master and Region Servers. The client role is used when the process connects to a server, e.g. in HBase clients or when a Region Server connects to the Master. The server trust store verifies the certificates of clients (see `hbase.server.netty.tls.client.auth.mode`), the client trust store verifies the certificates of servers. HBase clients which are not cluster members only need the client properties.
+
+Each location property has matching `.password` and `.type` properties, e.g. `hbase.rpc.tls.server.keystore.password` and `hbase.rpc.tls.server.keystore.type`.
+
+```xml
+<property>
+  <name>hbase.rpc.tls.server.keystore.location</name>
+  <value>/path/to/server-keystore.jks</value>
+</property>
+<property>
+  <name>hbase.rpc.tls.server.truststore.location</name>
+  <value>/path/to/server-truststore.jks</value>
+</property>
+<property>
+  <name>hbase.rpc.tls.client.keystore.location</name>
+  <value>/path/to/client-keystore.jks</value>
+</property>
+<property>
+  <name>hbase.rpc.tls.client.truststore.location</name>
+  <value>/path/to/client-truststore.jks</value>
+</property>
+```
+
+When a role specific location is not set, that store is configured with the `hbase.rpc.tls.keystore.*` / `hbase.rpc.tls.truststore.*` properties.
+
+### Web UI [#tls-single-eku-web-ui]
+
+| Role   | Key store property                      | Trust store property                      | Client auth mode property              |
+| ------ | --------------------------------------- | ----------------------------------------- | -------------------------------------- |
+| Server | `hbase.ui.ssl.server.keystore.location` | `hbase.ui.ssl.server.truststore.location` | `hbase.ui.ssl.server.client.auth.mode` |
+
+The rest of the store properties have the same names as before with the new prefix, e.g. `hbase.ui.ssl.server.keystore.password`. Each property which is not set falls back to `hbase.ui.ssl.*`, then to `ssl.server.*`, separately for each property.
+
+### REST server [#tls-single-eku-rest]
+
+| Role   | Key store property                     | Trust store property                     | Client auth mode property                |
+| ------ | -------------------------------------- | ---------------------------------------- | ---------------------------------------- |
+| Server | `hbase.rest.ssl.server.keystore.store` | `hbase.rest.ssl.server.truststore.store` | `hbase.rest.ssl.server.client.auth.mode` |
+
+The rest of the store properties have the same names as before with the new prefix, e.g. `hbase.rest.ssl.server.keystore.password`. Each store is configured either entirely from the `hbase.rest.ssl.server.*` properties or entirely from the `hbase.rest.ssl.*` properties, depending on whether its server specific location is set, see [Migrating to role specific properties](#tls-single-eku-migration).
+
+```xml
+<property>
+  <name>hbase.rest.ssl.server.truststore.store</name>
+  <value>/path/to/truststore.jks</value>
+</property>
+<property>
+  <name>hbase.rest.ssl.server.client.auth.mode</name>
+  <value>NEED</value>
+</property>
+```
+
+### Thrift HTTP server [#tls-single-eku-thrift]
+
+| Role   | Key store property                       | Trust store property                       | Client auth mode property                  |
+| ------ | ---------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Server | `hbase.thrift.ssl.server.keystore.store` | `hbase.thrift.ssl.server.truststore.store` | `hbase.thrift.ssl.server.client.auth.mode` |
+
+These settings only apply to the HTTP transport of the Thrift server (`hbase.regionserver.thrift.http`). The rest of the store properties have the same names as before with the new prefix, e.g. `hbase.thrift.ssl.server.keystore.password`. When the server specific key store location is not set, the key store is configured with the `hbase.thrift.ssl.keystore.*` properties. The Thrift server didn't have trust store configuration before, so the trust store has no fallback.
+
+### Client authentication
+
+The client auth mode of the Web UI, REST and Thrift servers controls whether the server requests certificates from its clients (mutual TLS). Possible values are `NONE` (default), `WANT` (a certificate is requested and verified, but not required) and `NEED` (a certificate is required).
+
+<Callout type="warn">
+  `WANT` and `NEED` require a trust store to be configured. If the trust store is not configured,
+  the server fails to start.
+</Callout>
+
+### Migrating to role specific properties [#tls-single-eku-migration]
+
+The role specific properties are optional, existing configurations keep working without any change.
+
+For RPC, REST and the Thrift key store, the location property of a store decides where the whole store is read from:
+
+- If the role specific location is set (e.g. `hbase.rest.ssl.server.keystore.store`), the store is configured only from the role specific properties (`hbase.rest.ssl.server.keystore.*`). There is no per-property fallback: a password or type which is not set under the role specific prefix is not taken from `hbase.rest.ssl.keystore.*`, it is treated the same way as a missing old property. Likewise, `hbase.rest.ssl.server.keystore.keypassword` defaults to `hbase.rest.ssl.server.keystore.password`.
+- If the role specific location is not set, the store is configured only from the old properties (`hbase.rest.ssl.keystore.*`), and the other role specific properties of that store must not be set either (see below).
+
+The old properties can be left in place while migrating; HBase logs a warning listing the ones which are not used anymore.
+
+<Callout type="warn">
+  Setting a role specific password or type without the location of the same store (e.g.
+  `hbase.rpc.tls.server.keystore.password` without `hbase.rpc.tls.server.keystore.location`) is a
+  configuration error: HBase refuses to set up TLS connections with such configuration instead of
+  silently using the old properties.
+</Callout>
+
 ## Creating self-signed certificates
 
 While obtaining globally trusted certificates from Certificate Authorities is convenient, it's perfectly valid to generate your own private/public keypairs and set them up specifically for the HBase cluster. Especially if you don't want to enable public access to the cluster, paying money for a certificate doesn't make sense.
@@ -238,6 +338,8 @@ Certificates usually expire after some time to improve security. In this case we
   <value>true</value>
 </property>
 ```
+
+When [separate server and client certificates](#tls-single-eku) are configured, the files of the role specific key stores and trust stores are watched.
 
 ## Additional configuration
 
