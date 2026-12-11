@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.util;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
@@ -614,7 +615,14 @@ public class LoadTestTool extends AbstractHBaseTool {
           userNames = clazzAndArgs[3];
           args = Arrays.copyOfRange(clazzAndArgs, 2, clazzAndArgs.length);
           Properties authConfig = new Properties();
-          authConfig.load(this.getClass().getClassLoader().getResourceAsStream(authnFileName));
+          try (
+            InputStream in = this.getClass().getClassLoader().getResourceAsStream(authnFileName)) {
+            if (in == null) {
+              LOG.error("Authentication file " + authnFileName + " is not found in the classpath");
+              return EXIT_FAILURE;
+            }
+            authConfig.load(in);
+          }
           try {
             addAuthInfoToConf(authConfig, conf, superUser, userNames);
           } catch (IOException exp) {
@@ -645,8 +653,9 @@ public class LoadTestTool extends AbstractHBaseTool {
       Permission.Action[] actions = { Permission.Action.ADMIN, Permission.Action.CREATE,
         Permission.Action.READ, Permission.Action.WRITE };
       try {
-        AccessControlClient.grant(ConnectionFactory.createConnection(conf), tableName,
-          userOwner.getShortName(), null, null, actions);
+        try (Connection conn = ConnectionFactory.createConnection(conf)) {
+          AccessControlClient.grant(conn, tableName, userOwner.getShortName(), null, null, actions);
+        }
       } catch (Throwable e) {
         LOG.error(HBaseMarkers.FATAL,
           "Error in granting permission for the user " + userOwner.getShortName(), e);
