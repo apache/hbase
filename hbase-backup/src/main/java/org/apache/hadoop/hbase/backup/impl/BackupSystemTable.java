@@ -76,6 +76,9 @@ import org.apache.hadoop.hbase.client.SnapshotDescription;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
+import org.apache.hadoop.hbase.filter.FilterList;
+import org.apache.hadoop.hbase.filter.FirstKeyOnlyFilter;
+import org.apache.hadoop.hbase.filter.KeyOnlyFilter;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.yetus.audience.InterfaceAudience;
@@ -104,6 +107,9 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
  * <li>6. WALs recorded rowkey="wals:"+WAL unique file name; value = backupId and full WAL file
  * name</li>
  * </ul>
+ * <p>
+ * The bulk load table also stores table deletion boundaries under rowkey
+ * "table-delete:"+table_name, separately from backup system table snapshots.
  * </p>
  */
 @InterfaceAudience.Private
@@ -176,6 +182,8 @@ public final class BackupSystemTable implements Closeable {
   private final static byte[] ACTIVE_SESSION_NO = Bytes.toBytes("no");
 
   private final static String INCR_BACKUP_SET = "incrbackupset:";
+  private static final String TABLE_DELETE_PREFIX = "table-delete:";
+  private static final byte[] LAST_BACKUP_BEFORE_DELETE = Bytes.toBytes("last-backup");
   private final static String CONTINUOUS_BACKUP_SET = "continuousbackupset";
   /**
    * Row key identifier for storing the last replicated WAL timestamp in the backup system table for
@@ -205,11 +213,14 @@ public final class BackupSystemTable implements Closeable {
   private final static String NULL = "\u0000";
 
   public BackupSystemTable(Connection conn) throws IOException {
-    this.connection = conn;
-    Configuration conf = this.connection.getConfiguration();
-    tableName = BackupSystemTable.getTableName(conf);
-    bulkLoadTableName = BackupSystemTable.getTableNameForBulkLoadedData(conf);
+    this(conn, getTableName(conn.getConfiguration()));
     checkSystemTable();
+  }
+
+  private BackupSystemTable(Connection conn, TableName backupTableName) {
+    this.connection = conn;
+    this.tableName = backupTableName;
+    this.bulkLoadTableName = getTableNameForBulkLoadedData(conn.getConfiguration());
   }
 
   private void checkSystemTable() throws IOException {
@@ -488,50 +499,48 @@ public final class BackupSystemTable implements Closeable {
    *                     already underway
    */
   public void startBackupExclusiveOperation() throws IOException {
-    LOG.debug("Start new backup exclusive operation");
-
-    try (Table table = connection.getTable(tableName)) {
-      Put put = createPutForStartBackupSession();
-      // First try to put if row does not exist
-      if (
-        !table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY).qualifier(ACTIVE_SESSION_COL)
-          .ifNotExists().thenPut(put)
-      ) {
-        // Row exists, try to put if value == ACTIVE_SESSION_NO
-        if (
-          !table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY).qualifier(ACTIVE_SESSION_COL)
-            .ifEquals(ACTIVE_SESSION_NO).thenPut(put)
-        ) {
-          throw new ExclusiveOperationException();
-        }
-      }
-    }
+    startExclusiveOperation(ACTIVE_SESSION_YES, false);
   }
 
-  private Put createPutForStartBackupSession() {
-    Put put = new Put(ACTIVE_SESSION_ROW);
-    put.addColumn(SESSIONS_FAMILY, ACTIVE_SESSION_COL, ACTIVE_SESSION_YES);
-    return put;
+  private void startExclusiveOperation(byte[] owner, boolean allowSameOwner) throws IOException {
+    LOG.debug("Start new backup exclusive operation");
+    try (Table table = connection.getTable(tableName)) {
+      Put put = new Put(ACTIVE_SESSION_ROW).addColumn(SESSIONS_FAMILY, ACTIVE_SESSION_COL, owner);
+      if (
+        table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY).qualifier(ACTIVE_SESSION_COL)
+          .ifNotExists().thenPut(put)
+          || table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY).qualifier(ACTIVE_SESSION_COL)
+            .ifEquals(ACTIVE_SESSION_NO).thenPut(put)
+      ) {
+        return;
+      }
+      if (
+        allowSameOwner && table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY)
+          .qualifier(ACTIVE_SESSION_COL).ifEquals(owner).thenPut(put)
+      ) {
+        return;
+      }
+      throw new ExclusiveOperationException();
+    }
   }
 
   public void finishBackupExclusiveOperation() throws IOException {
+    finishExclusiveOperation(ACTIVE_SESSION_YES);
+  }
+
+  private void finishExclusiveOperation(byte[] owner) throws IOException {
     LOG.debug("Finish backup exclusive operation");
 
     try (Table table = connection.getTable(tableName)) {
-      Put put = createPutForStopBackupSession();
+      Put put = new Put(ACTIVE_SESSION_ROW).addColumn(SESSIONS_FAMILY, ACTIVE_SESSION_COL,
+        ACTIVE_SESSION_NO);
       if (
         !table.checkAndMutate(ACTIVE_SESSION_ROW, SESSIONS_FAMILY).qualifier(ACTIVE_SESSION_COL)
-          .ifEquals(ACTIVE_SESSION_YES).thenPut(put)
+          .ifEquals(owner).thenPut(put)
       ) {
-        throw new IOException("There is no active backup exclusive operation");
+        throw new IOException("There is no active backup exclusive operation for this owner");
       }
     }
-  }
-
-  private Put createPutForStopBackupSession() {
-    Put put = new Put(ACTIVE_SESSION_ROW);
-    put.addColumn(SESSIONS_FAMILY, ACTIVE_SESSION_COL, ACTIVE_SESSION_NO);
-    return put;
   }
 
   /**
@@ -676,13 +685,23 @@ public final class BackupSystemTable implements Closeable {
    */
   public void writeRegionServerLogTimestamp(Set<TableName> tables, Map<String, Long> newTimestamps,
     String backupRoot) throws IOException {
+    writeRegionServerLogTimestamp(tables, newTimestamps, Map.of(), backupRoot);
+  }
+
+  void writeRegionServerLogTimestamp(Set<TableName> tables, Map<String, Long> newTimestamps,
+    Map<TableName, Map<String, Long>> previousTimestamps, String backupRoot) throws IOException {
     if (LOG.isTraceEnabled()) {
       LOG.trace("write RS log time stamps to backup system table for tables ["
         + StringUtils.join(tables, ",") + "]");
     }
     List<Put> puts = new ArrayList<>();
     for (TableName table : tables) {
-      byte[] smapData = toTableServerTimestampProto(table, newTimestamps).toByteArray();
+      Map<String, Long> timestamps = new HashMap<>(newTimestamps);
+      // A shared WAL still pending for another table must not move this table's boundary back.
+      Map<String, Long> previous = previousTimestamps.getOrDefault(table, Map.of());
+      timestamps.replaceAll(
+        (host, timestamp) -> Math.max(timestamp, previous.getOrDefault(host, timestamp)));
+      byte[] smapData = toTableServerTimestampProto(table, timestamps).toByteArray();
       Put put = createPutForWriteRegionServerLogTimestamp(table, smapData, backupRoot);
       puts.add(put);
     }
@@ -1007,6 +1026,117 @@ public final class BackupSystemTable implements Closeable {
     Put put = new Put(rowkey(CONTINUOUS_BACKUP_REPLICATION_TIMESTAMP_ROW));
     put.addColumn(BackupSystemTable.META_FAMILY, serverNameBytes, Bytes.toBytes(timestamp));
     return put;
+  }
+
+  /**
+   * Removes live incremental backup metadata at every root while the delete procedure holds the
+   * table lock. The durable owner lets the procedure retry after master failover.
+   */
+  public static void removeTableFromIncrementalBackup(Connection conn, TableName sourceTable)
+    throws IOException {
+    TableName backupTable = getTableName(conn.getConfiguration());
+    // Avoid calls to the master while its delete RPC is waiting for this hook.
+    try (Admin admin = conn.getAdmin()) {
+      if (!admin.tableExists(backupTable)) {
+        return;
+      }
+      if (!admin.isTableEnabled(backupTable)) {
+        throw new IOException("Cannot delete " + sourceTable
+          + " while the backup system table is disabled. Retry after it is enabled.");
+      }
+    }
+    try (BackupSystemTable systemTable = new BackupSystemTable(conn, backupTable)) {
+      systemTable.invalidateIncrementalBackup(sourceTable);
+    }
+  }
+
+  private void invalidateIncrementalBackup(TableName sourceTable) throws IOException {
+    byte[] owner = rowkey(TABLE_DELETE_PREFIX, sourceTable.getNameAsString());
+    // Do not wait for a full backup that might be waiting for the procedure's table lock.
+    startExclusiveOperation(owner, true);
+    try {
+      deleteIncrementalBackupMetadata(sourceTable);
+    } finally {
+      finishExclusiveOperation(owner);
+    }
+  }
+
+  private void deleteIncrementalBackupMetadata(TableName sourceTable) throws IOException {
+    byte[] qualifier = Bytes.toBytes(sourceTable.getNameAsString());
+    Scan sets = new Scan().setStartStopRowForPrefixScan(rowkey(INCR_BACKUP_SET))
+      .addColumn(META_FAMILY, qualifier).setFilter(new KeyOnlyFilter());
+    Scan timestamps = new Scan().setStartStopRowForPrefixScan(rowkey(TABLE_RS_LOG_MAP_PREFIX))
+      .addFamily(META_FAMILY)
+      .setFilter(new FilterList(new FirstKeyOnlyFilter(), new KeyOnlyFilter()));
+    try (Table table = connection.getTable(tableName)) {
+      try (ResultScanner scanner = table.getScanner(sets)) {
+        Result result = scanner.next();
+        // Continuous backups keep their own membership and start time for PITR.
+        if (
+          result != null || table
+            .exists(new Get(rowkey(CONTINUOUS_BACKUP_SET)).addColumn(META_FAMILY, qualifier))
+        ) {
+          // Keep the boundary even if the first full backup of the recreated table is deleted.
+          List<BackupInfo> history = getBackupHistory(Order.NEW_TO_OLD, 1,
+            withState(BackupState.COMPLETE), backup -> backup.getTables().contains(sourceTable));
+          if (!history.isEmpty()) {
+            long timestamp = RestoreTablesClient.getTsFromBackupId(history.get(0).getBackupId());
+            recordTableDeletion(sourceTable, timestamp);
+          }
+        }
+        while (result != null) {
+          table.delete(new Delete(result.getRow()).addColumns(META_FAMILY, qualifier));
+          result = scanner.next();
+        }
+      }
+      // Scan independently so a retry can still find timestamps after the set entries are gone.
+      try (ResultScanner scanner = table.getScanner(timestamps)) {
+        for (Result result : scanner) {
+          if (
+            sourceTable.getNameAsString()
+              .equals(getTableNameForReadLogTimestampMap(result.getRow()))
+          ) {
+            table.delete(new Delete(result.getRow()));
+          }
+        }
+      }
+    }
+  }
+
+  private void recordTableDeletion(TableName sourceTable, long timestamp) throws IOException {
+    byte[] row = rowkey(TABLE_DELETE_PREFIX, sourceTable.getNameAsString());
+    // Repairs can restore an older history. Keep the deletion boundary outside those snapshots
+    // and never move it backward.
+    try (Table bulkLoadTable = connection.getTable(bulkLoadTableName)) {
+      byte[] previous =
+        bulkLoadTable.get(new Get(row).addColumn(META_FAMILY, LAST_BACKUP_BEFORE_DELETE))
+          .getValue(META_FAMILY, LAST_BACKUP_BEFORE_DELETE);
+      if (previous == null || timestamp > Bytes.toLong(previous)) {
+        bulkLoadTable.put(
+          new Put(row).addColumn(META_FAMILY, LAST_BACKUP_BEFORE_DELETE, Bytes.toBytes(timestamp)));
+      }
+    }
+  }
+
+  Map<TableName, Long> getLastBackupBeforeTableDelete(Set<TableName> tables) throws IOException {
+    if (tables.isEmpty()) {
+      return Map.of();
+    }
+    List<TableName> tableNames = new ArrayList<>(tables);
+    List<Get> gets =
+      tableNames.stream().map(table -> new Get(rowkey(TABLE_DELETE_PREFIX, table.getNameAsString()))
+        .addColumn(META_FAMILY, LAST_BACKUP_BEFORE_DELETE)).toList();
+    Map<TableName, Long> boundaries = new HashMap<>();
+    try (Table table = connection.getTable(bulkLoadTableName)) {
+      Result[] results = table.get(gets);
+      for (int i = 0; i < results.length; i++) {
+        if (!results[i].isEmpty()) {
+          boundaries.put(tableNames.get(i),
+            Bytes.toLong(results[i].getValue(META_FAMILY, LAST_BACKUP_BEFORE_DELETE)));
+        }
+      }
+    }
+    return boundaries;
   }
 
   /**

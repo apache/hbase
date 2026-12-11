@@ -64,8 +64,9 @@ public class IncrementalBackupManager extends BackupManager {
    */
   public Map<String, Long> getIncrBackupLogFileMap() throws IOException {
     List<String> logList;
-    Map<String, Long> previousTimestampMins =
-      BackupUtils.getRSLogTimestampMins(readLogTimestampMap());
+    Map<TableName, Map<String, Long>> previousTimestamps = readLogTimestampMap();
+    backupInfo.setIncrTimestampMap(previousTimestamps);
+    Map<String, Long> previousTimestampMins = BackupUtils.getRSLogTimestampMins(previousTimestamps);
 
     // get all new log files from .logs and .oldlogs after last TS and before new timestamp
     if (previousTimestampMins.isEmpty()) {

@@ -17,6 +17,7 @@
  */
 package org.apache.hadoop.hbase.backup.impl;
 
+import static org.apache.hadoop.hbase.backup.BackupInfo.withRoot;
 import static org.apache.hadoop.hbase.backup.BackupInfo.withState;
 import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONF_CONTINUOUS_BACKUP_WAL_DIR;
 import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.JOB_NAME_CONF_KEY;
@@ -32,6 +33,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -48,6 +50,7 @@ import org.apache.hadoop.hbase.backup.BackupRequest;
 import org.apache.hadoop.hbase.backup.BackupRestoreFactory;
 import org.apache.hadoop.hbase.backup.BackupType;
 import org.apache.hadoop.hbase.backup.HBackupFileSystem;
+import org.apache.hadoop.hbase.backup.mapreduce.BackupWALPlayer;
 import org.apache.hadoop.hbase.backup.mapreduce.MapReduceHFileSplitterJob;
 import org.apache.hadoop.hbase.backup.util.BackupUtils;
 import org.apache.hadoop.hbase.client.Admin;
@@ -328,9 +331,6 @@ public class IncrementalTableBackupClient extends TableBackupClient {
     Map<TableName, List<String>> tablesToWALFileList = new HashMap<>();
     Map<TableName, Long> tablesToPrevBackupTs = new HashMap<>();
     try {
-      Map<TableName, String> tablesToFullBackupIds = getFullBackupIds();
-      verifyCfCompatibility(backupInfo.getTables(), tablesToFullBackupIds);
-
       // case PREPARE_INCREMENTAL:
       if (backupInfo.isContinuousBackupEnabled()) {
         // committedWALsTs is needed only for Incremental backups with continuous backup
@@ -339,6 +339,7 @@ public class IncrementalTableBackupClient extends TableBackupClient {
         backupInfo.setIncrCommittedWalTs(committedWALsTs);
       }
       beginBackup(backupManager, backupInfo);
+      verifyFullBackup(getFullBackupIds());
       backupInfo.setPhase(BackupPhase.PREPARE_INCREMENTAL);
       // Non-continuous Backup incremental backup is controlled by 'incremental backup table set'
       // and not by user provided backup table list. This is an optimization to avoid copying
@@ -362,6 +363,7 @@ public class IncrementalTableBackupClient extends TableBackupClient {
 
     // case INCREMENTAL_COPY:
     try {
+      backupInfo.setPhase(BackupPhase.INCREMENTAL_COPY);
       // copy out the table and region info files for each table
       BackupUtils.copyTableRegionInfo(conn, backupInfo, conf);
       setupRegionLocator();
@@ -396,14 +398,10 @@ public class IncrementalTableBackupClient extends TableBackupClient {
     // After this checkpoint, even if entering cancel process, will let the backup finished
     try {
       if (!backupInfo.isContinuousBackupEnabled()) {
-        // Set the previousTimestampMap which is before this current log roll to the manifest.
-        Map<TableName, Map<String, Long>> previousTimestampMap =
-          backupManager.readLogTimestampMap();
-        backupInfo.setIncrTimestampMap(previousTimestampMap);
-
         // The table list in backupInfo is good for both full backup and incremental backup.
         // For incremental backup, it contains the incremental backup table set.
-        backupManager.writeRegionServerLogTimestamp(backupInfo.getTables(), newTimestamps);
+        backupManager.writeIncrementalLogTimestamp(backupInfo.getTables(), newTimestamps,
+          backupInfo.getIncrTimestampMap());
       }
 
       Map<TableName, Map<String, Long>> newTableSetTimestampMap =
@@ -496,8 +494,10 @@ public class IncrementalTableBackupClient extends TableBackupClient {
       Path walBackupPath = new Path(walBackupDir);
       Set<TableName> tableSet = backupInfo.getTables();
       currentBackupTs = backupInfo.getIncrCommittedWalTs();
-      List<BackupInfo> backupInfos =
-        backupManager.getBackupHistory(withState(BackupInfo.BackupState.COMPLETE));
+      // Follow the same root as the manifest. An ordinary incremental has no WAL checkpoint.
+      List<BackupInfo> backupInfos = backupManager.getBackupHistory(
+        withState(BackupInfo.BackupState.COMPLETE), withRoot(backupInfo.getBackupRootDir()),
+        backup -> backup.getType() == BackupType.FULL || backup.isContinuousBackupEnabled());
       for (TableName table : tableSet) {
         for (BackupInfo backup : backupInfos) {
           // find previous backup for this table
@@ -509,6 +509,12 @@ public class IncrementalTableBackupClient extends TableBackupClient {
               previousBackupTs = backup.getStartTs();
             } else {
               previousBackupTs = backup.getIncrCommittedWalTs();
+            }
+            if (currentBackupTs < previousBackupTs) {
+              deleteBulkLoadDirectory();
+              throw new IOException("Replication checkpoint " + currentBackupTs
+                + " is before the previous backup boundary " + previousBackupTs + " for " + table
+                + ". Wait for replication to catch up, then retry.");
             }
             walBackupFileList =
               BackupUtils.getValidWalDirs(conf, walBackupPath, previousBackupTs, currentBackupTs);
@@ -524,7 +530,7 @@ public class IncrementalTableBackupClient extends TableBackupClient {
       // get incremental backup file list and prepare parameters for DistCp
       List<String> incrBackupFileList = backupInfo.getIncrBackupFileList();
       // Get list of tables in incremental backup set
-      Set<TableName> tableSet = backupManager.getIncrementalBackupTableSet();
+      Set<TableName> tableSet = backupInfo.getTables();
       // filter missing files out (they have been copied by previous backups)
       incrBackupFileList = filterMissingFiles(incrBackupFileList);
       List<String> tableList = new ArrayList<String>();
@@ -548,7 +554,7 @@ public class IncrementalTableBackupClient extends TableBackupClient {
 
   protected void walToHFiles(List<String> dirPaths, List<String> tableList, long previousBackupTs)
     throws IOException {
-    Tool player = new WALPlayer();
+    Tool player;
     Configuration conf = new Configuration(this.conf);
 
     // Player reads all files in arbitrary directory structure and creates
@@ -563,11 +569,14 @@ public class IncrementalTableBackupClient extends TableBackupClient {
     conf.set(JOB_NAME_CONF_KEY, jobname);
     conf.setBoolean(HFileOutputFormat2.DISK_BASED_SORTING_ENABLED_KEY, true);
     if (backupInfo.isContinuousBackupEnabled()) {
+      player = new WALPlayer();
       conf.set(WALInputFormat.START_TIME_KEY, Long.toString(previousBackupTs));
       conf.set(WALInputFormat.END_TIME_KEY, Long.toString(backupInfo.getIncrCommittedWalTs()));
       // We do not want a multi-table HFile format here because continuous backups run the WALPlayer
       // individually on each table in the backup set.
       conf.setBoolean(MULTI_TABLE_HFILEOUTPUTFORMAT_CONF_KEY, false);
+    } else {
+      player = new BackupWALPlayer(conf, backupInfo.getIncrTimestampMap());
     }
     String[] playerArgs = { dirs, StringUtils.join(tableList, ",") };
 
@@ -717,18 +726,34 @@ public class IncrementalTableBackupClient extends TableBackupClient {
   }
 
   /**
-   * Verifies that the current table descriptor CFs matches the descriptor CFs of the last full
-   * backup for the tables. This ensures CF compatibility across incremental backups. If a mismatch
-   * is detected, a full table backup should be taken, rather than an incremental one
+   * Verify that the full backup belongs to the current table and has compatible column families.
    */
-  private void verifyCfCompatibility(Set<TableName> tables,
-    Map<TableName, String> tablesToFullBackupId) throws IOException, ColumnFamilyMismatchException {
+  private void verifyFullBackup(Map<TableName, String> tablesToFullBackupId)
+    throws IOException, ColumnFamilyMismatchException {
+    Set<TableName> tables = backupInfo.getTables();
+    boolean continuous = backupInfo.isContinuousBackupEnabled();
+    Set<TableName> missingTables = new TreeSet<>();
+    if (!continuous) {
+      missingTables.addAll(tables);
+      missingTables.removeAll(backupManager.getIncrementalBackupTableSet());
+    }
+    Map<TableName, Long> lastBackupBeforeDelete =
+      backupManager.getLastBackupBeforeTableDelete(tables);
     ColumnFamilyMismatchException.ColumnFamilyMismatchExceptionBuilder exBuilder =
       ColumnFamilyMismatchException.newBuilder();
     try (Admin admin = conn.getAdmin(); BackupAdminImpl backupAdmin = new BackupAdminImpl(conn)) {
       for (TableName tn : tables) {
         String backupId = tablesToFullBackupId.get(tn);
         BackupInfo fullBackupInfo = backupAdmin.getBackupInfo(backupId);
+        Long boundary = lastBackupBeforeDelete.get(tn);
+        // Each mode establishes its own WAL boundary for the recreated table.
+        if (
+          boundary != null && (RestoreTablesClient.getTsFromBackupId(backupId) <= boundary
+            || continuous != fullBackupInfo.isContinuousBackupEnabled())
+        ) {
+          missingTables.add(tn);
+          continue;
+        }
 
         ColumnFamilyDescriptor[] currentCfs = admin.getDescriptor(tn).getColumnFamilies();
         String snapshotName = fullBackupInfo.getSnapshotName(tn);
@@ -762,6 +787,10 @@ public class IncrementalTableBackupClient extends TableBackupClient {
       }
     }
 
+    if (!missingTables.isEmpty()) {
+      String type = continuous ? "continuous full backup" : "full backup";
+      throw new IOException("Perform " + type + " on " + missingTables + " first, then retry");
+    }
     ColumnFamilyMismatchException ex = exBuilder.build();
     if (!ex.getMismatchedTables().isEmpty()) {
       throw ex;
