@@ -361,6 +361,19 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
   }
 
   /**
+   * Validates that the trailer's load-on-open offset falls within {@code [0, loadOnOpenEnd)}.
+   * @param loadOnOpenEnd exclusive upper bound of the load-on-open section (trailer start offset)
+   */
+  private static void checkLoadOnOpenOffset(FixedFileTrailer trailer, long loadOnOpenEnd)
+    throws IOException {
+    long loadOnOpenOffset = trailer.getLoadOnOpenDataOffset();
+    if (loadOnOpenOffset < 0 || loadOnOpenOffset >= loadOnOpenEnd) {
+      throw new IOException("Invalid load-on-open offset " + loadOnOpenOffset
+        + " in HFile trailer; it must be at least 0 and less than " + loadOnOpenEnd);
+    }
+  }
+
+  /**
    * should be called after initTrailerAndContext
    */
   public void initMetaAndIndex(HFile.Reader reader) throws IOException {
@@ -371,9 +384,10 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
     ReaderContext context = reader.getContext();
     try {
       HFileBlock.FSReader blockReader = reader.getUncachedBlockReader();
+      long loadOnOpenEnd = context.getFileSize() - trailer.getTrailerSize();
+      checkLoadOnOpenOffset(trailer, loadOnOpenEnd);
       // Initialize an block iterator, and parse load-on-open blocks in the following.
-      blockIter = blockReader.blockRange(trailer.getLoadOnOpenDataOffset(),
-        context.getFileSize() - trailer.getTrailerSize());
+      blockIter = blockReader.blockRange(trailer.getLoadOnOpenDataOffset(), loadOnOpenEnd);
       // Data index. We also read statistics about the block index written after
       // the root level.
       HFileBlock dataBlockRootIndex = blockIter.nextBlockWithBlockType(BlockType.ROOT_INDEX);
