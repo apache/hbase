@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.regionserver;
 
 import java.util.List;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
@@ -40,8 +41,16 @@ public class MemStoreSnapshot {
   private final TimeRangeTracker timeRangeTracker;
   private final boolean tagsPresent;
   private final ImmutableSegment snapshotImmutableSegment;
+  private final long seqId;
+  private final boolean retained;
 
   public MemStoreSnapshot(long id, ImmutableSegment snapshot) {
+    this(id, snapshot, HConstants.NO_SEQNUM, false);
+  }
+
+  public MemStoreSnapshot(long id, ImmutableSegment snapshot, long seqId, boolean retained) {
+    this.seqId = seqId;
+    this.retained = retained;
     this.id = id;
     this.cellsCount = snapshot.getCellsCount();
     this.memStoreSize = snapshot.getMemStoreSize();
@@ -53,6 +62,22 @@ public class MemStoreSnapshot {
   /** Returns snapshot's identifier. */
   public long getId() {
     return id;
+  }
+
+  /**
+   * Returns the sequence id this snapshot covers (every edit in it is &lt;= this), or
+   * {@link HConstants#NO_SEQNUM} if unknown.
+   */
+  public long getSeqId() {
+    return seqId;
+  }
+
+  /**
+   * Returns true if this is a snapshot left over from an earlier, failed flush rather than one
+   * freshly cut by the {@code snapshot} call that returned it.
+   */
+  public boolean isRetained() {
+    return retained;
   }
 
   /** Returns Number of Cells in this snapshot. */

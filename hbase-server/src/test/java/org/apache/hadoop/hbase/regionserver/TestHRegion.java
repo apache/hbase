@@ -51,14 +51,17 @@ import java.security.PrivilegedExceptionAction;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -92,6 +95,7 @@ import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HConstants.OperationStatusCode;
 import org.apache.hadoop.hbase.HDFSBlocksDistribution;
 import org.apache.hadoop.hbase.KeyValue;
+import org.apache.hadoop.hbase.MemoryCompactionPolicy;
 import org.apache.hadoop.hbase.MultithreadedTestUtil;
 import org.apache.hadoop.hbase.MultithreadedTestUtil.TestThread;
 import org.apache.hadoop.hbase.NotServingRegionException;
@@ -173,6 +177,7 @@ import org.apache.hadoop.hbase.util.Threads;
 import org.apache.hadoop.hbase.wal.AbstractFSWALProvider;
 import org.apache.hadoop.hbase.wal.FaultyFSLog;
 import org.apache.hadoop.hbase.wal.NettyAsyncFSWALConfigHelper;
+import org.apache.hadoop.hbase.wal.NoEOFWALStreamReader;
 import org.apache.hadoop.hbase.wal.WAL;
 import org.apache.hadoop.hbase.wal.WALEdit;
 import org.apache.hadoop.hbase.wal.WALEditInternalHelper;
@@ -238,6 +243,7 @@ public class TestHRegion {
   protected String method;
   protected final byte[] qual = Bytes.toBytes("qual");
   protected final byte[] qual1 = Bytes.toBytes("qual1");
+  private static final byte[] QUAL1_BYTES = Bytes.toBytes("qual1");
   protected final byte[] qual2 = Bytes.toBytes("qual2");
   protected final byte[] qual3 = Bytes.toBytes("qual3");
   protected final byte[] value = Bytes.toBytes("value");
@@ -527,12 +533,12 @@ public class TestHRegion {
           region.put(p2);
           long expectedSize = sizeOfOnePut * 3;
           assertEquals(expectedSize, region.getMemStoreDataSize());
-          // Do a successful flush. It will clear the snapshot only. Thats how flushes work.
-          // If already a snapshot, we clear it else we move the memstore to be snapshot and flush
-          // it
+          // Do a successful flush. The retained snapshot is flushed first, on its own, and then the
+          // memstore is snapshotted and flushed.
           region.flush(true);
-          // Make sure our memory accounting is right.
-          assertEquals(sizeOfOnePut * 2, region.getMemStoreDataSize());
+          // Make sure our memory accounting is right. The flush wrote the retained snapshot and
+          // then the two new entries, so nothing is left.
+          assertEquals(0, region.getMemStoreDataSize());
         } finally {
           HBaseTestingUtil.closeRegionAndWAL(region);
         }
@@ -1182,6 +1188,377 @@ public class TestHRegion {
       this.actions = actions;
       return this;
     }
+  }
+
+  /**
+   * Creates a region whose WAL fails {@code sync()} (the no-argument sync that flush prepare uses)
+   * as scripted: each call polls {@code syncScript}, and fails if it yields true. Puts and flush
+   * markers sync by txid and are not affected.
+   */
+  private HRegion createRegionWithScriptedPrepareSyncFailures(String name,
+    Queue<Boolean> syncScript) throws IOException {
+    return createRegionWithScriptedPrepareSyncFailures(name, syncScript,
+      MemoryCompactionPolicy.NONE);
+  }
+
+  private HRegion createRegionWithScriptedPrepareSyncFailures(String name,
+    Queue<Boolean> syncScript, MemoryCompactionPolicy memstorePolicy) throws IOException {
+    return createRegionWithScriptedPrepareSyncFailures(name, syncScript, memstorePolicy,
+      COLUMN_FAMILY_BYTES);
+  }
+
+  private HRegion createRegionWithScriptedPrepareSyncFailures(String name,
+    Queue<Boolean> syncScript, MemoryCompactionPolicy memstorePolicy, byte[]... families)
+    throws IOException {
+    Configuration regionConf = new Configuration(CONF);
+    regionConf.set(CompactingMemStore.COMPACTING_MEMSTORE_TYPE_KEY, memstorePolicy.name());
+    Path logDir = TEST_UTIL.getDataTestDirOnTestFS(name + "log");
+    final Configuration walConf = new Configuration(TEST_UTIL.getConfiguration());
+    CommonFSUtils.setRootDir(walConf, logDir);
+    FileSystem fs = FileSystem.get(walConf);
+    Path rootDir = CommonFSUtils.getRootDir(walConf);
+    fs.mkdirs(new Path(rootDir, name));
+    FaultyFSLog faultyLog = new FaultyFSLog(fs, rootDir, name, walConf) {
+      @Override
+      protected void doSync(boolean forceSync) throws IOException {
+        if (Boolean.TRUE.equals(syncScript.poll())) {
+          throw new IOException("injected sync failure in flush prepare");
+        }
+        super.doSync(forceSync);
+      }
+    };
+    faultyLog.init();
+    return initHRegion(tableName, null, null, regionConf, false, Durability.SYNC_WAL, faultyLog,
+      families);
+  }
+
+  private static List<Long> storeFileSeqIds(HStore store) {
+    List<Long> ids = new ArrayList<>();
+    for (HStoreFile sf : store.getStorefiles()) {
+      ids.add(sf.getMaxSequenceId());
+    }
+    Collections.sort(ids);
+    return ids;
+  }
+
+  /**
+   * Flush #1 takes a snapshot of {A} and then fails on the WAL sync of the prepare phase. That is
+   * not a DroppedSnapshotException, the server stays up and the snapshot stays in the memstore. B
+   * is then written. Flush #2 must not claim B flushed: the retained snapshot is written on its
+   * own, stamped with the sequence id it was cut at, and B is flushed after it with its own cut.
+   */
+  @Test
+  public void testFlushAfterFailedPrepareDoesNotMarkNewerEditsFlushed() throws Exception {
+    testFlushAfterFailedPrepare(MemoryCompactionPolicy.NONE);
+  }
+
+  @Test
+  public void testFlushAfterFailedPrepareWithBasicCompactingMemStore() throws Exception {
+    testFlushAfterFailedPrepare(MemoryCompactionPolicy.BASIC);
+  }
+
+  @Test
+  public void testFlushAfterFailedPrepareWithEagerCompactingMemStore() throws Exception {
+    testFlushAfterFailedPrepare(MemoryCompactionPolicy.EAGER);
+  }
+
+  private void testFlushAfterFailedPrepare(MemoryCompactionPolicy memstorePolicy) throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures(
+      "testFlushRetainedSnapshot" + memstorePolicy, syncScript, memstorePolicy);
+    HStore store = region.getStore(COLUMN_FAMILY_BYTES);
+
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    long seqA = region.getMVCC().getReadPoint();
+
+    syncScript.add(true);
+    try {
+      region.flush(true);
+      fail("flush should have failed on WAL sync");
+    } catch (IOException e) {
+      assertFalse(e instanceof DroppedSnapshotException, "must not be a DroppedSnapshotException");
+    }
+    assertTrue(store.hasRetainedSnapshot());
+    long retainedSeqId = store.getRetainedSnapshotSeqId();
+    assertTrue(retainedSeqId >= seqA);
+
+    region
+      .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
+    long seqB = region.getMVCC().getReadPoint();
+    assertTrue(seqB > retainedSeqId);
+
+    HRegion.FlushResult result = region.flush(true);
+    assertTrue(result.isFlushSucceeded());
+
+    assertFalse(store.hasRetainedSnapshot());
+    assertEquals(0, region.getMemStoreDataSize());
+    List<Long> ids = storeFileSeqIds(store);
+    assertEquals(2, ids.size(), "one file per round " + ids);
+    assertEquals(retainedSeqId, (long) ids.get(0),
+      "retained snapshot is stamped with the seqid it was cut at");
+    assertTrue(ids.get(1) >= seqB, "B's snapshot is stamped with a seqid covering B");
+    assertEquals(HConstants.NO_SEQNUM, region.getWAL().getEarliestMemStoreSeqNum(
+      region.getRegionInfo().getEncodedNameAsBytes(), COLUMN_FAMILY_BYTES));
+    assertEquals("a",
+      Bytes.toString(region.get(new Get(Bytes.toBytes("A"))).getValue(COLUMN_FAMILY_BYTES, qual1)));
+    assertEquals("b",
+      Bytes.toString(region.get(new Get(Bytes.toBytes("B"))).getValue(COLUMN_FAMILY_BYTES, qual1)));
+  }
+
+  /**
+   * As above, but the flush of B (the second round of flush #2) fails too. B must still be tracked
+   * by the WAL, must not be covered by any file, and a later flush must persist it.
+   */
+  @Test
+  public void testFailedFlushOfNewerEditsAfterRetainedSnapshotKeepsThemTracked() throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region =
+      createRegionWithScriptedPrepareSyncFailures("testFlushRetainedSnapshotRound2", syncScript);
+    HStore store = region.getStore(COLUMN_FAMILY_BYTES);
+    byte[] encodedName = region.getRegionInfo().getEncodedNameAsBytes();
+
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    syncScript.add(true);
+    try {
+      region.flush(true);
+      fail("flush should have failed on WAL sync");
+    } catch (IOException e) {
+      assertFalse(e instanceof DroppedSnapshotException);
+    }
+    long retainedSeqId = store.getRetainedSnapshotSeqId();
+    region
+      .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
+    long seqB = region.getMVCC().getReadPoint();
+
+    // The retained snapshot's round syncs fine, the round for B does not.
+    syncScript.add(false);
+    syncScript.add(true);
+    try {
+      region.flush(true);
+      fail("flush of B should have failed on WAL sync");
+    } catch (IOException e) {
+      assertFalse(e instanceof DroppedSnapshotException);
+    }
+    assertEquals(Collections.singletonList(retainedSeqId), storeFileSeqIds(store),
+      "A is persisted by the first round");
+    // on a crash now, B (seqB) is above every store file's seqid, so recovery replays it
+    assertTrue(retainedSeqId < seqB);
+    assertTrue(store.hasRetainedSnapshot() && store.getRetainedSnapshotSeqId() >= seqB,
+      "B is held as a snapshot cut at a seqid covering it");
+    long earliest = region.getWAL().getEarliestMemStoreSeqNum(encodedName, COLUMN_FAMILY_BYTES);
+    assertTrue(earliest != HConstants.NO_SEQNUM && earliest <= seqB,
+      "WAL must still track B, earliest=" + earliest);
+
+    assertTrue(region.flush(true).isFlushSucceeded());
+    assertFalse(store.hasRetainedSnapshot());
+    assertEquals(0, region.getMemStoreDataSize());
+    List<Long> ids = storeFileSeqIds(store);
+    assertEquals(2, ids.size(), ids.toString());
+    assertTrue(ids.get(1) >= seqB);
+    assertEquals(HConstants.NO_SEQNUM,
+      region.getWAL().getEarliestMemStoreSeqNum(encodedName, COLUMN_FAMILY_BYTES));
+    assertEquals("b",
+      Bytes.toString(region.get(new Get(Bytes.toBytes("B"))).getValue(COLUMN_FAMILY_BYTES, qual1)));
+  }
+
+  /**
+   * Simulates a region server crash and recovery: closes the region without flushing, replays what
+   * is in its WAL as recovered edits the way WAL splitting hands them over, and reopens it. Region
+   * open skips recovered edits that are not newer than what the store files cover.
+   */
+  private HRegion crashAndRecover(HRegion crashed) throws IOException {
+    FileSystem fs = crashed.getRegionFileSystem().getFileSystem();
+    Path walFile = AbstractFSWALProvider.getCurrentFileName(crashed.getWAL());
+    List<WAL.Entry> entries = new ArrayList<>();
+    long maxSeqId = HConstants.NO_SEQNUM;
+    crashed.close(true);
+    try (WALStreamReader reader = NoEOFWALStreamReader.create(fs, walFile, CONF)) {
+      for (WAL.Entry entry = reader.next(); entry != null; entry = reader.next()) {
+        if (!entry.getEdit().isMetaEdit()) {
+          entries.add(entry);
+          maxSeqId = Math.max(maxSeqId, entry.getKey().getSequenceId());
+        }
+      }
+    }
+    assertFalse(entries.isEmpty());
+    Path recoveredEditsDir =
+      WALSplitUtil.getRegionDirRecoveredEditsDir(crashed.getRegionFileSystem().getRegionDir());
+    Path recoveredEdits = new Path(recoveredEditsDir, String.format("%019d", maxSeqId));
+    fs.mkdirs(recoveredEditsDir);
+    WALFactory wals = new WALFactory(CONF, "crashAndRecover");
+    try (WALProvider.Writer writer = wals.createRecoveredEditsWriter(fs, recoveredEdits)) {
+      for (WAL.Entry entry : entries) {
+        writer.append(entry);
+      }
+    } finally {
+      wals.close();
+    }
+    return HRegion.openHRegion(crashed, null);
+  }
+
+  private static String getValue(HRegion r, String row, byte[] family) throws IOException {
+    byte[] v = r.get(new Get(Bytes.toBytes(row))).getValue(family, QUAL1_BYTES);
+    return v == null ? null : Bytes.toString(v);
+  }
+
+  /**
+   * After a failed prepare and a retry round, a crash must lose neither the flushed snapshot nor
+   * the edit written after it. The retry round's own flush of B fails too, so B lives only in the
+   * WAL and the region must replay it on open.
+   */
+  @Test
+  public void testCrashAfterRetainedSnapshotRoundKeepsNewerEdits() throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures("testCrashRetainedRound", syncScript);
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    syncScript.add(true);
+    assertThrows(IOException.class, () -> region.flush(true));
+    region
+      .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
+    // the round for the retained snapshot syncs, the round for B does not
+    syncScript.add(false);
+    syncScript.add(true);
+    assertThrows(IOException.class, () -> region.flush(true));
+
+    region = crashAndRecover(region);
+    assertEquals("a", getValue(region, "A", COLUMN_FAMILY_BYTES));
+    assertEquals("b", getValue(region, "B", COLUMN_FAMILY_BYTES));
+  }
+
+  /**
+   * Flush #2 succeeds in full after the failed flush #1, then another edit is written. A crash must
+   * lose none of A, B (written between the two flushes) or C.
+   */
+  @Test
+  public void testCrashAfterFlushOfRetainedSnapshotKeepsNewerEdits() throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures("testCrashFullFlush", syncScript);
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    syncScript.add(true);
+    assertThrows(IOException.class, () -> region.flush(true));
+    region
+      .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
+    assertTrue(region.flush(true).isFlushSucceeded());
+    region
+      .put(new Put(Bytes.toBytes("C")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("c")));
+
+    region = crashAndRecover(region);
+    assertEquals("a", getValue(region, "A", COLUMN_FAMILY_BYTES));
+    assertEquals("b", getValue(region, "B", COLUMN_FAMILY_BYTES));
+    assertEquals("c", getValue(region, "C", COLUMN_FAMILY_BYTES));
+  }
+
+  /**
+   * Only one of two families is flushed by the failed flush, so only it retains a snapshot. The
+   * next, full flush must stamp each family's files with what they cover, and a crash must not lose
+   * the edits written in between.
+   */
+  @Test
+  public void testRetainedSnapshotOfOneFamilyWithSelectiveFlush() throws Exception {
+    byte[] cf1 = Bytes.toBytes("cf1");
+    byte[] cf2 = Bytes.toBytes("cf2");
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures("testSelectiveRetained", syncScript,
+      MemoryCompactionPolicy.NONE, cf1, cf2);
+    HStore store1 = region.getStore(cf1);
+    HStore store2 = region.getStore(cf2);
+    region.put(new Put(Bytes.toBytes("A")).addColumn(cf1, qual1, Bytes.toBytes("a1")).addColumn(cf2,
+      qual1, Bytes.toBytes("a2")));
+
+    syncScript.add(true);
+    assertThrows(IOException.class,
+      () -> region.flushcache(Collections.singletonList(cf1), false, FlushLifeCycleTracker.DUMMY));
+    assertTrue(store1.hasRetainedSnapshot());
+    assertFalse(store2.hasRetainedSnapshot());
+    long retainedSeqId = store1.getRetainedSnapshotSeqId();
+
+    region.put(new Put(Bytes.toBytes("B")).addColumn(cf1, qual1, Bytes.toBytes("b1")).addColumn(cf2,
+      qual1, Bytes.toBytes("b2")));
+    long seqB = region.getMVCC().getReadPoint();
+    assertTrue(region.flush(true).isFlushSucceeded());
+
+    assertEquals(0, region.getMemStoreDataSize());
+    List<Long> ids1 = storeFileSeqIds(store1);
+    assertEquals(2, ids1.size(), ids1.toString());
+    assertEquals(retainedSeqId, (long) ids1.get(0));
+    assertTrue(ids1.get(1) >= seqB);
+    // cf2 held no snapshot: one file with both A and B, stamped with the full flush's cut
+    List<Long> ids2 = storeFileSeqIds(store2);
+    assertEquals(1, ids2.size(), ids2.toString());
+    assertTrue(ids2.get(0) >= seqB);
+    byte[] encodedName = region.getRegionInfo().getEncodedNameAsBytes();
+    assertEquals(HConstants.NO_SEQNUM, region.getWAL().getEarliestMemStoreSeqNum(encodedName, cf1));
+    assertEquals(HConstants.NO_SEQNUM, region.getWAL().getEarliestMemStoreSeqNum(encodedName, cf2));
+
+    region.put(new Put(Bytes.toBytes("C")).addColumn(cf1, qual1, Bytes.toBytes("c1")).addColumn(cf2,
+      qual1, Bytes.toBytes("c2")));
+    region = crashAndRecover(region);
+    for (String row : new String[] { "A", "B", "C" }) {
+      assertEquals(row.toLowerCase() + "1", getValue(region, row, cf1));
+      assertEquals(row.toLowerCase() + "2", getValue(region, row, cf2));
+    }
+  }
+
+  /**
+   * The retained snapshot is the only thing to flush. The flush must still report a sequence id
+   * beyond everything written, not the (already used) one the snapshot was cut at, since callers
+   * such as bulk load use it as a unique id.
+   */
+  @Test
+  public void testFlushOfOnlyRetainedSnapshotReturnsFreshSequenceId() throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures("testFlushOnlyRetained", syncScript);
+    HStore store = region.getStore(COLUMN_FAMILY_BYTES);
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    syncScript.add(true);
+    try {
+      region.flush(true);
+      fail("flush should have failed on WAL sync");
+    } catch (IOException e) {
+      assertFalse(e instanceof DroppedSnapshotException);
+    }
+    long retainedSeqId = store.getRetainedSnapshotSeqId();
+
+    HRegion.FlushResult result = region.flush(true);
+    assertTrue(result.isFlushSucceeded());
+    assertTrue(((HRegion.FlushResultImpl) result).flushSequenceId > retainedSeqId,
+      "flush seqid must be beyond the retained snapshot's");
+    assertEquals(Collections.singletonList(retainedSeqId), storeFileSeqIds(store));
+    assertFalse(store.hasRetainedSnapshot());
+  }
+
+  /**
+   * A retained snapshot whose sequence id is unknown must not be flushed alongside newer edits,
+   * since the file would then be stamped with a sequence id it does not cover.
+   */
+  @Test
+  public void testFlushRefusesRetainedSnapshotOfUnknownSequenceId() throws Exception {
+    Queue<Boolean> syncScript = new ConcurrentLinkedQueue<>();
+    region = createRegionWithScriptedPrepareSyncFailures("testFlushUnknownSeqId", syncScript);
+    HStore store = region.getStore(COLUMN_FAMILY_BYTES);
+    region
+      .put(new Put(Bytes.toBytes("A")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("a")));
+    // retain a snapshot the way the legacy no-argument snapshot() does: without its sequence id
+    store.memstore.snapshot();
+    assertTrue(store.hasRetainedSnapshot());
+    assertEquals(HConstants.NO_SEQNUM, store.getRetainedSnapshotSeqId());
+    region
+      .put(new Put(Bytes.toBytes("B")).addColumn(COLUMN_FAMILY_BYTES, qual1, Bytes.toBytes("b")));
+
+    assertThrows(DroppedSnapshotException.class, () -> region.flush(true));
+    assertTrue(region.isClosing(), "other operations must be rejected until the server aborts");
+    assertEquals(0, store.getStorefilesCount(), "nothing may be flushed");
+    assertTrue(store.hasRetainedSnapshot());
+
+    // closing flushes and would be refused as well; abort instead
+    region.close(true);
+    region.getWAL().close();
+    region = null;
   }
 
   @Test

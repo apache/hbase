@@ -607,6 +607,64 @@ public class TestDefaultMemStore {
     }
   }
 
+  private static KeyValue kvWithSeqId(String row, long seqId) {
+    KeyValue kv = new KeyValue(Bytes.toBytes(row), Bytes.toBytes("f"), Bytes.toBytes("q"), 1L,
+      Bytes.toBytes(row));
+    kv.setSequenceId(seqId);
+    return kv;
+  }
+
+  /**
+   * A snapshot remembers the sequence id it was cut at. If it is not cleared (the flush that took
+   * it failed), a later snapshot call returns it again, flagged as retained and with its original
+   * sequence id, and edits written since stay in the active segment, tracked by the estimate.
+   */
+  @Test
+  public void testRetainedSnapshotKeepsItsSeqId() throws IOException {
+    assertFalse(memstore.hasSnapshot());
+    assertEquals(HConstants.NO_SEQNUM, memstore.getSnapshotSeqId());
+    memstore.add(kvWithSeqId("a", 10), null);
+    MemStoreSnapshot first = memstore.snapshot(11);
+    assertFalse(first.isRetained());
+    assertEquals(11, first.getSeqId());
+    assertEquals(1, first.getCellsCount());
+    assertTrue(memstore.hasSnapshot());
+    assertEquals(11, memstore.getSnapshotSeqId());
+    // Nothing else in memory, so the flush will leave nothing behind.
+    assertEquals(HConstants.NO_SEQNUM, memstore.preFlushSeqIDEstimation());
+
+    // The flush of "a" failed; "b" is written afterwards.
+    memstore.add(kvWithSeqId("b", 12), null);
+    assertEquals(12, memstore.preFlushSeqIDEstimation());
+    MemStoreSnapshot retry = memstore.snapshot(13);
+    assertTrue(retry.isRetained());
+    assertEquals(11, retry.getSeqId());
+    assertEquals(first.getId(), retry.getId());
+    assertEquals(1, retry.getCellsCount());
+    assertEquals(12, memstore.preFlushSeqIDEstimation());
+
+    memstore.clearSnapshot(retry.getId());
+    assertFalse(memstore.hasSnapshot());
+    assertEquals(HConstants.NO_SEQNUM, memstore.getSnapshotSeqId());
+    assertEquals(HConstants.NO_SEQNUM, memstore.preFlushSeqIDEstimation());
+
+    // "b" is now cut on its own, at its own sequence id.
+    MemStoreSnapshot second = memstore.snapshot(13);
+    assertFalse(second.isRetained());
+    assertEquals(13, second.getSeqId());
+    assertEquals(1, second.getCellsCount());
+    memstore.clearSnapshot(second.getId());
+  }
+
+  @Test
+  public void testSnapshotWithoutSeqIdIsUnknown() throws IOException {
+    memstore.add(kvWithSeqId("a", 10), null);
+    MemStoreSnapshot snapshot = memstore.snapshot();
+    assertEquals(HConstants.NO_SEQNUM, snapshot.getSeqId());
+    assertFalse(snapshot.isRetained());
+    memstore.clearSnapshot(snapshot.getId());
+  }
+
   @Test
   public void testMultipleVersionsSimple() throws Exception {
     DefaultMemStore m = new DefaultMemStore(new Configuration(), CellComparatorImpl.COMPARATOR);

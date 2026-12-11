@@ -1958,6 +1958,9 @@ public class HStore
     private final FlushLifeCycleTracker tracker;
     private final StoreFileWriterCreationTracker writerCreationTracker;
     private final long cacheFlushSeqNum;
+    // sequence id the flushed file is stamped with; differs from cacheFlushSeqNum when the
+    // snapshot is one retained from an earlier failed flush
+    private long snapshotSeqNum;
     private MemStoreSnapshot snapshot;
     private List<Path> tempFiles;
     private List<Path> committedFiles;
@@ -1967,6 +1970,7 @@ public class HStore
 
     private StoreFlusherImpl(long cacheFlushSeqNum, FlushLifeCycleTracker tracker) {
       this.cacheFlushSeqNum = cacheFlushSeqNum;
+      this.snapshotSeqNum = cacheFlushSeqNum;
       this.tracker = tracker;
       this.writerCreationTracker = storeFileWriterCreationTrackerFactory.get();
     }
@@ -1978,7 +1982,13 @@ public class HStore
     @Override
     public MemStoreSize prepare() {
       // passing the current sequence number of the wal - to allow bookkeeping in the memstore
-      this.snapshot = memstore.snapshot();
+      this.snapshot = memstore.snapshot(cacheFlushSeqNum);
+      if (snapshot.getSeqId() != HConstants.NO_SEQNUM) {
+        // Stamp the file with what the snapshot really covers. For a retained snapshot that is the
+        // sequence id of the failed flush's cut, not the current one: edits in the active segment
+        // are newer than it and are not in this file.
+        this.snapshotSeqNum = snapshot.getSeqId();
+      }
       this.cacheFlushCount = snapshot.getCellsCount();
       this.cacheFlushSize = snapshot.getDataSize();
       committedFiles = new ArrayList<>(1);
@@ -1995,7 +2005,7 @@ public class HStore
       if (writerCreationTracker != null) {
         HStore.this.storeFileWriterCreationTrackers.add(writerCreationTracker);
       }
-      tempFiles = HStore.this.flushCache(cacheFlushSeqNum, snapshot, status, throughputController,
+      tempFiles = HStore.this.flushCache(snapshotSeqNum, snapshot, status, throughputController,
         tracker, writerCreationTracker);
     }
 
@@ -2011,7 +2021,7 @@ public class HStore
           StoreFileReader r = sf.getReader();
           if (LOG.isInfoEnabled()) {
             LOG.info("Added {}, entries={}, sequenceid={}, filesize={}", sf, r.getEntries(),
-              cacheFlushSeqNum, TraditionalBinaryPrefix.long2String(r.length(), "", 1));
+              snapshotSeqNum, TraditionalBinaryPrefix.long2String(r.length(), "", 1));
           }
           outputFileSize += r.length();
           storeSize.addAndGet(r.length());
@@ -2408,6 +2418,22 @@ public class HStore
 
   public Long preFlushSeqIDEstimation() {
     return memstore.preFlushSeqIDEstimation();
+  }
+
+  /**
+   * Returns true if the memstore still holds a snapshot that a previous, failed flush took and did
+   * not persist.
+   */
+  public boolean hasRetainedSnapshot() {
+    return memstore.getSnapshotSize().getDataSize() > 0;
+  }
+
+  /**
+   * Returns the sequence id covered by the retained snapshot, or {@link HConstants#NO_SEQNUM} if
+   * there is none or its sequence id is unknown.
+   */
+  public long getRetainedSnapshotSeqId() {
+    return memstore.getSnapshotSeqId();
   }
 
   @Override
