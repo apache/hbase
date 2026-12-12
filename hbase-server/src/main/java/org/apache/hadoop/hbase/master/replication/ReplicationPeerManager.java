@@ -70,6 +70,7 @@ import org.apache.hadoop.hbase.replication.ReplicationQueueStorage;
 import org.apache.hadoop.hbase.replication.ReplicationStorageFactory;
 import org.apache.hadoop.hbase.replication.ReplicationUtils;
 import org.apache.hadoop.hbase.replication.SyncReplicationState;
+import org.apache.hadoop.hbase.replication.WALEntryFilter;
 import org.apache.hadoop.hbase.replication.ZKReplicationQueueStorageForMigration;
 import org.apache.hadoop.hbase.replication.ZKReplicationQueueStorageForMigration.MigrationIterator;
 import org.apache.hadoop.hbase.replication.ZKReplicationQueueStorageForMigration.ZkLastPushedSeqId;
@@ -463,10 +464,11 @@ public class ReplicationPeerManager implements ConfigurationObserver {
     String replicationEndpointImpl = peerConfig.getReplicationEndpointImpl();
     ReplicationEndpoint endpoint = null;
     if (!StringUtils.isBlank(replicationEndpointImpl)) {
+      Class<? extends ReplicationEndpoint> endpointClass =
+        loadClassOfType(replicationEndpointImpl, ReplicationEndpoint.class, "replication endpoint");
       try {
         // try creating a instance
-        endpoint = Class.forName(replicationEndpointImpl).asSubclass(ReplicationEndpoint.class)
-          .getDeclaredConstructor().newInstance();
+        endpoint = endpointClass.getDeclaredConstructor().newInstance();
       } catch (Throwable e) {
         throw new DoNotRetryIOException(
           "Can not instantiate configured replication endpoint class=" + replicationEndpointImpl,
@@ -596,6 +598,26 @@ public class ReplicationPeerManager implements ConfigurationObserver {
     }
   }
 
+  /**
+   * Loads a configured plugin class without running static initializers and verifies assignability
+   * to {@code expectedType}, deferring class initialization until subsequent instantiation.
+   */
+  private static <T> Class<? extends T> loadClassOfType(String className, Class<T> expectedType,
+    String description) throws DoNotRetryIOException {
+    Class<?> clazz;
+    try {
+      clazz = Class.forName(className, false, ReplicationPeerManager.class.getClassLoader());
+    } catch (ClassNotFoundException | LinkageError e) {
+      throw new DoNotRetryIOException(
+        "Can not load configured " + description + " class=" + className, e);
+    }
+    if (!expectedType.isAssignableFrom(clazz)) {
+      throw new DoNotRetryIOException("Configured " + description + " class=" + className
+        + " is not a " + expectedType.getName());
+    }
+    return clazz.asSubclass(expectedType);
+  }
+
   private void checkConfiguredWALEntryFilters(ReplicationPeerConfig peerConfig)
     throws DoNotRetryIOException {
     String filterCSV = peerConfig.getConfiguration()
@@ -603,8 +625,10 @@ public class ReplicationPeerManager implements ConfigurationObserver {
     if (filterCSV != null && !filterCSV.isEmpty()) {
       String[] filters = filterCSV.split(",");
       for (String filter : filters) {
+        Class<? extends WALEntryFilter> filterClass =
+          loadClassOfType(filter, WALEntryFilter.class, "WALEntryFilter");
         try {
-          Class.forName(filter).getDeclaredConstructor().newInstance();
+          filterClass.getDeclaredConstructor().newInstance();
         } catch (Exception e) {
           throw new DoNotRetryIOException("Configured WALEntryFilter " + filter
             + " could not be created. Failing add/update peer operation.", e);
