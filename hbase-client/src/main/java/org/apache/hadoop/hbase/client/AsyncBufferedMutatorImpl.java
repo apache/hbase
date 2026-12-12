@@ -161,6 +161,11 @@ class AsyncBufferedMutatorImpl implements AsyncBufferedMutator {
     }
   }
 
+  private static void failClosed(List<CompletableFuture<Void>> futures) {
+    IOException ioe = new IOException("Already closed");
+    futures.forEach(f -> f.completeExceptionally(ioe));
+  }
+
   @Override
   public List<CompletableFuture<Void>> mutate(List<? extends Mutation> mutations) {
     List<CompletableFuture<Void>> futures = new ArrayList<>(mutations.size());
@@ -168,8 +173,7 @@ class AsyncBufferedMutatorImpl implements AsyncBufferedMutator {
       futures.add(new CompletableFuture<>());
     }
     if (closed) {
-      IOException ioe = new IOException("Already closed");
-      futures.forEach(f -> f.completeExceptionally(ioe));
+      failClosed(futures);
       return futures;
     }
     long heapSize = 0;
@@ -178,8 +182,15 @@ class AsyncBufferedMutatorImpl implements AsyncBufferedMutator {
       validateMutation(mutation, maxKeyValueSize);
     }
     Batch batch = null;
+    boolean closedUnderLock = false;
     lock.lock();
     try {
+      // Recheck closed under the buffer lock so state validation and buffering are atomic with
+      // close(), preventing mutations from being stranded in the buffer after shutdown.
+      if (closed) {
+        closedUnderLock = true;
+        return futures;
+      }
       if (this.mutations.isEmpty() && periodicFlushTimeoutNs > 0) {
         periodicFlushTask = periodicalFlushTimer.newTimeout(timeout -> {
           Batch flushBatch = null;
@@ -214,6 +225,11 @@ class AsyncBufferedMutatorImpl implements AsyncBufferedMutator {
       }
     } finally {
       lock.unlock();
+      // Complete rejected futures outside the buffer lock so caller callbacks never run while
+      // holding it.
+      if (closedUnderLock) {
+        failClosed(futures);
+      }
     }
     // Send outside of lock
     if (batch != null) {
