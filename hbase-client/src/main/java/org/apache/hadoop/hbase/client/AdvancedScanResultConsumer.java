@@ -103,12 +103,18 @@ public interface AdvancedScanResultConsumer extends ScanResultConsumerBase {
    * Indicate that there is a heartbeat message but we have not cumulated enough cells to call
    * {@link #onNext(Result[], ScanController)}.
    * <p>
-   * Note that this method will always be called when RS returns something to us but we do not have
-   * enough cells to call {@link #onNext(Result[], ScanController)}. Sometimes it may not be a
-   * 'heartbeat' message for RS, for example, we have a large row with many cells and size limit is
-   * exceeded before sending all the cells for this row. For RS it does send some data to us and the
-   * time limit has not been reached, but we can not return the data to client so here we call this
-   * method to tell client we have already received something.
+   * Invoked when a scan response produces no complete results for
+   * {@link #onNext(Result[], ScanController)}, provided either that the RegionServer marked the
+   * response as a heartbeat (because the time or size limit was reached before returning any
+   * results while more data remains) or that a scan cursor is available. A cursor is produced when
+   * {@link Scan#setNeedCursorResult(boolean)} is enabled, either from a server heartbeat or locally
+   * when a response carries only part of an incomplete row.
+   * <p>
+   * This method is not called on every response that lacks enough cells for
+   * {@link #onNext(Result[], ScanController)}. For instance, if a large row hits the response size
+   * limit mid-row and the scan neither allows partial results nor requests cursor results, the
+   * scanner buffers those cells without calling this method. Enable
+   * {@link Scan#setNeedCursorResult(boolean)} if notification is needed in that case.
    * <p>
    * This method give you a chance to terminate a slow scan operation.
    * @param controller used to suspend or terminate the scan. Notice that the {@code controller}

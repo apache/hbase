@@ -115,7 +115,11 @@ class AsyncTableResultScanner implements ResultScanner, AdvancedScanResultConsum
       return;
     }
     if (scan.isNeedCursorResult()) {
-      controller.cursor().ifPresent(c -> queue.add(Result.createCursorResult(c)));
+      controller.cursor().ifPresent(c -> {
+        queue.add(Result.createCursorResult(c));
+        // Wake any thread blocked in next()
+        notifyAll();
+      });
     }
   }
 
