@@ -246,6 +246,11 @@ class AsyncRegionLocator {
     }, supplier);
   }
 
+  void close() {
+    // Stop background locator tasks when the owning connection closes.
+    nonMetaRegionLocator.close();
+  }
+
   AsyncNonMetaRegionLocator getNonMetaRegionLocator() {
     return nonMetaRegionLocator;
   }
