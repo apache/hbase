@@ -142,26 +142,23 @@ public interface RegionLocator extends Closeable {
    * <p/>
    * Ordering: regions are returned in ascending region start-key order (the natural order of
    * {@code hbase:meta} rows for a single table). Within each region, replicas are returned in
-   * ascending replica-id order (replica 0, then 1, then 2, ...). Split parents are filtered out,
-   * which may cause a page to contain fewer than {@code limit} regions but never disturbs ordering
-   * of the survivors.
+   * ascending replica id order. Split parents are filtered out without counting toward
+   * {@code limit}.
    * <p/>
    * To page through all regions of a table, call repeatedly passing
    * {@code last.getRegion().getEndKey()} as the next {@code startKey}, where {@code last} is the
-   * final element of the previous response. All replicas of a region share the same
-   * {@link RegionInfo}, so the last entry's end key is the correct cursor regardless of which
-   * replica it is. Pass {@code null} for the first call. Stop paging when the returned list is
-   * empty or when the last region's end key is {@link HConstants#EMPTY_END_ROW} (zero-length) -
-   * that signals the end of the table; passing it back in would re-scan from the beginning since by
-   * convention an empty start key means "from the first region".
+   * final element of the previous response. Although each replica has its own {@link RegionInfo},
+   * all replicas of a region share the same start and end keys. Pass {@code null} for the first
+   * call. Stop paging when the returned list is empty or when the last region's end key is
+   * {@link HConstants#EMPTY_END_ROW}.
    * <p/>
-   * Unlike {@link #getAllRegionLocations()}, this method performs at most one RPC against
-   * {@code hbase:meta} per invocation, so its latency is bounded by {@code limit} rather than table
-   * size. The single-RPC behavior is best-effort: if the response would exceed
-   * {@code hbase.client.scanner.max.result.size} (default 2 MB), the server may split the slice
-   * across multiple {@code ScannerNext} RPCs. For typical meta row sizes and default caching this
-   * rarely fires, but callers passing large {@code limit} values against clusters with replicas or
-   * heavy meta rows should treat single-RPC as a soft guarantee, not absolute.
+   * Unlike {@link #getAllRegionLocations()}, this method performs a single RPC against
+   * {@code hbase:meta} per invocation, bounding latency by {@code limit} rather than table size.
+   * Additional scans are issued only when skipped split parents leave the page short. If the
+   * response would exceed {@code hbase.client.scanner.max.result.size} (default 2 MB), the server
+   * may split the slice across multiple {@code ScannerNext} RPCs. For typical meta row sizes and
+   * default caching this rarely fires, but callers passing large {@code limit} values against
+   * clusters with replicas or heavy meta rows should treat single-RPC as a soft guarantee.
    * <p/>
    * This method is optional. Implementations that cannot support paginated lookups should throw
    * {@link UnsupportedOperationException} (the default behavior); callers should fall back to
