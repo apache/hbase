@@ -18,6 +18,8 @@
 package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map.Entry;
@@ -52,5 +54,22 @@ public class TestDeleteTimeStamp {
         assertEquals(ts, cell.getTimestamp());
       }
     }
+  }
+
+  /*
+   * Verify that timestamp overloads reject the supplied timestamp argument rather than
+   * fall back to the mutation's default timestamp.
+   */
+  @Test
+  public void testNegativeTimestampRejected() {
+    long negative = -1L;
+    Delete delete = new Delete(ROW);
+    assertThrows(IllegalArgumentException.class, () -> delete.addFamily(FAMILY, negative));
+    assertThrows(IllegalArgumentException.class, () -> delete.addFamilyVersion(FAMILY, negative));
+    assertThrows(IllegalArgumentException.class,
+      () -> delete.addColumns(FAMILY, QUALIFIER, negative));
+    assertThrows(IllegalArgumentException.class,
+      () -> delete.addColumn(FAMILY, QUALIFIER, negative));
+    assertTrue(delete.isEmpty());
   }
 }
