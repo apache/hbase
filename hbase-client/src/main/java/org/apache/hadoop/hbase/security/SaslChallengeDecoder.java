@@ -57,36 +57,49 @@ public class SaslChallengeDecoder extends ByteToMessageDecoder {
     return in.retainedSlice(offset, totalLen);
   }
 
+  /**
+   * Validates the length prefix of a SASL error string field against the {@code WritableUtils}
+   * wire format, where {@code -1} represents {@code null} and {@code 0} represents an empty
+   * string.
+   */
+  private static int checkErrorFieldLength(int len, String field) throws IOException {
+    if (len < -1) {
+      throw new IOException("Invalid exception " + field + " length " + len);
+    }
+    if (len > MAX_CHALLENGE_SIZE) {
+      throw new IOException("Exception " + field + " length too large(" + len + "), max allowed is "
+        + MAX_CHALLENGE_SIZE);
+    }
+    return len;
+  }
+
+  /**
+   * Decodes a SASL error string field, returning {@code null} for negative lengths to match
+   * {@code WritableUtils.readString}.
+   */
+  private static String decodeErrorField(ByteBuf in, int offset, int len) {
+    return len < 0 ? null : in.toString(offset, len, HConstants.UTF8_CHARSET);
+  }
+
   // will throw a RemoteException out if data is enough, so do not need to return anything.
   private void tryDecodeError(ByteBuf in, int offset, int readableBytes) throws IOException {
     if (readableBytes < 4) {
       return;
     }
-    int classLen = in.getInt(offset);
-    if (classLen <= 0) {
-      throw new IOException("Invalid exception class name length " + classLen);
-    }
-    if (classLen > MAX_CHALLENGE_SIZE) {
-      throw new IOException("Exception class name length too large(" + classLen
-        + "), max allowed is " + MAX_CHALLENGE_SIZE);
-    }
-    if (readableBytes < 4 + classLen + 4) {
+    int classLen = checkErrorFieldLength(in.getInt(offset), "class name");
+    int classBytes = Math.max(classLen, 0);
+    int msgOffset = offset + 4 + classBytes;
+    if (readableBytes < 4 + classBytes + 4) {
       return;
     }
-    int msgLen = in.getInt(offset + 4 + classLen);
-    if (msgLen <= 0) {
-      throw new IOException("Invalid exception message length " + msgLen);
-    }
-    if (msgLen > MAX_CHALLENGE_SIZE) {
-      throw new IOException(
-        "Exception message length too large(" + msgLen + "), max allowed is " + MAX_CHALLENGE_SIZE);
-    }
-    int totalLen = classLen + msgLen + 8;
+    int msgLen = checkErrorFieldLength(in.getInt(msgOffset), "message");
+    int msgBytes = Math.max(msgLen, 0);
+    int totalLen = 8 + classBytes + msgBytes;
     if (readableBytes < totalLen) {
       return;
     }
-    String className = in.toString(offset + 4, classLen, HConstants.UTF8_CHARSET);
-    String msg = in.toString(offset + classLen + 8, msgLen, HConstants.UTF8_CHARSET);
+    String className = decodeErrorField(in, offset + 4, classLen);
+    String msg = decodeErrorField(in, msgOffset + 4, msgLen);
     in.readerIndex(offset + totalLen);
     throw new RemoteException(className, msg);
   }
