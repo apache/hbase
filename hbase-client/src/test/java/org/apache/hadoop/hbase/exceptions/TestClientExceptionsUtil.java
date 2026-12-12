@@ -18,8 +18,12 @@
 package org.apache.hadoop.hbase.exceptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import org.apache.hadoop.hbase.NotServingRegionException;
+import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.junit.jupiter.api.Tag;
@@ -37,5 +41,19 @@ public class TestClientExceptionsUtil {
     IOException ioe = new IOException("Tesst");
     ServiceException se = new ServiceException(ioe);
     assertEquals(ioe, ClientExceptionsUtil.findException(se));
+  }
+
+  /**
+   * Verify that RegionOpeningException preserves the cached region location while
+   * NotServingRegionException and RegionMovedException trigger cache eviction.
+   */
+  @Test
+  public void testMetaClearingExceptionClassification() {
+    RegionOpeningException opening = new RegionOpeningException("opening");
+    assertFalse(ClientExceptionsUtil.isMetaClearingException(opening));
+    assertFalse(ClientExceptionsUtil.isMetaClearingException(new ServiceException(opening)));
+    assertTrue(ClientExceptionsUtil.isMetaClearingException(new NotServingRegionException("nsre")));
+    assertTrue(ClientExceptionsUtil.isMetaClearingException(
+      new RegionMovedException(ServerName.valueOf("localhost", 16020, 1L), 1L)));
   }
 }

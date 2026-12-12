@@ -56,6 +56,12 @@ public final class ClientExceptionsUtil {
     if (cur == null) {
       return true;
     }
+    // Preserve the cached location while the target server is opening the region. During a move
+    // meta still points to the previous server until open finishes, and an open failure will
+    // surface as NotServingRegionException and trigger eviction.
+    if (cur instanceof RegionOpeningException) {
+      return false;
+    }
     return !isSpecialException(cur) || (cur instanceof RegionMovedException)
       || cur instanceof NotServingRegionException;
   }
