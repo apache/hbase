@@ -68,6 +68,9 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
 
   transient final Cache<BlockCacheKey, Cacheable> cache;
 
+  /** The keys of {@link #cache} by HFile, for {@link #evictBlocksByHfileName(String)}. */
+  private transient final HFileBlockKeyIndex keysByHFile = new HFileBlockKeyIndex();
+
   /**
    * Creates a block cache.
    * @param maximumSizeInBytes maximum size of this cache, in bytes
@@ -193,6 +196,8 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
       }
     } else {
       value = asReferencedHeapBlock(value);
+      // Index before the cache, see HFileBlockKeyIndex.
+      keysByHFile.add(key);
       cache.put(key, value);
     }
   }
@@ -227,6 +232,8 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
   public boolean evictBlock(BlockCacheKey cacheKey) {
     Cacheable value = cache.asMap().remove(cacheKey);
     if (value != null) {
+      // Unindex after the cache, see HFileBlockKeyIndex.
+      keysByHFile.remove(cacheKey);
       value.release();
     }
     return (value != null);
@@ -235,8 +242,8 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
   @Override
   public int evictBlocksByHfileName(String hfileName) {
     int evicted = 0;
-    for (BlockCacheKey key : cache.asMap().keySet()) {
-      if (key.getHfileName().equals(hfileName) && evictBlock(key)) {
+    for (BlockCacheKey key : keysByHFile.keysOf(hfileName)) {
+      if (evictBlock(key)) {
         evicted++;
       }
     }
@@ -249,6 +256,11 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
   @Override
   public CacheStats getStats() {
     return stats;
+  }
+
+  /** Returns the number of keys in the index by HFile. Used in tests. */
+  int getIndexedKeyCount() {
+    return keysByHFile.size();
   }
 
   @Override
@@ -302,6 +314,12 @@ public final class TinyLfuBlockCache implements FirstLevelBlockCache {
         // An explicit eviction (invalidation) is not added to the victim cache as the data may
         // no longer be valid for subsequent queries.
         return;
+      }
+
+      // This listener runs after the removal, and the same key may have been cached again in
+      // between. Leave the key indexed then, as the cache holds it.
+      if (!cache.asMap().containsKey(key)) {
+        keysByHFile.remove(key);
       }
 
       recordEviction();

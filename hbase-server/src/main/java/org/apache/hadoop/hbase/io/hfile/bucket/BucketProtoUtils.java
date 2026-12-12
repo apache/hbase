@@ -19,12 +19,9 @@ package org.apache.hadoop.hbase.io.hfile.bucket;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.apache.hadoop.hbase.io.ByteBuffAllocator;
@@ -34,6 +31,7 @@ import org.apache.hadoop.hbase.io.hfile.BlockPriority;
 import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.CacheableDeserializerIdManager;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
+import org.apache.hadoop.hbase.io.hfile.HFileBlockKeyIndex;
 import org.apache.hadoop.hbase.util.Pair;
 import org.apache.yetus.audience.InterfaceAudience;
 
@@ -173,12 +171,11 @@ final class BucketProtoUtils {
     }
   }
 
-  static Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, NavigableSet<BlockCacheKey>> fromPB(
+  static Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, HFileBlockKeyIndex> fromPB(
     Map<Integer, String> deserializers, BucketCacheProtos.BackingMap backingMap,
     Function<BucketEntry, Recycler> createRecycler) throws IOException {
     ConcurrentHashMap<BlockCacheKey, BucketEntry> result = new ConcurrentHashMap<>();
-    NavigableSet<BlockCacheKey> resultSet = new ConcurrentSkipListSet<>(Comparator
-      .comparing(BlockCacheKey::getHfileName).thenComparingLong(BlockCacheKey::getOffset));
+    HFileBlockKeyIndex resultIndex = new HFileBlockKeyIndex();
     for (BucketCacheProtos.BackingMapEntry entry : backingMap.getEntryList()) {
       BucketCacheProtos.BlockCacheKey protoKey = entry.getKey();
       BlockCacheKey key = new BlockCacheKey(protoKey.getHfilename(), protoKey.getFamilyName(),
@@ -207,9 +204,9 @@ final class BucketProtoUtils {
         throw new IOException("Unknown deserializer class found: " + deserializerClass);
       }
       result.put(key, value);
-      resultSet.add(key);
+      resultIndex.add(key);
     }
-    return new Pair<>(result, resultSet);
+    return new Pair<>(result, resultIndex);
   }
 
   private static BlockType fromPb(BucketCacheProtos.BlockType blockType) {

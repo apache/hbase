@@ -36,7 +36,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -44,7 +43,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -77,6 +75,7 @@ import org.apache.hadoop.hbase.io.hfile.Cacheable;
 import org.apache.hadoop.hbase.io.hfile.CachedBlock;
 import org.apache.hadoop.hbase.io.hfile.CombinedBlockCache;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
+import org.apache.hadoop.hbase.io.hfile.HFileBlockKeyIndex;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileInfo;
 import org.apache.hadoop.hbase.nio.ByteBuff;
@@ -268,8 +267,7 @@ public class BucketCache implements BlockCache, HeapSize {
    */
   transient final IdReadWriteLock<Long> offsetLock;
 
-  transient NavigableSet<BlockCacheKey> blocksByHFile = new ConcurrentSkipListSet<>(
-    Comparator.comparing(BlockCacheKey::getHfileName).thenComparingLong(BlockCacheKey::getOffset));
+  transient HFileBlockKeyIndex blocksByHFile = new HFileBlockKeyIndex();
 
   /** Statistics thread schedule pool (for heavy debugging, could remove) */
   private transient final ScheduledExecutorService scheduleThreadPool =
@@ -793,8 +791,8 @@ public class BucketCache implements BlockCache, HeapSize {
   }
 
   private void evictInconsistentEntry(BlockCacheKey lookupKey, BucketEntry bucketEntry) {
-    BlockCacheKey storedKey = blocksByHFile.ceiling(lookupKey);
-    if (storedKey == null || !storedKey.equals(lookupKey)) {
+    BlockCacheKey storedKey = blocksByHFile.get(lookupKey);
+    if (storedKey == null) {
       return;
     }
     bucketEntry.withWriteLock(offsetLock, () -> {
@@ -1789,7 +1787,7 @@ public class BucketCache implements BlockCache, HeapSize {
 
   private void updateCacheIndex(BucketCacheProtos.BackingMap chunk,
     java.util.Map<java.lang.Integer, java.lang.String> deserializer) throws IOException {
-    Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, NavigableSet<BlockCacheKey>> pair2 =
+    Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, HFileBlockKeyIndex> pair2 =
       BucketProtoUtils.fromPB(deserializer, chunk, this::createRecycler);
     pair2.getFirst().forEach((k, v) -> {
       backingMap.put(k, v);
@@ -1799,9 +1797,8 @@ public class BucketCache implements BlockCache, HeapSize {
   }
 
   private void parsePB(BucketCacheProtos.BucketCacheEntry proto) throws IOException {
-    Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, NavigableSet<BlockCacheKey>> pair =
-      BucketProtoUtils.fromPB(proto.getDeserializersMap(), proto.getBackingMap(),
-        this::createRecycler);
+    Pair<ConcurrentHashMap<BlockCacheKey, BucketEntry>, HFileBlockKeyIndex> pair = BucketProtoUtils
+      .fromPB(proto.getDeserializersMap(), proto.getBackingMap(), this::createRecycler);
     backingMap = pair.getFirst();
     blocksByHFile = pair.getSecond();
     fullyCachedFiles.clear();
@@ -2095,9 +2092,7 @@ public class BucketCache implements BlockCache, HeapSize {
       }
     }
 
-    // These keys are just for comparison and are short lived, so we need only file name and offset
-    cacheKeys.addAll(blocksByHFile.subSet(new BlockCacheKey(hfileName, init), true,
-      new BlockCacheKey(hfileName, end), true));
+    cacheKeys.addAll(blocksByHFile.keysOf(hfileName, init, end));
     return cacheKeys;
   }
 

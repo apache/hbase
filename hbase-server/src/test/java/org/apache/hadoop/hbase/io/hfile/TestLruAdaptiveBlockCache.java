@@ -1138,4 +1138,43 @@ public class TestLruAdaptiveBlockCache {
     assertEquals(emptySize, cache.getCurrentSize(),
       "eviction must subtract the size of the block that was actually removed");
   }
+
+  @Test
+  public void testEvictBlocksByHfileNameEvictsOnlyThatFile() {
+    long maxSize = 100000;
+    long blockSize = calculateBlockSizeDefault(maxSize, 10);
+    LruAdaptiveBlockCache cache = new LruAdaptiveBlockCache(maxSize, blockSize, false);
+    // "target-other" sorts right after "target", so it checks the end of the file's key range.
+    CachedItem[] target = new CachedItem[3];
+    CachedItem[] other = new CachedItem[3];
+    for (int i = 0; i < target.length; i++) {
+      target[i] = new CachedItem("target", 100, i * 100);
+      other[i] = new CachedItem("target-other", 100, i * 100);
+      cache.cacheBlock(target[i].cacheKey, target[i]);
+      cache.cacheBlock(other[i].cacheKey, other[i]);
+    }
+
+    assertEquals(target.length, cache.evictBlocksByHfileName("target"));
+
+    for (int i = 0; i < target.length; i++) {
+      assertNull(cache.getBlock(target[i].cacheKey, true, false, true));
+      assertNotNull(cache.getBlock(other[i].cacheKey, true, false, true));
+    }
+    assertEquals(other.length, cache.getIndexedKeyCount());
+  }
+
+  @Test
+  public void testEvictionForSpaceUnindexesEvictedBlocks() {
+    long maxSize = 100000;
+    long blockSize = calculateBlockSizeDefault(maxSize, 10);
+    LruAdaptiveBlockCache cache = new LruAdaptiveBlockCache(maxSize, blockSize, false);
+    CachedItem[] blocks = generateFixedBlocks(10, blockSize, "block");
+    for (CachedItem block : blocks) {
+      cache.cacheBlock(block.cacheKey, block);
+    }
+
+    assertTrue(cache.getStats().getEvictionCount() > 0);
+    assertTrue(cache.getBlockCount() < blocks.length);
+    assertEquals(cache.getBlockCount(), cache.getIndexedKeyCount());
+  }
 }
