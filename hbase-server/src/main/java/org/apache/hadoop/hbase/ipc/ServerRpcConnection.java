@@ -176,9 +176,11 @@ public abstract class ServerRpcConnection implements Closeable {
   }
 
   /**
-   * Set up cell block codecs
+   * Instantiates the cell block {@link Codec} and optional {@link CompressionCodec} requested in
+   * the connection header, validating assignability before class initialization and translating
+   * loading or initialization failure into a {@link FatalConnectionException}.
    */
-  private void setupCellBlockCodecs() throws FatalConnectionException {
+  void setupCellBlockCodecs() throws FatalConnectionException {
     // TODO: Plug in other supported decoders.
     if (!connectionHeader.hasCellBlockCodecClass()) {
       return;
@@ -188,8 +190,8 @@ public abstract class ServerRpcConnection implements Closeable {
       return;
     }
     try {
-      this.codec = (Codec) Class.forName(className).getDeclaredConstructor().newInstance();
-    } catch (Exception e) {
+      this.codec = newCellBlockInstance(className, Codec.class);
+    } catch (Exception | LinkageError e) {
       throw new UnsupportedCellCodecException(className, e);
     }
     if (!connectionHeader.hasCellBlockCompressorClass()) {
@@ -197,11 +199,23 @@ public abstract class ServerRpcConnection implements Closeable {
     }
     className = connectionHeader.getCellBlockCompressorClass();
     try {
-      this.compressionCodec =
-        (CompressionCodec) Class.forName(className).getDeclaredConstructor().newInstance();
-    } catch (Exception e) {
+      this.compressionCodec = newCellBlockInstance(className, CompressionCodec.class);
+    } catch (Exception | LinkageError e) {
       throw new UnsupportedCompressionCodecException(className, e);
     }
+  }
+
+  /**
+   * Loads a client supplied class without running its static initializer, ensuring only subclasses
+   * of {@code type} are initialized and instantiated.
+   */
+  private static <T> T newCellBlockInstance(String className, Class<T> type)
+    throws ReflectiveOperationException {
+    Class<?> clazz = Class.forName(className, false, ServerRpcConnection.class.getClassLoader());
+    if (!type.isAssignableFrom(clazz)) {
+      throw new ClassCastException(className + " is not a " + type.getName());
+    }
+    return clazz.asSubclass(type).getDeclaredConstructor().newInstance();
   }
 
   /**
