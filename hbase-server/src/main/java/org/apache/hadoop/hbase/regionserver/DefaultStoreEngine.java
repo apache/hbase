@@ -57,6 +57,16 @@ public class DefaultStoreEngine extends StoreEngine<DefaultStoreFlusher, RatioBa
   private static final Class<? extends RatioBasedCompactionPolicy> DEFAULT_COMPACTION_POLICY_CLASS =
     ExploringCompactionPolicy.class;
 
+  /**
+   * Narrows a validated store engine component without a runtime cast. The erased component fields
+   * on {@link StoreEngine} only constrain instances to their base types (such as {@link Compactor}
+   * and {@link StoreFlusher}).
+   */
+  @SuppressWarnings("unchecked")
+  private static <T> T uncheckedCast(Object o) {
+    return (T) o;
+  }
+
   @Override
   public boolean needsCompaction(List<HStoreFile> filesCompacting) {
     return compactionPolicy.needsCompaction(this.storeFileManager.getStoreFiles(), filesCompacting);
@@ -75,8 +85,11 @@ public class DefaultStoreEngine extends StoreEngine<DefaultStoreFlusher, RatioBa
   protected void createCompactor(Configuration conf, HStore store) throws IOException {
     String className = conf.get(DEFAULT_COMPACTOR_CLASS_KEY, DEFAULT_COMPACTOR_CLASS.getName());
     try {
-      compactor = ReflectionUtils.instantiateWithCustomCtor(className,
-        new Class[] { Configuration.class, HStore.class }, new Object[] { conf, store });
+      // Store creation only requires a Compactor. DefaultCompactor is required when compacting.
+      compactor =
+        uncheckedCast(ReflectionUtils.instantiateWithCustomCtor(DEFAULT_COMPACTOR_CLASS_KEY,
+          className, Compactor.class, new Class[] { Configuration.class, HStore.class },
+          new Object[] { conf, store }));
     } catch (Exception e) {
       throw new IOException("Unable to load configured compactor '" + className + "'", e);
     }
@@ -86,7 +99,9 @@ public class DefaultStoreEngine extends StoreEngine<DefaultStoreFlusher, RatioBa
     String className =
       conf.get(DEFAULT_COMPACTION_POLICY_CLASS_KEY, DEFAULT_COMPACTION_POLICY_CLASS.getName());
     try {
-      compactionPolicy = ReflectionUtils.instantiateWithCustomCtor(className,
+      // Validate against RatioBasedCompactionPolicy, which createComponents requires directly.
+      compactionPolicy = ReflectionUtils.instantiateWithCustomCtor(
+        DEFAULT_COMPACTION_POLICY_CLASS_KEY, className, RatioBasedCompactionPolicy.class,
         new Class[] { Configuration.class, StoreConfigInformation.class },
         new Object[] { conf, store });
     } catch (Exception e) {
@@ -98,8 +113,11 @@ public class DefaultStoreEngine extends StoreEngine<DefaultStoreFlusher, RatioBa
     String className =
       conf.get(DEFAULT_STORE_FLUSHER_CLASS_KEY, DEFAULT_STORE_FLUSHER_CLASS.getName());
     try {
-      storeFlusher = ReflectionUtils.instantiateWithCustomCtor(className,
-        new Class[] { Configuration.class, HStore.class }, new Object[] { conf, store });
+      // Store creation only requires the base StoreFlusher type.
+      storeFlusher =
+        uncheckedCast(ReflectionUtils.instantiateWithCustomCtor(DEFAULT_STORE_FLUSHER_CLASS_KEY,
+          className, StoreFlusher.class, new Class[] { Configuration.class, HStore.class },
+          new Object[] { conf, store }));
     } catch (Exception e) {
       throw new IOException("Unable to load configured store flusher '" + className + "'", e);
     }
