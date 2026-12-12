@@ -91,6 +91,7 @@ import org.apache.hadoop.hbase.exceptions.OutOfOrderScannerNextException;
 import org.apache.hadoop.hbase.exceptions.ScannerResetException;
 import org.apache.hadoop.hbase.exceptions.TimeoutIOException;
 import org.apache.hadoop.hbase.exceptions.UnknownProtocolException;
+import org.apache.hadoop.hbase.executor.EventHandler;
 import org.apache.hadoop.hbase.io.ByteBuffAllocator;
 import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
@@ -3965,9 +3966,21 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
           regionOpenInfo.getFavoredNodesList());
       }
       long procId = regionOpenInfo.getOpenProcId();
-      if (server.submitRegionProcedure(procId)) {
+      if (
+        server.submitRegionProcedure(regionInfo.getEncodedName(), procId,
+          initiatingMasterActiveTime)
+      ) {
         server.getExecutorService().submit(AssignRegionHandler.create(server, regionInfo, procId,
           tableDesc, masterSystemTime, initiatingMasterActiveTime));
+      } else {
+        server.getExecutorService().submit(
+          new EventHandler(server, AssignRegionHandler.getEventType(regionInfo, tableDesc)) {
+            @Override
+            public void process() {
+              RSRpcServices.this.server.reportRegionOpened(regionInfo, procId, masterSystemTime,
+                initiatingMasterActiveTime);
+            }
+          });
       }
     }
   }
@@ -3986,7 +3999,7 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
       : null;
     long procId = request.getCloseProcId();
     boolean evictCache = request.getEvictCache();
-    if (server.submitRegionProcedure(procId)) {
+    if (server.submitRegionProcedure(encodedName, procId, initiatingMasterActiveTime)) {
       server.getExecutorService().submit(UnassignRegionHandler.create(server, encodedName, procId,
         false, destination, evictCache, initiatingMasterActiveTime));
     }
