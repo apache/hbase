@@ -1678,6 +1678,12 @@ public class IntegrationTestBigLinkedList extends IntegrationTestBase {
   }
 
   abstract static class WalkerBase extends Configured {
+    /**
+     * When true, walkers read the whole row instead of only the prev column. A Get of only some
+     * columns does not go through the row cache.
+     */
+    static final String WALKER_FULL_ROW_KEY = "IntegrationTestBigLinkedList.walker.full.row";
+
     protected static CINode findStartNode(Table table, byte[] startKey) throws IOException {
       Scan scan = new Scan();
       scan.withStartRow(startKey);
@@ -1703,7 +1709,9 @@ public class IntegrationTestBigLinkedList extends IntegrationTestBase {
 
     protected CINode getNode(byte[] row, Table table, CINode node) throws IOException {
       Get get = new Get(row);
-      get.addColumn(FAMILY_NAME, COLUMN_PREV);
+      if (getConf() == null || !getConf().getBoolean(WALKER_FULL_ROW_KEY, false)) {
+        get.addColumn(FAMILY_NAME, COLUMN_PREV);
+      }
       Result result = table.get(get);
       return getCINode(result, node);
     }
