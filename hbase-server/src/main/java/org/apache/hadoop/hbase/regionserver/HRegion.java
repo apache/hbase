@@ -3076,8 +3076,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       // The memstore snapshots were already taken and can not be released here. The next flush
       // would reuse them under a newer flush sequence id, so the WAL would consider edits that are
       // in no HFile as flushed. Only replaying the WAL, i.e. restarting the server, is safe.
-      DroppedSnapshotException dse = new DroppedSnapshotException(
-        "region: " + Bytes.toStringBinary(hri.getRegionName()), ioe);
+      DroppedSnapshotException dse =
+        new DroppedSnapshotException("region: " + Bytes.toStringBinary(hri.getRegionName()), ioe);
       status.abort("Flush failed: " + StringUtils.stringifyException(ioe));
       // Same as for a failed flush commit: we may hold the region read lock so we can not call
       // close(true), set closing so other region operations except close are rejected.
