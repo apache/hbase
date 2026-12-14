@@ -17,7 +17,7 @@
  */
 package org.apache.hadoop.hbase.util;
 
-import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_UNALIGNED;
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_UNALIGNED;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;

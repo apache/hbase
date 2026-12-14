@@ -17,8 +17,8 @@
  */
 package org.apache.hadoop.hbase.util;
 
-import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_AVAIL;
-import static org.apache.hadoop.hbase.util.UnsafeAccess.UNSAFE_UNALIGNED;
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_AVAIL;
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_UNALIGNED;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInput;

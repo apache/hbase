@@ -35,8 +35,8 @@ public class TestByteBufferUtilsWoUnsafe extends ByteBufferUtilsTestBase {
   private static void disableUnsafe() {
     try (MockedStatic<PlatformDependent> mocked = mockStatic(PlatformDependent.class)) {
       mocked.when(PlatformDependent::hasUnsafe).thenReturn(false);
-      assertFalse(UnsafeAccess.UNSAFE_AVAIL);
-      assertFalse(UnsafeAccess.UNSAFE_UNALIGNED);
+      assertFalse(UnsafeAvailability.UNSAFE_AVAIL);
+      assertFalse(UnsafeAvailability.UNSAFE_UNALIGNED);
     }
   }
 

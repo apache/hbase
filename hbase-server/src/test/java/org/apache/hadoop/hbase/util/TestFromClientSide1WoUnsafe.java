@@ -49,8 +49,8 @@ public class TestFromClientSide1WoUnsafe extends FromClientSideTest1 {
   public static void setUpBeforeAll() throws Exception {
     try (MockedStatic<PlatformDependent> mocked = mockStatic(PlatformDependent.class)) {
       mocked.when(PlatformDependent::hasUnsafe).thenReturn(false);
-      assertFalse(UnsafeAccess.UNSAFE_AVAIL);
-      assertFalse(UnsafeAccess.UNSAFE_UNALIGNED);
+      assertFalse(UnsafeAvailability.UNSAFE_AVAIL);
+      assertFalse(UnsafeAvailability.UNSAFE_UNALIGNED);
     }
     initialize(MultiRowMutationEndpoint.class);
   }

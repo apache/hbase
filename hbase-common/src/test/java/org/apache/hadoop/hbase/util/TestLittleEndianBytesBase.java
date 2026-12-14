@@ -58,7 +58,7 @@ public abstract class TestLittleEndianBytesBase {
 
   @Test
   public void testByteBufferToIntBeyondLimitThrows() {
-    assumeFalse(UnsafeAccess.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    assumeFalse(UnsafeAvailability.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
     for (ByteBuffer buf : new ByteBuffer[] { ByteBuffer.allocate(16),
       ByteBuffer.allocateDirect(16) }) {
       buf.limit(8);

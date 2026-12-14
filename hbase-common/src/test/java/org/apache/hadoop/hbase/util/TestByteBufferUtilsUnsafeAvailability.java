@@ -45,12 +45,13 @@ public class TestByteBufferUtilsUnsafeAvailability {
   public static void disableNettyUnsafe() {
     assumeTrue(HBasePlatformDependent.isUnsafeAvailable(),
       "This regression requires HBase Unsafe to remain available");
+    assertTrue(UnsafeAccess.BYTE_ARRAY_BASE_OFFSET >= 0);
     try (MockedStatic<PlatformDependent> mocked = mockStatic(PlatformDependent.class)) {
       mocked.when(PlatformDependent::hasUnsafe).thenReturn(false);
       assertTrue(HBasePlatformDependent.isUnsafeAvailable());
       assertFalse(PlatformDependent.hasUnsafe());
-      assertFalse(UnsafeAccess.UNSAFE_AVAIL);
-      assertFalse(UnsafeAccess.UNSAFE_UNALIGNED);
+      assertFalse(UnsafeAvailability.UNSAFE_AVAIL);
+      assertFalse(UnsafeAvailability.UNSAFE_UNALIGNED);
     }
   }
 
