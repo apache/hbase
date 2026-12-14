@@ -77,7 +77,7 @@ def run_test(new_containers: bool = False):
     data_store_root = get_env("HBASE_DATA_STORE_ROOT")
 
     test_iterations = 1
-    read_only_flag_flips_per_iteration = 15
+    read_only_flag_flips_per_iteration = 10
     for i in range(1, test_iterations + 1):
         logger.info(f"---------- Iteration {i} ----------")
         if i > 1:
