@@ -268,12 +268,20 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
 
   /**
    * Used to cache the open/close region procedures which already submitted. See
-   * {@link #submitRegionProcedure(long)}.
+   * {@link #submitRegionProcedure(String, long, long)}.
    */
   private final ConcurrentMap<Long, Long> submittedRegionProcedures = new ConcurrentHashMap<>();
+
+  private final Object regionProcedureLock = new Object();
+
+  // Guarded by regionProcedureLock. PID allocation can restart when the procedure store is lost.
+  private long regionProcedureMasterActiveTime = -1;
+
+  // Retain tombstones within a master term even after the executed PID cache expires.
+  private final ConcurrentMap<String, Long> lastRegionProcedureIds = new ConcurrentHashMap<>();
   /**
    * Used to cache the open/close region procedures which already executed. See
-   * {@link #submitRegionProcedure(long)}.
+   * {@link #submitRegionProcedure(String, long, long)}.
    */
   private final Cache<Long, Long> executedRegionProcedures =
     CacheBuilder.newBuilder().expireAfterAccess(600, TimeUnit.SECONDS).build();
@@ -2287,6 +2295,19 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
         }
       }
     }
+    // Notify master
+    if (!reportRegionOpened(r, openProcId, masterSystemTime, initiatingMasterActiveTime)) {
+      throw new IOException(
+        "Failed to report opened region to master: " + r.getRegionInfo().getRegionNameAsString());
+    }
+
+    triggerFlushInPrimaryRegion(r);
+
+    LOG.debug("Finished post open deploy task for " + r.getRegionInfo().getRegionNameAsString());
+  }
+
+  private boolean reportRegionOpened(HRegion r, long openProcId, long masterSystemTime,
+    long initiatingMasterActiveTime) {
     long openSeqNum = r.getOpenSeqNum();
     if (openSeqNum == HConstants.NO_SEQNUM) {
       // If we opened a region, we should have read some sequence number from it.
@@ -2295,18 +2316,28 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
       openSeqNum = 0;
     }
 
-    // Notify master
+    return reportRegionStateTransition(new RegionStateTransitionContext(TransitionCode.OPENED,
+      openSeqNum, openProcId, masterSystemTime, r.getRegionInfo(), initiatingMasterActiveTime));
+  }
+
+  /** Confirm the current OPEN, adopting an online instance only from an earlier master term. */
+  public void reportRegionOpened(RegionInfo regionInfo, long openProcId, long masterSystemTime,
+    long initiatingMasterActiveTime) {
+    HRegion region = getRegion(regionInfo.getEncodedName());
     if (
-      !reportRegionStateTransition(new RegionStateTransitionContext(TransitionCode.OPENED,
-        openSeqNum, openProcId, masterSystemTime, r.getRegionInfo(), initiatingMasterActiveTime))
+      openProcId < 0 || region == null
+        || Boolean.FALSE.equals(regionsInTransitionInRS.get(regionInfo.getEncodedNameAsBytes()))
+        || !isRegionProcedureCurrent(regionInfo.getEncodedName(), openProcId,
+          initiatingMasterActiveTime)
+        || !region.updateOpenProcedure(openProcId, initiatingMasterActiveTime)
     ) {
-      throw new IOException(
-        "Failed to report opened region to master: " + r.getRegionInfo().getRegionNameAsString());
+      return;
     }
-
-    triggerFlushInPrimaryRegion(r);
-
-    LOG.debug("Finished post open deploy task for " + r.getRegionInfo().getRegionNameAsString());
+    if (reportRegionOpened(region, openProcId, masterSystemTime, initiatingMasterActiveTime)) {
+      finishRegionProcedure(openProcId, initiatingMasterActiveTime);
+    } else {
+      LOG.warn("Failed to report already-opened region {}, pid={}", regionInfo, openProcId);
+    }
   }
 
   /**
@@ -3678,39 +3709,77 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
    * open/close region request to regionserver. The open/close request is submitted to a thread pool
    * and execute. So first need a cache for submitted open/close region procedures. After the
    * open/close region request executed and report region transition succeed, cache it in executed
-   * region procedures cache. See {@link #finishRegionProcedure(long)}. After report region
+   * region procedures cache. See {@link #finishRegionProcedure(long, long)}. After report region
    * transition succeed, master will not send the open/close region request to regionserver again.
    * And we thought that the ongoing duplicate open/close region request should not be delayed more
    * than 600 seconds. So the executed region procedures cache will expire after 600 seconds. See
-   * HBASE-22404 for more details.
-   * @param procId the id of the open/close region procedure
+   * HBASE-22404 for more details. The master's persisted active time fences earlier masters and
+   * scopes the PID caches, since deleting the procedure store can reset the PID allocator. Within a
+   * master term, retaining the latest PID for each region also rejects old requests after the
+   * executed procedure cache has expired.
+   * @param encodedName                the encoded name of the region
+   * @param procId                     the id of the open/close region procedure
+   * @param initiatingMasterActiveTime the active time of the master sending the request
    * @return true if the procedure can be submitted.
    */
-  boolean submitRegionProcedure(long procId) {
-    if (procId == -1) {
+  boolean submitRegionProcedure(String encodedName, long procId, long initiatingMasterActiveTime) {
+    synchronized (regionProcedureLock) {
+      if (procId < 0) {
+        return true;
+      }
+      if (initiatingMasterActiveTime < regionProcedureMasterActiveTime) {
+        LOG.warn("Ignoring region procedure pid={} from earlier master {}, current master={}",
+          procId, initiatingMasterActiveTime, regionProcedureMasterActiveTime);
+        return false;
+      }
+      if (initiatingMasterActiveTime > regionProcedureMasterActiveTime) {
+        regionProcedureMasterActiveTime = initiatingMasterActiveTime;
+        submittedRegionProcedures.clear();
+        executedRegionProcedures.invalidateAll();
+        lastRegionProcedureIds.clear();
+      }
+      long latest = lastRegionProcedureIds.merge(encodedName, procId, Math::max);
+      if (latest != procId) {
+        LOG.warn("Ignoring stale region procedure pid={} for {}, latest pid={}", procId,
+          encodedName, latest);
+        return false;
+      }
+      // Ignore the region procedures which already executed.
+      if (executedRegionProcedures.getIfPresent(procId) != null) {
+        LOG.warn("Received procedure pid={}, which already executed, just ignore it", procId);
+        return false;
+      }
+      // Ignore the region procedures which already submitted.
+      Long previous = submittedRegionProcedures.putIfAbsent(procId, procId);
+      if (previous != null) {
+        LOG.warn("Received procedure pid={}, which already submitted, just ignore it", procId);
+        return false;
+      }
       return true;
     }
-    // Ignore the region procedures which already submitted.
-    Long previous = submittedRegionProcedures.putIfAbsent(procId, procId);
-    if (previous != null) {
-      LOG.warn("Received procedure pid={}, which already submitted, just ignore it", procId);
-      return false;
+  }
+
+  public boolean isRegionProcedureCurrent(String encodedName, long procId,
+    long initiatingMasterActiveTime) {
+    synchronized (regionProcedureLock) {
+      Long latest = lastRegionProcedureIds.get(encodedName);
+      return procId < 0 || (initiatingMasterActiveTime == regionProcedureMasterActiveTime
+        && latest != null && latest == procId);
     }
-    // Ignore the region procedures which already executed.
-    if (executedRegionProcedures.getIfPresent(procId) != null) {
-      LOG.warn("Received procedure pid={}, which already executed, just ignore it", procId);
-      return false;
-    }
-    return true;
   }
 
   /**
-   * See {@link #submitRegionProcedure(long)}.
-   * @param procId the id of the open/close region procedure
+   * See {@link #submitRegionProcedure(String, long, long)}.
+   * @param procId                     the id of the open/close region procedure
+   * @param initiatingMasterActiveTime the active time of the master sending the request
    */
-  public void finishRegionProcedure(long procId) {
-    executedRegionProcedures.put(procId, procId);
-    submittedRegionProcedures.remove(procId);
+  public void finishRegionProcedure(long procId, long initiatingMasterActiveTime) {
+    synchronized (regionProcedureLock) {
+      if (initiatingMasterActiveTime == regionProcedureMasterActiveTime) {
+        executedRegionProcedures.put(procId, procId);
+        submittedRegionProcedures.remove(procId);
+      }
+    }
   }
 
   /**

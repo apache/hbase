@@ -442,6 +442,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    */
   private long openSeqNum = HConstants.NO_SEQNUM;
 
+  private long openProcId = -1;
+  private long openMasterActiveTime = -1;
+
   /**
    * The default setting for whether to enable on-demand CF loading for scan requests to this
    * region. Requests can override it.
@@ -8871,6 +8874,25 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   /** Returns the latest sequence number that was read from storage when this region was opened */
   public long getOpenSeqNum() {
     return this.openSeqNum;
+  }
+
+  @InterfaceAudience.Private
+  public synchronized long getOpenProcId() {
+    return openProcId;
+  }
+
+  /** Bind an online instance to a new master term without reopening it. */
+  @InterfaceAudience.Private
+  public synchronized boolean updateOpenProcedure(long openProcId, long masterActiveTime) {
+    if (
+      this.openProcId >= 0 && (masterActiveTime < openMasterActiveTime
+        || (masterActiveTime == openMasterActiveTime && this.openProcId != openProcId))
+    ) {
+      return false;
+    }
+    this.openProcId = openProcId;
+    this.openMasterActiveTime = masterActiveTime;
+    return true;
   }
 
   @Override

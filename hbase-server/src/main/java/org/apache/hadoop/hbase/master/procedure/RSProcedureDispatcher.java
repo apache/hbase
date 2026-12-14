@@ -36,6 +36,7 @@ import org.apache.hadoop.hbase.ipc.ServerNotRunningYetException;
 import org.apache.hadoop.hbase.master.MasterServices;
 import org.apache.hadoop.hbase.master.ServerListener;
 import org.apache.hadoop.hbase.master.ServerManager;
+import org.apache.hadoop.hbase.master.assignment.RegionRemoteProcedureBase;
 import org.apache.hadoop.hbase.procedure2.ProcedureExecutor;
 import org.apache.hadoop.hbase.procedure2.RemoteProcedureDispatcher;
 import org.apache.hadoop.hbase.regionserver.RegionServerStoppedException;
@@ -243,6 +244,8 @@ public class RSProcedureDispatcher extends RemoteProcedureDispatcher<MasterProce
 
     private final Set<RemoteProcedure> remoteProcedures;
 
+    private final boolean hasReplayedRegionProcedure;
+
     private int numberOfAttemptsSoFar = 0;
     private long maxWaitTime = -1;
 
@@ -273,6 +276,9 @@ public class RSProcedureDispatcher extends RemoteProcedureDispatcher<MasterProce
       final Set<RemoteProcedure> remoteProcedures) {
       this.serverName = serverName;
       this.remoteProcedures = remoteProcedures;
+      this.hasReplayedRegionProcedure =
+        remoteProcedures.stream().anyMatch(proc -> proc instanceof RegionRemoteProcedureBase
+          && ((RegionRemoteProcedureBase) proc).wasReplayed());
       this.rsRpcRetryInterval = master.getConfiguration().getLong(RS_RPC_RETRY_INTERVAL_CONF_KEY,
         DEFAULT_RS_RPC_RETRY_INTERVAL);
       this.failFastRetryLimit = master.getConfiguration().getInt(RS_REMOTE_PROC_FAIL_FAST_LIMIT,
@@ -317,7 +323,8 @@ public class RSProcedureDispatcher extends RemoteProcedureDispatcher<MasterProce
       // a network error which prevents we receive the response, and the second time we hit
       // this category of exceptions, obviously it is not safe to quit here, otherwise it may lead
       // to a double assign...
-      if (numberOfAttemptsSoFar == 0 && unableToConnectToServer(e)) {
+      // A replayed region procedure may already have been accepted by the RS before failover.
+      if (numberOfAttemptsSoFar == 0 && !hasReplayedRegionProcedure && unableToConnectToServer(e)) {
         return false;
       }
 

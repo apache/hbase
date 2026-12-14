@@ -28,7 +28,6 @@ import org.apache.hadoop.hbase.executor.EventHandler;
 import org.apache.hadoop.hbase.executor.EventType;
 import org.apache.hadoop.hbase.regionserver.HRegion;
 import org.apache.hadoop.hbase.regionserver.HRegionServer;
-import org.apache.hadoop.hbase.regionserver.Region;
 import org.apache.hadoop.hbase.regionserver.RegionServerServices.PostOpenDeployContext;
 import org.apache.hadoop.hbase.regionserver.RegionServerServices.RegionStateTransitionContext;
 import org.apache.hadoop.hbase.util.RetryCounter;
@@ -86,6 +85,13 @@ public class AssignRegionHandler extends EventHandler {
     HRegionServer rs = getServer();
     rs.getRegionsInTransitionInRS().remove(regionInfo.getEncodedNameAsBytes(), Boolean.TRUE);
     if (
+      !rs.isRegionProcedureCurrent(regionInfo.getEncodedName(), openProcId,
+        initiatingMasterActiveTime)
+    ) {
+      rs.finishRegionProcedure(openProcId, initiatingMasterActiveTime);
+      return;
+    }
+    if (
       !rs.reportRegionStateTransition(new RegionStateTransitionContext(TransitionCode.FAILED_OPEN,
         HConstants.NO_SEQNUM, openProcId, masterSystemTime, regionInfo, initiatingMasterActiveTime))
     ) {
@@ -101,22 +107,18 @@ public class AssignRegionHandler extends EventHandler {
     String encodedName = regionInfo.getEncodedName();
     byte[] encodedNameBytes = regionInfo.getEncodedNameAsBytes();
     String regionName = regionInfo.getRegionNameAsString();
-    Region onlineRegion = rs.getRegion(encodedName);
-    if (onlineRegion != null) {
-      LOG.warn("Received OPEN for {} which is already online", regionName);
-      // Just follow the old behavior, do we need to call reportRegionStateTransition? Maybe not?
-      // For normal case, it could happen that the rpc call to schedule this handler is succeeded,
-      // but before returning to master the connection is broken. And when master tries again, we
-      // have already finished the opening. For this case we do not need to call
-      // reportRegionStateTransition any more.
+    if (!rs.isRegionProcedureCurrent(encodedName, openProcId, initiatingMasterActiveTime)) {
+      rs.finishRegionProcedure(openProcId, initiatingMasterActiveTime);
       return;
     }
     Boolean previous = rs.getRegionsInTransitionInRS().putIfAbsent(encodedNameBytes, Boolean.TRUE);
     if (previous != null) {
       if (previous) {
-        // The region is opening and this maybe a retry on the rpc call, it is safe to ignore it.
-        LOG.info("Receiving OPEN for {} which we are already trying to OPEN"
-          + " - ignoring this new request for this region.", regionName);
+        // A new master may have submitted a different OPEN while the earlier one is still opening.
+        long backoff = retryCounter.getBackoffTimeAndIncrementAttempts();
+        LOG.info("Receiving OPEN for {} which is already opening, try again after {}ms", regionName,
+          backoff);
+        rs.getExecutorService().delayedSubmit(this, backoff, TimeUnit.MILLISECONDS);
       } else {
         // The region is closing. This is possible as we will update the region state to CLOSED when
         // calling reportRegionStateTransition, so the HMaster will think the region is offline,
@@ -126,6 +128,22 @@ public class AssignRegionHandler extends EventHandler {
         LOG.info("Receiving OPEN for {} which we are trying to close, try again after {}ms",
           regionName, backoff);
         rs.getExecutorService().delayedSubmit(this, backoff, TimeUnit.MILLISECONDS);
+      }
+      return;
+    }
+    // A newer request may have arrived before we acquired the RIT entry.
+    if (!rs.isRegionProcedureCurrent(encodedName, openProcId, initiatingMasterActiveTime)) {
+      rs.getRegionsInTransitionInRS().remove(encodedNameBytes, Boolean.TRUE);
+      rs.finishRegionProcedure(openProcId, initiatingMasterActiveTime);
+      return;
+    }
+    HRegion onlineRegion = rs.getRegion(encodedName);
+    if (onlineRegion != null) {
+      try {
+        LOG.warn("Received OPEN for {} which is already online", regionName);
+        rs.reportRegionOpened(regionInfo, openProcId, masterSystemTime, initiatingMasterActiveTime);
+      } finally {
+        rs.getRegionsInTransitionInRS().remove(encodedNameBytes, Boolean.TRUE);
       }
       return;
     }
@@ -141,8 +159,15 @@ public class AssignRegionHandler extends EventHandler {
       // opening can not be interrupted by a close request any more.
       Configuration conf = rs.getConfiguration();
       region = HRegion.openHRegion(regionInfo, htd, rs.getWAL(regionInfo), conf, rs, null);
+      region.updateOpenProcedure(openProcId, initiatingMasterActiveTime);
     } catch (IOException e) {
       cleanUpAndReportFailure(e);
+      return;
+    }
+    if (!rs.isRegionProcedureCurrent(encodedName, openProcId, initiatingMasterActiveTime)) {
+      region.close();
+      rs.getRegionsInTransitionInRS().remove(encodedNameBytes, Boolean.TRUE);
+      rs.finishRegionProcedure(openProcId, initiatingMasterActiveTime);
       return;
     }
     // From here on out, this is PONR. We can not revert back. The only way to address an
@@ -152,7 +177,7 @@ public class AssignRegionHandler extends EventHandler {
     rs.addRegion(region);
     LOG.info("Opened {}", regionName);
     // Cache the open region procedure id after report region transition succeed.
-    rs.finishRegionProcedure(openProcId);
+    rs.finishRegionProcedure(openProcId, initiatingMasterActiveTime);
     Boolean current = rs.getRegionsInTransitionInRS().remove(regionInfo.getEncodedNameAsBytes());
     if (current == null) {
       // Should NEVER happen, but let's be paranoid.
@@ -177,6 +202,11 @@ public class AssignRegionHandler extends EventHandler {
   public static AssignRegionHandler create(HRegionServer server, RegionInfo regionInfo,
     long openProcId, TableDescriptor tableDesc, long masterSystemTime,
     long initiatingMasterActiveTime) {
+    return new AssignRegionHandler(server, regionInfo, openProcId, tableDesc, masterSystemTime,
+      initiatingMasterActiveTime, getEventType(regionInfo, tableDesc));
+  }
+
+  public static EventType getEventType(RegionInfo regionInfo, TableDescriptor tableDesc) {
     EventType eventType;
     if (regionInfo.isMetaRegion()) {
       eventType = EventType.M_RS_OPEN_META;
@@ -188,7 +218,6 @@ public class AssignRegionHandler extends EventHandler {
     } else {
       eventType = EventType.M_RS_OPEN_REGION;
     }
-    return new AssignRegionHandler(server, regionInfo, openProcId, tableDesc, masterSystemTime,
-      initiatingMasterActiveTime, eventType);
+    return eventType;
   }
 }

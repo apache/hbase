@@ -92,6 +92,10 @@ public class UnassignRegionHandler extends EventHandler {
     MDC.put("pid", Long.toString(closeProcId));
     HRegionServer rs = getServer();
     byte[] encodedNameBytes = Bytes.toBytes(encodedName);
+    if (!rs.isRegionProcedureCurrent(encodedName, closeProcId, initiatingMasterActiveTime)) {
+      rs.finishRegionProcedure(closeProcId, initiatingMasterActiveTime);
+      return;
+    }
     Boolean previous = rs.getRegionsInTransitionInRS().putIfAbsent(encodedNameBytes, Boolean.FALSE);
     if (previous != null) {
       if (previous) {
@@ -108,6 +112,11 @@ public class UnassignRegionHandler extends EventHandler {
           "Received CLOSE for {} which we are already trying to CLOSE," + " but not completed yet",
           encodedName);
       }
+      return;
+    }
+    if (!rs.isRegionProcedureCurrent(encodedName, closeProcId, initiatingMasterActiveTime)) {
+      rs.getRegionsInTransitionInRS().remove(encodedNameBytes, Boolean.FALSE);
+      rs.finishRegionProcedure(closeProcId, initiatingMasterActiveTime);
       return;
     }
     HRegion region = rs.getRegion(encodedName);
@@ -148,15 +157,17 @@ public class UnassignRegionHandler extends EventHandler {
     // flushedSequenceIdByRegion watermark. This complements the OPEN-time seed (HBASE-30335)
     // and narrows the graceful-close window where a subsequent WAL split of a crashed source
     // RS could otherwise write orphaned recovered.edits for already-durable edits.
+    // A rejected report from an earlier master must not abort a newer OPEN with the same PID.
     if (
       !rs.reportRegionStateTransition(
         new RegionStateTransitionContext(TransitionCode.CLOSED, region.getMaxFlushedSeqId(),
           closeProcId, -1, region.getRegionInfo(), initiatingMasterActiveTime))
+        && rs.isRegionProcedureCurrent(encodedName, closeProcId, initiatingMasterActiveTime)
     ) {
       throw new IOException("Failed to report close to master: " + regionName);
     }
     // Cache the close region procedure id after report region transition succeed.
-    rs.finishRegionProcedure(closeProcId);
+    rs.finishRegionProcedure(closeProcId, initiatingMasterActiveTime);
     rs.getRegionsInTransitionInRS().remove(encodedNameBytes, Boolean.FALSE);
     LOG.info("Closed {}", regionName);
   }
