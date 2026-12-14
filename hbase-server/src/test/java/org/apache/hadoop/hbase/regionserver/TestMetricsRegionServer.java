@@ -154,6 +154,9 @@ public class TestMetricsRegionServer {
     HELPER.assertCounter("rowCacheHitCount", 2, serverSource);
     HELPER.assertCounter("rowCacheMissCount", 1, serverSource);
     HELPER.assertCounter("rowCacheEvictedRowCount", 0, serverSource);
+    HELPER.assertCounter("rowCacheInvalidatedRowCount", 4, serverSource);
+    HELPER.assertCounter("rowCacheUncacheableGetCount", 5, serverSource);
+    HELPER.assertCounter("rowCacheTooLargeRowCount", 3, serverSource);
     HELPER.assertGauge("rowCacheSize", 1, serverSource);
     HELPER.assertGauge("rowCacheCount", 2, serverSource);
   }

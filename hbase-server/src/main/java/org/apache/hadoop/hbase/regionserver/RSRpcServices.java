@@ -681,7 +681,7 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
           result = region.getCoprocessorHost().preCheckAndMutate(checkAndMutate);
         }
         if (result == null) {
-          result = region.checkAndMutate(mutations, checkAndMutate, nonceGroup, nonce);
+          result = region.checkAndMutate(checkAndMutate, nonceGroup, nonce);
           if (region.getCoprocessorHost() != null) {
             result = region.getCoprocessorHost().postCheckAndMutate(checkAndMutate, result);
           }
@@ -2349,37 +2349,6 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
   @Override
   public BulkLoadHFileResponse bulkLoadHFile(final RpcController controller,
     final BulkLoadHFileRequest request) throws ServiceException {
-    HRegion region;
-    try {
-      region = getRegion(request.getRegion());
-    } catch (IOException ie) {
-      throw new ServiceException(ie);
-    }
-
-    if (!region.isRowCacheEnabled()) {
-      return bulkLoadHFileInternal(request);
-    }
-
-    RowCache rowCache = region.getRegionServerServices().getRowCache();
-    String encodedRegionName = region.getRegionInfo().getEncodedName();
-
-    // Since bulkload modifies the store files, the row cache should be disabled until the bulkload
-    // is finished.
-    rowCache.createRegionLevelBarrier(encodedRegionName);
-    try {
-      // We do not invalidate the entire row cache directly, as it contains a large number of
-      // entries and takes a long time. Instead, we increment rowCacheSeqNum, which is used when
-      // constructing a RowCacheKey, thereby making the existing row cache entries stale.
-      rowCache.increaseRowCacheSeqNum(region);
-      return bulkLoadHFileInternal(request);
-    } finally {
-      // The row cache for the region has been enabled again
-      rowCache.removeRegionLevelBarrier(encodedRegionName);
-    }
-  }
-
-  BulkLoadHFileResponse bulkLoadHFileInternal(final BulkLoadHFileRequest request)
-    throws ServiceException {
     long start = EnvironmentEdgeManager.currentTime();
     List<String> clusterIds = new ArrayList<>(request.getClusterIdsList());
     if (clusterIds.contains(this.server.getClusterId())) {

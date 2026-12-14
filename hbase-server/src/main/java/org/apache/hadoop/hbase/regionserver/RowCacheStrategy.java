@@ -17,6 +17,8 @@
  */
 package org.apache.hadoop.hbase.regionserver;
 
+import java.util.Map;
+
 /**
  * Strategy interface for row-level caching used by {@link RowCache}.
  * <p>
@@ -46,11 +48,13 @@ public interface RowCacheStrategy {
   void evictRow(RowCacheKey key);
 
   /**
-   * Evict all rows belonging to the specified region. This is heavy operation as it iterates the
-   * entire RowCache key set.
-   * @param encodedRegionName the encoded name of the region whose rows should be evicted
+   * Evict the rows of the specified regions that were cached with row cache sequence numbers up to
+   * the given ones. This is a heavy operation as it iterates the entire RowCache key set, so pass
+   * all the regions to evict in one call.
+   * @param maxRowCacheSeqNums the encoded names of the regions whose rows should be evicted, each
+   *                           mapped to the largest row cache sequence number to evict
    */
-  void evictRowsByRegion(String encodedRegionName);
+  void evictRowsByRegions(Map<String, Long> maxRowCacheSeqNums);
 
   /**
    * Get the number of rows in the cache.
@@ -59,28 +63,23 @@ public interface RowCacheStrategy {
   long getCount();
 
   /**
-   * Get the number of rows evicted from the cache.
-   * @return the number of rows evicted from the cache
+   * Get the number of rows evicted from the cache because the cache was full.
+   * @return the number of rows evicted from the cache because the cache was full
    */
   long getEvictedRowCount();
 
   /**
-   * Get the hit count.
-   * @return the hit count
+   * Get the number of rows removed from the cache explicitly, by mutations of the rows, by closing
+   * their regions or because their cells expired.
+   * @return the number of rows removed from the cache explicitly
    */
-  long getHitCount();
+  long getInvalidatedRowCount();
 
   /**
    * Get the maximum size of the cache in bytes.
    * @return the maximum size of the cache in bytes
    */
   long getMaxSize();
-
-  /**
-   * Get the miss count.
-   * @return the miss count
-   */
-  long getMissCount();
 
   /**
    * Get the specified row from the cache.
