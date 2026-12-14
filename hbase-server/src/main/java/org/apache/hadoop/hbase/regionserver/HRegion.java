@@ -3011,7 +3011,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     String s = "Finished memstore snapshotting " + this + ", syncing WAL and waiting on mvcc, "
       + "flushsize=" + totalSizeOfFlushableStores;
     status.setStatus(s);
-    doSyncOfUnflushedWALChanges(wal, getRegionInfo());
+    doSyncOfUnflushedWALChanges(wal, getRegionInfo(), status);
     return new PrepareFlushResult(storeFlushCtxs, committedFiles, storeFlushableSize, startTime,
       flushOpSeqId, flushedSeqId, totalSizeOfFlushableStores);
   }
@@ -3064,8 +3064,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   /**
    * Sync unflushed WAL changes. See HBASE-8208 for details
    */
-  private static void doSyncOfUnflushedWALChanges(final WAL wal, final RegionInfo hri)
-    throws IOException {
+  private void doSyncOfUnflushedWALChanges(final WAL wal, final RegionInfo hri,
+    final MonitoredTask status) throws IOException {
     if (wal == null) {
       return;
     }
@@ -3073,7 +3073,19 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       wal.sync(); // ensure that flush marker is sync'ed
     } catch (IOException ioe) {
       wal.abortCacheFlush(hri.getEncodedNameAsBytes());
-      throw ioe;
+      // The memstore snapshots were already taken and can not be released here. The next flush
+      // would reuse them under a newer flush sequence id, so the WAL would consider edits that are
+      // in no HFile as flushed. Only replaying the WAL, i.e. restarting the server, is safe.
+      DroppedSnapshotException dse = new DroppedSnapshotException(
+        "region: " + Bytes.toStringBinary(hri.getRegionName()), ioe);
+      status.abort("Flush failed: " + StringUtils.stringifyException(ioe));
+      // Same as for a failed flush commit: we may hold the region read lock so we can not call
+      // close(true), set closing so other region operations except close are rejected.
+      this.closing.set(true);
+      if (rsServices != null) {
+        rsServices.abort("Replay of WAL required. Forcing server shutdown", dse);
+      }
+      throw dse;
     }
   }
 
