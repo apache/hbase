@@ -59,28 +59,23 @@ public interface RowCacheStrategy {
   long getCount();
 
   /**
-   * Get the number of rows evicted from the cache.
-   * @return the number of rows evicted from the cache
+   * Get the number of rows evicted from the cache because the cache was full.
+   * @return the number of rows evicted from the cache because the cache was full
    */
   long getEvictedRowCount();
 
   /**
-   * Get the hit count.
-   * @return the hit count
+   * Get the number of rows removed from the cache explicitly, by mutations of the rows, by closing
+   * their regions or because their cells expired.
+   * @return the number of rows removed from the cache explicitly
    */
-  long getHitCount();
+  long getInvalidatedRowCount();
 
   /**
    * Get the maximum size of the cache in bytes.
    * @return the maximum size of the cache in bytes
    */
   long getMaxSize();
-
-  /**
-   * Get the miss count.
-   * @return the miss count
-   */
-  long getMissCount();
 
   /**
    * Get the specified row from the cache.

@@ -85,6 +85,7 @@ public class HeapMemoryManager {
   private final int defaultChorePeriod;
   private final float heapOccupancyLowWatermark;
   private final float minFreeHeapFraction;
+  private final float rowCacheFraction;
 
   private final long maxHeapSize;
   {
@@ -112,6 +113,9 @@ public class HeapMemoryManager {
     this.server = server;
     this.regionServerAccounting = regionServerAccounting;
     this.minFreeHeapFraction = MemorySizeUtil.getRegionServerMinFreeHeapFraction(conf);
+    // The row cache is not tuned, but its fixed size must be left when tuning the others
+    this.rowCacheFraction =
+      conf.getFloat(HConstants.ROW_CACHE_SIZE_KEY, HConstants.ROW_CACHE_SIZE_DEFAULT);
     this.tunerOn = doInit(conf);
     this.defaultChorePeriod =
       conf.getInt(HBASE_RS_HEAP_MEMORY_TUNER_PERIOD, HBASE_RS_HEAP_MEMORY_TUNER_DEFAULT_PERIOD);
@@ -237,21 +241,24 @@ public class HeapMemoryManager {
     // truncation.
     int memStorePercent = (int) (memStoreFraction * CONVERT_TO_PERCENTAGE);
     int blockCachePercent = (int) (blockCacheFraction * CONVERT_TO_PERCENTAGE);
+    int rowCachePercent = (int) (this.rowCacheFraction * CONVERT_TO_PERCENTAGE);
     int minFreeHeapPercent = (int) (this.minFreeHeapFraction * CONVERT_TO_PERCENTAGE);
 
-    return memStorePercent + blockCachePercent + minFreeHeapPercent > CONVERT_TO_PERCENTAGE;
+    return memStorePercent + blockCachePercent + rowCachePercent + minFreeHeapPercent
+        > CONVERT_TO_PERCENTAGE;
   }
 
   private void checkHeapMemoryLimits(String memStoreConfKey, float memStoreFraction,
     String blockCacheConfKey, float blockCacheFraction) {
     if (isHeapMemoryUsageExceedingLimit(memStoreFraction, blockCacheFraction)) {
       throw new RuntimeException(String.format(
-        "Current heap configuration for MemStore and BlockCache exceeds the allowed heap usage. "
-          + "At least %.2f of the heap must remain free to ensure stable RegionServer operation. "
-          + "Please check the settings for %s and %s in your configuration. "
-          + "%s is %.2f and %s is %.2f",
-        minFreeHeapFraction, memStoreConfKey, blockCacheConfKey, memStoreConfKey, memStoreFraction,
-        blockCacheConfKey, blockCacheFraction));
+        "Current heap configuration for MemStore, BlockCache and RowCache exceeds the allowed heap "
+          + "usage. At least %.2f of the heap must remain free to ensure stable RegionServer "
+          + "operation. Please check the settings for %s, %s and %s in your configuration. "
+          + "%s is %.2f, %s is %.2f and %s is %.2f",
+        minFreeHeapFraction, memStoreConfKey, blockCacheConfKey, HConstants.ROW_CACHE_SIZE_KEY,
+        memStoreConfKey, memStoreFraction, blockCacheConfKey, blockCacheFraction,
+        HConstants.ROW_CACHE_SIZE_KEY, rowCacheFraction));
     }
   }
 
@@ -382,8 +389,8 @@ public class HeapMemoryManager {
           LOG.info("Current heap configuration from HeapMemoryTuner exceeds "
             + "the allowed heap usage. At least " + minFreeHeapFraction
             + " of the heap must remain free to ensure stable RegionServer operation. "
-            + MEMSTORE_SIZE_KEY + " is " + memstoreSize + " and " + HFILE_BLOCK_CACHE_SIZE_KEY
-            + " is " + blockCacheSize);
+            + MEMSTORE_SIZE_KEY + " is " + memstoreSize + ", " + HFILE_BLOCK_CACHE_SIZE_KEY + " is "
+            + blockCacheSize + " and " + HConstants.ROW_CACHE_SIZE_KEY + " is " + rowCacheFraction);
           // NOTE: In the future, we might adjust values to not exceed limits,
           // but for now tuning is skipped if over threshold.
         } else {

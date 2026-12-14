@@ -34,11 +34,19 @@ public class RowCacheKey implements HeapSize {
   // bypass the existing cache. This mechanism is effective when ROW_CACHE_EVICT_ON_CLOSE is set to
   // false.
   private final long rowCacheSeqNum;
+  // Caffeine hashes a key several times for one access, so the hash is computed once
+  private final int hash;
 
   public RowCacheKey(HRegion region, byte[] rowKey) {
     this.encodedRegionName = region.getRegionInfo().getEncodedName();
     this.rowKey = Objects.requireNonNull(rowKey, "rowKey cannot be null");
     this.rowCacheSeqNum = region.getRowCacheSeqNum();
+    this.hash = 31 * (31 * encodedRegionName.hashCode() + Arrays.hashCode(this.rowKey))
+      + Long.hashCode(rowCacheSeqNum);
+  }
+
+  byte[] getRowKey() {
+    return rowKey;
   }
 
   String getEncodedRegionName() {
@@ -49,14 +57,14 @@ public class RowCacheKey implements HeapSize {
   public boolean equals(Object o) {
     if (o == null || getClass() != o.getClass()) return false;
     RowCacheKey that = (RowCacheKey) o;
-    return rowCacheSeqNum == that.rowCacheSeqNum
+    return hash == that.hash && rowCacheSeqNum == that.rowCacheSeqNum
       && Objects.equals(encodedRegionName, that.encodedRegionName)
       && Objects.deepEquals(rowKey, that.rowKey);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(encodedRegionName, Arrays.hashCode(rowKey), rowCacheSeqNum);
+    return hash;
   }
 
   @Override
@@ -66,7 +74,7 @@ public class RowCacheKey implements HeapSize {
 
   @Override
   public long heapSize() {
-    return FIXED_OVERHEAD + ClassSize.align(rowKey.length);
+    return FIXED_OVERHEAD + ClassSize.align(ClassSize.ARRAY + rowKey.length);
   }
 
   boolean isSameRegion(String encodedRegionName) {

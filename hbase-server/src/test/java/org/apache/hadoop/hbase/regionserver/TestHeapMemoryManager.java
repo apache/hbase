@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.regionserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -109,6 +110,24 @@ public class TestHeapMemoryManager {
       fail();
     } catch (RuntimeException e) {
     }
+  }
+
+  @Test
+  public void testMaxMinChecksIncludeRowCache() throws Exception {
+    BlockCacheStub blockCache = new BlockCacheStub(0);
+    MemstoreFlusherStub memStoreFlusher = new MemstoreFlusherStub(0);
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.3f);
+    conf.setFloat(HeapMemoryManager.MEMSTORE_SIZE_MAX_RANGE_KEY, 0.55f);
+    conf.setFloat(HeapMemoryManager.BLOCK_CACHE_SIZE_MIN_RANGE_KEY, 0.2f);
+    // The memstore and the block cache leave 25% of the heap, which is enough for the free heap
+    new HeapMemoryManager(blockCache, memStoreFlusher, new RegionServerStub(conf),
+      new RegionServerAccountingStub(conf));
+
+    // The row cache takes 10% of the heap, so the free heap is not left anymore
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.1f);
+    assertThrows(RuntimeException.class, () -> new HeapMemoryManager(blockCache, memStoreFlusher,
+      new RegionServerStub(conf), new RegionServerAccountingStub(conf)));
   }
 
   @Test

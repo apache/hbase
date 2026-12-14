@@ -18,17 +18,22 @@
 package org.apache.hadoop.hbase.regionserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HConstants;
+import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.KeyValueTestUtil;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Append;
@@ -44,20 +49,17 @@ import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.Scan;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.io.hfile.BlockCache;
+import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
 import org.apache.hadoop.hbase.ipc.RpcCallContext;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.Bytes;
+import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
+import org.apache.hadoop.hbase.util.ManualEnvironmentEdge;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
-
-import org.apache.hbase.thirdparty.com.google.protobuf.ByteString;
-import org.apache.hbase.thirdparty.com.google.protobuf.RpcController;
-import org.apache.hbase.thirdparty.com.google.protobuf.ServiceException;
-
-import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos;
-import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
 
 @Tag(RegionServerTests.TAG)
 @Tag(SmallTests.TAG)
@@ -82,12 +84,19 @@ public class TestRowCacheWithMock {
     byte[] rowKey = "row".getBytes();
     Get get = new Get(rowKey);
     Scan scan = new Scan(get);
-    List<Cell> results = new ArrayList<>();
 
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);
+    Mockito.when(regionScanner.next(Mockito.anyList())).thenAnswer(invocation -> {
+      invocation.<List<Cell>> getArgument(0)
+        .add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
+      return false;
+    });
 
     RpcCallContext context = Mockito.mock(RpcCallContext.class);
-    Mockito.when(context.getBlockBytesScanned()).thenReturn(1L);
+    // Each read scans a block
+    AtomicLong blockBytesScanned = new AtomicLong();
+    Mockito.when(context.getBlockBytesScanned())
+      .thenAnswer(invocation -> blockBytesScanned.getAndIncrement());
 
     Configuration conf = HBaseConfiguration.create();
     conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
@@ -103,14 +112,14 @@ public class TestRowCacheWithMock {
     Mockito.when(region.getScanner(scan)).thenReturn(regionScanner);
     Mockito.when(region.getReadOnlyConfiguration()).thenReturn(conf);
     Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
-    Mockito.when(region.getScannerWithResults(get, scan, results, context)).thenCallRealMethod();
+    Mockito.when(region.isRowCacheDefaultTtl()).thenReturn(true);
+    Mockito.when(region.getScannerWithResults(Mockito.any(Get.class), Mockito.any(Scan.class),
+      Mockito.anyList(), Mockito.any())).thenCallRealMethod();
 
     RowCacheKey key = new RowCacheKey(region, rowKey);
-    String encodedRegionName = region.getRegionInfo().getEncodedName();
-    results.add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
 
     // Verify that row cache populated before creating a row level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key));
     assertNull(rowCache.getRowLevelBarrier(key));
 
@@ -123,44 +132,30 @@ public class TestRowCacheWithMock {
     assertEquals(1, rowCache.getRowLevelBarrier(key).get());
 
     // Verify that no row cache populated after creating a row level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNull(rowCache.getRow(key));
 
     // Remove the row level barrier
     rowCache.removeRowLevelBarrier(key);
     assertNull(rowCache.getRowLevelBarrier(key));
 
-    // Verify that row cache populated before creating a table level barrier
-    region.getScannerWithResults(get, scan, results, context);
+    // Verify that the row cache is populated after the row level barrier is removed
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key));
-    assertNull(rowCache.getRegionLevelBarrier(encodedRegionName));
-
-    // Evict the row cache
-    rowCache.evictRow(key);
-    assertNull(rowCache.getRow(key));
-
-    // Create a table level barrier for the row key
-    rowCache.createRegionLevelBarrier(encodedRegionName);
-    assertEquals(1, rowCache.getRegionLevelBarrier(encodedRegionName).get());
-
-    // Verify that no row cache populated after creating a table level barrier
-    region.getScannerWithResults(get, scan, results, context);
-    assertNull(rowCache.getRow(key));
-
-    // Remove the table level barrier
-    rowCache.removeRegionLevelBarrier(encodedRegionName);
-    assertNull(rowCache.getRegionLevelBarrier(encodedRegionName));
   }
 
   @Test
-  public void testMutate() throws IOException, ServiceException {
+  public void testMutate() throws IOException {
     // Mocking RowCache and its dependencies
     TableDescriptor tableDescriptor = Mockito.mock(TableDescriptor.class);
 
     RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
     Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
 
-    RowCache rowCache = Mockito.mock(RowCache.class);
+    // A spy of a real RowCache, so that the row cache size enables the barriers
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = Mockito.spy(new RowCache(conf));
 
     RegionServerServices rss = Mockito.mock(RegionServerServices.class);
     Mockito.when(rss.getRowCache()).thenReturn(rowCache);
@@ -172,12 +167,8 @@ public class TestRowCacheWithMock {
     Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
     Mockito.when(region.getBlockCache()).thenReturn(Mockito.mock(BlockCache.class));
     Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
+    Mockito.when(region.isRowCacheDefaultTtl()).thenReturn(true);
     Mockito.when(region.getRegionServerServices()).thenReturn(rss);
-
-    RSRpcServices rsRpcServices = Mockito.mock(RSRpcServices.class);
-    Mockito.when(rsRpcServices.getRegion(Mockito.any())).thenReturn(region);
-
-    RpcController rpcController = Mockito.mock(RpcController.class);
 
     CheckAndMutate checkAndMutate = CheckAndMutate.newBuilder("row".getBytes())
       .ifEquals("CF".getBytes(), "q1".getBytes(), "v1".getBytes()).build(new Put("row".getBytes()));
@@ -199,18 +190,12 @@ public class TestRowCacheWithMock {
     Mutation[] mutationArray = new Mutation[mutations.size()];
     mutations.toArray(mutationArray);
 
-    // rowCache.mutateWithRowCacheBarrier must run real code so internal calls are recorded
-    Mockito.doCallRealMethod().when(rowCache).mutateWithRowCacheBarrier(Mockito.any(HRegion.class),
-      Mockito.any(byte[].class), Mockito.any());
-    Mockito.doCallRealMethod().when(rowCache).mutateWithRowCacheBarrier(Mockito.any(HRegion.class),
-      Mockito.anyList(), Mockito.any());
-
     InOrder inOrder;
 
     // Put
     Mockito.doAnswer(invocation -> {
       Put arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).put(put1);
     Mockito.clearInvocations(rowCache);
@@ -225,7 +210,7 @@ public class TestRowCacheWithMock {
     // Delete
     Mockito.doAnswer(invocation -> {
       Delete arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).delete(del);
     inOrder = Mockito.inOrder(rowCache);
@@ -240,7 +225,7 @@ public class TestRowCacheWithMock {
     // Append
     Mockito.doAnswer(invocation -> {
       Append arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).append(append);
     inOrder = Mockito.inOrder(rowCache);
@@ -255,7 +240,7 @@ public class TestRowCacheWithMock {
     // Increment
     Mockito.doAnswer(invocation -> {
       Increment arg = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, arg.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of(arg), () -> null);
       return null;
     }).when(region).increment(increment);
     inOrder = Mockito.inOrder(rowCache);
@@ -270,29 +255,13 @@ public class TestRowCacheWithMock {
     // CheckAndMutate
     Mockito.doAnswer(invocation -> {
       CheckAndMutate c = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, c.getRow(), () -> null);
+      rowCache.mutateWithRowCacheBarrier(region, List.of((Mutation) c.getAction()), () -> null);
       return null;
     }).when(region).checkAndMutate(Mockito.any(CheckAndMutate.class), Mockito.anyLong(),
       Mockito.anyLong());
     Mockito.clearInvocations(rowCache);
     inOrder = Mockito.inOrder(rowCache);
     region.checkAndMutate(checkAndMutate, 0, 0);
-    // Verify the sequence of method calls
-    inOrder.verify(rowCache, Mockito.times(1)).createRowLevelBarrier(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).evictRow(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).execute(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).removeRowLevelBarrier(Mockito.any());
-
-    // RowMutations
-    Mockito.doAnswer(invocation -> {
-      List<Mutation> muts = invocation.getArgument(0);
-      rowCache.mutateWithRowCacheBarrier(region, muts, () -> null);
-      return null;
-    }).when(region).checkAndMutate(Mockito.anyList(), Mockito.any(CheckAndMutate.class),
-      Mockito.anyLong(), Mockito.anyLong());
-    Mockito.clearInvocations(rowCache);
-    inOrder = Mockito.inOrder(rowCache);
-    region.checkAndMutate(mutations, checkAndMutate, 0, 0);
     // Verify the sequence of method calls
     inOrder.verify(rowCache, Mockito.times(1)).createRowLevelBarrier(Mockito.any());
     inOrder.verify(rowCache, Mockito.times(1)).evictRow(Mockito.any());
@@ -315,20 +284,21 @@ public class TestRowCacheWithMock {
     inOrder.verify(rowCache, Mockito.times(1)).execute(Mockito.any());
     inOrder.verify(rowCache, Mockito.times(1)).removeRowLevelBarrier(Mockito.any());
 
-    // Bulkload
-    HBaseProtos.RegionSpecifier regionSpecifier = HBaseProtos.RegionSpecifier.newBuilder()
-      .setType(HBaseProtos.RegionSpecifier.RegionSpecifierType.REGION_NAME)
-      .setValue(ByteString.copyFrom("region".getBytes())).build();
-    ClientProtos.BulkLoadHFileRequest bulkLoadRequest =
-      ClientProtos.BulkLoadHFileRequest.newBuilder().setRegion(regionSpecifier).build();
-    Mockito.doCallRealMethod().when(rsRpcServices).bulkLoadHFile(rpcController, bulkLoadRequest);
+    // Bulkload and refresh of store files
+    @SuppressWarnings("unchecked")
+    RowCache.RowOperation<Void> regionOperation = Mockito.mock(RowCache.RowOperation.class);
     Mockito.clearInvocations(rowCache);
-    inOrder = Mockito.inOrder(rowCache);
-    rsRpcServices.bulkLoadHFile(rpcController, bulkLoadRequest);
-    // Verify the sequence of method calls
-    inOrder.verify(rowCache, Mockito.times(1)).createRegionLevelBarrier(Mockito.any());
+    inOrder = Mockito.inOrder(rowCache, regionOperation, region);
+    rowCache.invalidateRowCacheAround(region, regionOperation);
+    // Verify the sequence of method calls. The sequence number is changed before and after the
+    // operation, so that rows read during the operation are not served from the row cache. The
+    // region stops using the row cache before the first change and resumes after the second, so
+    // that a Get whose key has the number taken during the operation does not use the row cache.
+    inOrder.verify(region, Mockito.times(1)).startRowCacheInvalidation();
     inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
-    inOrder.verify(rowCache, Mockito.times(1)).removeRegionLevelBarrier(Mockito.any());
+    inOrder.verify(regionOperation, Mockito.times(1)).execute();
+    inOrder.verify(rowCache, Mockito.times(1)).increaseRowCacheSeqNum(Mockito.any());
+    inOrder.verify(region, Mockito.times(1)).endRowCacheInvalidation();
   }
 
   @Test
@@ -349,10 +319,18 @@ public class TestRowCacheWithMock {
     Mockito.when(td.getColumnFamilies()).thenReturn(new ColumnFamilyDescriptor[] { cfd });
 
     RpcCallContext context = Mockito.mock(RpcCallContext.class);
-    Mockito.when(context.getBlockBytesScanned()).thenReturn(1L);
+    // Each read scans a block
+    AtomicLong blockBytesScanned = new AtomicLong();
+    Mockito.when(context.getBlockBytesScanned())
+      .thenAnswer(invocation -> blockBytesScanned.getAndIncrement());
 
     byte[] rowKey = "row".getBytes();
     RegionScannerImpl regionScanner = Mockito.mock(RegionScannerImpl.class);
+    Mockito.when(regionScanner.next(Mockito.anyList())).thenAnswer(invocation -> {
+      invocation.<List<Cell>> getArgument(0)
+        .add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
+      return false;
+    });
 
     Get get = new Get(rowKey);
     Scan scan = new Scan(get);
@@ -370,24 +348,200 @@ public class TestRowCacheWithMock {
     Mockito.when(region.getScanner(scan)).thenReturn(regionScanner);
     Mockito.when(region.getReadOnlyConfiguration()).thenReturn(conf);
     Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
+    Mockito.when(region.isRowCacheDefaultTtl()).thenReturn(true);
     Mockito.when(region.getScannerWithResults(Mockito.any(Get.class), Mockito.any(Scan.class),
       Mockito.anyList(), Mockito.any())).thenCallRealMethod();
 
     RowCacheKey key = new RowCacheKey(region, rowKey);
-    List<Cell> results = new ArrayList<>();
-    results.add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
 
     // Verify that row cache populated with caching=false
     // This should be called first not to populate the row cache
     get.setCacheBlocks(false);
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNull(rowCache.getRow(key));
     assertNull(rowCache.getRow(key));
 
     // Verify that row cache populated with caching=true
     get.setCacheBlocks(true);
-    region.getScannerWithResults(get, scan, results, context);
+    region.getScannerWithResults(get, scan, new ArrayList<>(), context);
     assertNotNull(rowCache.getRow(key, true));
     assertNull(rowCache.getRow(key, false));
+  }
+
+  @Test
+  public void testNoBarrierWhenRowCacheSizeIsZero() throws IOException {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.0f);
+    RowCache rowCache = Mockito.spy(new RowCache(conf));
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    Mockito.when(region.isRowCacheEnabled()).thenReturn(true);
+    Mockito.when(region.isRowCacheDefaultTtl()).thenReturn(true);
+
+    // The table enables the row cache, but the row cache has no space, so mutations skip barriers
+    assertEquals("batch", rowCache.mutateWithRowCacheBarrier(region,
+      List.of(new Put("row".getBytes())), () -> "batch"));
+    Mockito.verify(rowCache, Mockito.never()).createRowLevelBarrier(Mockito.any());
+    Mockito.verify(rowCache, Mockito.never()).evictRow(Mockito.any());
+  }
+
+  @Test
+  public void testRowLevelBarrierIgnoresRowCacheSeqNum() throws IOException {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = new RowCache(conf);
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    // A bulk load changes the row cache sequence number of the region between the two keys
+    Mockito.when(region.getRowCacheSeqNum()).thenReturn(1L, 2L);
+    RowCacheKey keyBefore = new RowCacheKey(region, "row".getBytes());
+    RowCacheKey keyAfter = new RowCacheKey(region, "row".getBytes());
+    assertNotEquals(keyBefore, keyAfter);
+
+    // A mutation that started before the change blocks a Get that starts after it
+    rowCache.createRowLevelBarrier(keyBefore);
+    assertNull(rowCache.startLoad(keyAfter));
+    rowCache.removeRowLevelBarrier(keyBefore);
+
+    // A mutation that starts before the Get caches the row removes the token of the Get
+    RowCache.LoadToken token = rowCache.startLoad(keyAfter);
+    assertNotNull(token);
+    rowCache.createRowLevelBarrier(keyBefore);
+    rowCache.removeRowLevelBarrier(keyBefore);
+    rowCache.cache(List.of(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1")), keyAfter, token);
+    assertNull(rowCache.getRow(keyAfter));
+  }
+
+  @Test
+  public void testEndLoadLetsTheNextGetLoadTheRow() {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = new RowCache(conf);
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    RowCacheKey key = new RowCacheKey(region, "row".getBytes());
+
+    // While a Get is loading the row, another Get of the row does not load it
+    RowCache.LoadToken token = rowCache.startLoad(key);
+    assertNotNull(token);
+    assertNull(rowCache.startLoad(key));
+
+    // A Get that ends without caching the row, such as one that read only the memstore, lets the
+    // next Get load the row
+    rowCache.endLoad(token);
+    assertNotNull(rowCache.startLoad(key));
+  }
+
+  @Test
+  public void testRowLargerThanLimitIsNotCached() {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = new RowCache(conf);
+    long maxRowSize = rowCache.getMaxRowSize();
+    // The limit is a share of the row cache size
+    assertTrue(maxRowSize > 0);
+    assertEquals(MemorySizeUtil.getRowCacheSize(conf) / RowCache.MAX_ROW_SIZE_DIVISOR, maxRowSize);
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+
+    // The limit applies to the whole row, so each row is split into two cells
+    assertTrue(cacheRow(rowCache, region, "atLimit", maxRowSize));
+    assertFalse(cacheRow(rowCache, region, "overLimit", maxRowSize + 1));
+  }
+
+  @Test
+  public void testTooLargeRowsAreCountedAndLoggedOncePerInterval() {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    RowCache rowCache = new RowCache(conf);
+    long tooLarge = rowCache.getMaxRowSize() + 1;
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region1");
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+
+    List<String> logs = new ArrayList<>();
+    org.apache.logging.log4j.core.Appender appender =
+      Mockito.mock(org.apache.logging.log4j.core.Appender.class);
+    Mockito.when(appender.getName()).thenReturn("mockAppender");
+    Mockito.when(appender.isStarted()).thenReturn(true);
+    Mockito.doAnswer(invocation -> {
+      logs.add(invocation.getArgument(0, org.apache.logging.log4j.core.LogEvent.class).getMessage()
+        .getFormattedMessage());
+      return null;
+    }).when(appender).append(Mockito.any(org.apache.logging.log4j.core.LogEvent.class));
+    org.apache.logging.log4j.core.Logger logger =
+      (org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager
+        .getLogger(RowCache.class);
+    logger.addAppender(appender);
+    ManualEnvironmentEdge edge = new ManualEnvironmentEdge();
+    long start = 1_000_000L;
+    edge.setValue(start);
+    EnvironmentEdgeManager.injectEdge(edge);
+    try {
+      // A row within the limit is neither counted nor logged
+      assertTrue(cacheRow(rowCache, region, "small", 100));
+      assertEquals(0, rowCache.getTooLargeRowCount());
+      assertEquals(0, logs.size());
+
+      // The first too large row logs, and the next ones in the interval only count
+      for (int i = 0; i < 3; i++) {
+        assertFalse(cacheRow(rowCache, region, "large" + i, tooLarge));
+      }
+      assertEquals(3, rowCache.getTooLargeRowCount());
+      assertEquals(1, logs.size());
+      assertTrue(logs.get(0).startsWith("Did not cache 1 rows"), logs.get(0));
+
+      edge.setValue(start + RowCache.TOO_LARGE_ROW_LOG_INTERVAL_MS - 1);
+      assertFalse(cacheRow(rowCache, region, "large3", tooLarge));
+      assertEquals(1, logs.size());
+
+      // The log after the interval reports the rows skipped since the last log
+      edge.setValue(start + RowCache.TOO_LARGE_ROW_LOG_INTERVAL_MS);
+      assertFalse(cacheRow(rowCache, region, "large4", tooLarge));
+      assertEquals(5, rowCache.getTooLargeRowCount());
+      assertEquals(2, logs.size());
+      assertTrue(logs.get(1).startsWith("Did not cache 4 rows"), logs.get(1));
+      assertTrue(logs.get(1).contains("the last one was " + tooLarge + " bytes in region region1"),
+        logs.get(1));
+    } finally {
+      EnvironmentEdgeManager.reset();
+      logger.removeAppender(appender);
+    }
+  }
+
+  /**
+   * Caches a row of two cells whose serialized sizes add up to the given size, and returns whether
+   * the row cache holds the row.
+   */
+  private static boolean cacheRow(RowCache rowCache, HRegion region, String row, long size) {
+    byte[] rowKey = Bytes.toBytes(row);
+    byte[] family = Bytes.toBytes("CF");
+    long emptyCellSize =
+      new KeyValue(rowKey, family, Bytes.toBytes("q1"), 1, new byte[0]).getSerializedSize();
+    int firstValueLength = (int) (size / 2 - emptyCellSize);
+    int secondValueLength = (int) (size - size / 2 - emptyCellSize);
+    List<Cell> cells =
+      List.of(new KeyValue(rowKey, family, Bytes.toBytes("q1"), 1, new byte[firstValueLength]),
+        new KeyValue(rowKey, family, Bytes.toBytes("q2"), 1, new byte[secondValueLength]));
+    assertEquals(size, cells.stream().mapToLong(Cell::getSerializedSize).sum());
+
+    RowCacheKey key = new RowCacheKey(region, rowKey);
+    RowCache.LoadToken token = rowCache.startLoad(key);
+    assertNotNull(token);
+    try {
+      rowCache.cache(cells, key, token);
+    } finally {
+      rowCache.endLoad(token);
+    }
+    return rowCache.getRow(key) != null;
   }
 }

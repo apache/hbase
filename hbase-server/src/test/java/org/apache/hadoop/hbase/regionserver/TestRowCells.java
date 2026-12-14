@@ -22,13 +22,20 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
+import org.apache.hadoop.hbase.HBaseConfiguration;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.KeyValueTestUtil;
+import org.apache.hadoop.hbase.Waiter;
+import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.ClassSize;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 @Tag(RegionServerTests.TAG)
 @Tag(SmallTests.TAG)
@@ -56,7 +63,9 @@ public class TestRowCells {
 
     cells = new ArrayList<>();
     rowCells = new RowCells(cells);
-    assertEquals(RowCells.FIXED_OVERHEAD, rowCells.heapSize());
+    // The list of cells and its array are counted in addition to the cells
+    assertEquals(RowCells.FIXED_OVERHEAD + ClassSize.ARRAYLIST + ClassSize.align(ClassSize.ARRAY),
+      rowCells.heapSize());
 
     cells = new ArrayList<>();
     KeyValue kv1 = KeyValueTestUtil.create("row", "CF", "q1", 1, "v1");
@@ -64,6 +73,30 @@ public class TestRowCells {
     KeyValue kv2 = KeyValueTestUtil.create("row", "CF", "q22", 2, "v22");
     cells.add(kv2);
     rowCells = new RowCells(cells);
-    assertEquals(RowCells.FIXED_OVERHEAD + kv1.heapSize() + kv2.heapSize(), rowCells.heapSize());
+    assertEquals(RowCells.FIXED_OVERHEAD + ClassSize.ARRAYLIST
+      + ClassSize.align(ClassSize.ARRAY + 2 * ClassSize.REFERENCE) + kv1.heapSize()
+      + kv2.heapSize(), rowCells.heapSize());
+  }
+
+  @Test
+  public void testEntryHeapSize() throws Exception {
+    HRegion region = Mockito.mock(HRegion.class);
+    RegionInfo regionInfo = Mockito.mock(RegionInfo.class);
+    Mockito.when(regionInfo.getEncodedName()).thenReturn("region");
+    Mockito.when(region.getRegionInfo()).thenReturn(regionInfo);
+    RowCacheKey key = new RowCacheKey(region, "row".getBytes());
+    List<Cell> cells = new ArrayList<>();
+    cells.add(KeyValueTestUtil.create("row", "CF", "q1", 1, "v1"));
+    RowCells rowCells = new RowCells(cells);
+
+    // The cache weighs the row with the map entry that holds it as well. The cache updates its
+    // weighted size asynchronously, so wait for it.
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
+    TinyLfuRowCacheStrategy strategy = new TinyLfuRowCacheStrategy(conf);
+    strategy.cacheRow(key, rowCells);
+    long expected = key.heapSize() + rowCells.heapSize() + ClassSize.CONCURRENT_HASHMAP_ENTRY;
+    Waiter.waitFor(conf, 10_000, () -> strategy.getSize() == expected);
+    assertEquals(expected, strategy.getSize());
   }
 }
