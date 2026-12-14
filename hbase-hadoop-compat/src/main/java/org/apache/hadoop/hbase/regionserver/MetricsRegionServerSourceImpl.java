@@ -443,6 +443,8 @@ public class MetricsRegionServerSourceImpl extends BaseSourceImpl
         .addCounter(Interns.info(ROW_CACHE_MISS_COUNT, ""), rsWrap.getRowCacheMissCount())
         .addCounter(Interns.info(ROW_CACHE_EVICTED_ROW_COUNT, ""),
           rsWrap.getRowCacheEvictedRowCount())
+        .addCounter(Interns.info(ROW_CACHE_TOO_LARGE_ROW_COUNT, ROW_CACHE_TOO_LARGE_ROW_COUNT_DESC),
+          rsWrap.getRowCacheTooLargeRowCount())
         .addGauge(Interns.info(ROW_CACHE_SIZE, ""), rsWrap.getRowCacheSize())
         .addGauge(Interns.info(ROW_CACHE_COUNT, ""), rsWrap.getRowCacheCount())
         .addCounter(Interns.info(UPDATES_BLOCKED_TIME, UPDATES_BLOCKED_DESC),

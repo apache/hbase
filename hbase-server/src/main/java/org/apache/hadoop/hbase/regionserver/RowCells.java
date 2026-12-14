@@ -32,7 +32,7 @@ import org.apache.hadoop.hbase.util.ClassSize;
 public class RowCells implements HeapSize {
   public static final long FIXED_OVERHEAD = ClassSize.estimateBase(RowCells.class, false);
 
-  private final List<Cell> cells = new ArrayList<>();
+  private final List<Cell> cells;
   /**
    * Earliest expiration time among contained cells, derived from cell-level TTL tags. Set to
    * {@link Long#MAX_VALUE} when no cell carries a TTL tag, which lets the row cache short-circuit
@@ -41,6 +41,7 @@ public class RowCells implements HeapSize {
   private final long earliestExpirationMs;
 
   public RowCells(List<Cell> cells) throws CloneNotSupportedException {
+    this.cells = new ArrayList<>(cells.size());
     long earliest = Long.MAX_VALUE;
     for (Cell cell : cells) {
       if (!(cell instanceof ExtendedCell extCell)) {
@@ -79,7 +80,9 @@ public class RowCells implements HeapSize {
   @Override
   public long heapSize() {
     long cellsSize = cells.stream().mapToLong(Cell::heapSize).sum();
-    return FIXED_OVERHEAD + cellsSize;
+    // The list is created with the exact capacity, so its array holds one reference per cell
+    return FIXED_OVERHEAD + ClassSize.ARRAYLIST
+      + ClassSize.align(ClassSize.ARRAY + (long) cells.size() * ClassSize.REFERENCE) + cellsSize;
   }
 
   public List<Cell> getCells() {

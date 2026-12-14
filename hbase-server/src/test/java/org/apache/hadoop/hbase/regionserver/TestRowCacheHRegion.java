@@ -77,10 +77,21 @@ public class TestRowCacheHRegion {
     TEST_UTIL.createRegionDir(hri, TEST_UTIL.getHBaseCluster().getMaster().getMasterFileSystem());
     HRegion region = HRegion.openHRegion(conf, FileSystem.get(conf), hbaseRootDir, hri, htd, wal,
       regionServer, null);
+    long openSeqNum = region.getOpenSeqNum();
+    long rowCacheSeqNum = region.getRowCacheSeqNum();
+    assertNotEquals(HConstants.NO_SEQNUM, rowCacheSeqNum);
+    region.close();
 
-    // Verify that rowCacheSeqNum is initialized correctly
-    assertNotEquals(HConstants.NO_SEQNUM, region.getRowCacheSeqNum());
-    assertEquals(region.getOpenSeqNum(), region.getRowCacheSeqNum());
+    // Recreate the region as truncate_region does, which resets its open sequence number
+    HRegionFileSystem.deleteRegionFromFileSystem(conf, FileSystem.get(conf),
+      CommonFSUtils.getTableDir(hbaseRootDir, tableName), hri);
+    TEST_UTIL.createRegionDir(hri, TEST_UTIL.getHBaseCluster().getMaster().getMasterFileSystem());
+    region = HRegion.openHRegion(conf, FileSystem.get(conf), hbaseRootDir, hri, htd, wal,
+      regionServer, null);
+    assertEquals(openSeqNum, region.getOpenSeqNum());
+
+    // The row cache sequence number still differs, so rows cached before are not served
+    assertNotEquals(rowCacheSeqNum, region.getRowCacheSeqNum());
 
     region.close();
     walFactory.close();

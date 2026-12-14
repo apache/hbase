@@ -25,6 +25,7 @@ import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.ClassSize;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -96,13 +97,11 @@ public class TestRowCacheKey {
     RowCacheKey key;
     long base = RowCacheKey.FIXED_OVERHEAD;
 
+    // The row key array is counted with its header
     key = new RowCacheKey(region1, "1".getBytes());
-    assertEquals(base + 8, key.heapSize());
-
-    key = new RowCacheKey(region1, "12345678".getBytes());
-    assertEquals(base + 8, key.heapSize());
+    assertEquals(base + ClassSize.align(ClassSize.ARRAY + 1), key.heapSize());
 
     key = new RowCacheKey(region1, "123456789".getBytes());
-    assertEquals(base + 8 * 2, key.heapSize());
+    assertEquals(base + ClassSize.align(ClassSize.ARRAY + 9), key.heapSize());
   }
 }

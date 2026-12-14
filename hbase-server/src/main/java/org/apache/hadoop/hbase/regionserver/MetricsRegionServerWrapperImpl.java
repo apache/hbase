@@ -152,8 +152,7 @@ class MetricsRegionServerWrapperImpl implements MetricsRegionServerWrapper {
   }
 
   private void initRowCache() {
-    RSRpcServices rsRpcServices = this.regionServer.getRSRpcServices();
-    this.rowCache = rsRpcServices == null ? null : rsRpcServices.getServer().getRowCache();
+    this.rowCache = this.regionServer.getRowCache();
   }
 
   @Override
@@ -1264,6 +1263,11 @@ class MetricsRegionServerWrapperImpl implements MetricsRegionServerWrapper {
   @Override
   public long getRowCacheEvictedRowCount() {
     return this.rowCache != null ? this.rowCache.getEvictedRowCount() : 0L;
+  }
+
+  @Override
+  public long getRowCacheTooLargeRowCount() {
+    return this.rowCache != null ? this.rowCache.getTooLargeRowCount() : 0L;
   }
 
   @Override
