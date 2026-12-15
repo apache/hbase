@@ -113,8 +113,12 @@ public class TestRowCacheEvictOnClose {
     // Disable table
     admin.disableTable(tableName);
 
-    // Verify row cache is cleared on table close
-    assertEquals(evictOnClose ? 0 : numRows, rowCache.getCount());
+    // Verify row cache is cleared on table close. The rows are evicted in the background.
+    if (evictOnClose) {
+      TEST_UTIL.waitFor(10000, () -> rowCache.getCount() == 0);
+    } else {
+      assertEquals(numRows, rowCache.getCount());
+    }
 
     admin.deleteTable(tableName);
     TEST_UTIL.shutdownMiniCluster();

@@ -443,6 +443,18 @@ public interface MetricsRegionServerSource extends BaseSource, JvmPauseMonitorSo
   String ROW_CACHE_HIT_COUNT = "rowCacheHitCount";
   String ROW_CACHE_MISS_COUNT = "rowCacheMissCount";
   String ROW_CACHE_EVICTED_ROW_COUNT = "rowCacheEvictedRowCount";
+  String ROW_CACHE_EVICTED_ROW_COUNT_DESC =
+    "Number of rows evicted from the row cache because the row cache was full";
+  String ROW_CACHE_INVALIDATED_ROW_COUNT = "rowCacheInvalidatedRowCount";
+  String ROW_CACHE_INVALIDATED_ROW_COUNT_DESC = "Number of rows removed from the row cache by "
+    + "mutations of the rows, by closing their regions or because their cells expired";
+  String ROW_CACHE_UNCACHEABLE_GET_COUNT = "rowCacheUncacheableGetCount";
+  String ROW_CACHE_UNCACHEABLE_GET_COUNT_DESC = "Number of Gets that the row cache did not serve "
+    + "because of their conditions, such as a filter or a subset of the columns, although their "
+    + "tables enable the row cache";
+  String ROW_CACHE_TOO_LARGE_ROW_COUNT = "rowCacheTooLargeRowCount";
+  String ROW_CACHE_TOO_LARGE_ROW_COUNT_DESC =
+    "Number of rows not cached because they were too large for the row cache";
   String ROW_CACHE_SIZE = "rowCacheSize";
   String ROW_CACHE_COUNT = "rowCacheCount";
 

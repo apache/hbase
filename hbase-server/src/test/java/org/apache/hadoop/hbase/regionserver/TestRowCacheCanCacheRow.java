@@ -51,7 +51,7 @@ public class TestRowCacheCanCacheRow {
 
   @Test
   public void testRowCacheEnabledByTable() {
-    Region region = Mockito.mock(Region.class);
+    HRegion region = mockRegion();
     ColumnFamilyDescriptor cfd = ColumnFamilyDescriptorBuilder.newBuilder(CF1).build();
     TableDescriptor td;
 
@@ -78,7 +78,7 @@ public class TestRowCacheCanCacheRow {
 
   @Test
   public void testRowCacheDisabledByConfig() {
-    Region region = Mockito.mock(Region.class);
+    HRegion region = mockRegion();
     Configuration conf = HBaseConfiguration.create();
     Mockito.when(region.getReadOnlyConfiguration()).thenReturn(conf);
 
@@ -99,7 +99,7 @@ public class TestRowCacheCanCacheRow {
 
   @Test
   public void testRetrieveAllCells() {
-    Region region = Mockito.mock(Region.class);
+    HRegion region = mockRegion();
     ColumnFamilyDescriptor cfd1 = ColumnFamilyDescriptorBuilder.newBuilder(CF1).build();
     ColumnFamilyDescriptor cfd2 = ColumnFamilyDescriptorBuilder.newBuilder(CF2).build();
     TableDescriptor td = TableDescriptorBuilder.newBuilder(TABLE_NAME).setRowCacheEnabled(true)
@@ -130,7 +130,7 @@ public class TestRowCacheCanCacheRow {
     ColumnFamilyDescriptor cfd1;
     ColumnFamilyDescriptor cfd2;
     TableDescriptor td;
-    Region region = Mockito.mock(Region.class);
+    HRegion region = mockRegion();
     Configuration conf = HBaseConfiguration.create();
     conf.setFloat(HConstants.ROW_CACHE_SIZE_KEY, 0.01f);
     Mockito.when(region.getReadOnlyConfiguration()).thenReturn(conf);
@@ -210,6 +210,17 @@ public class TestRowCacheCanCacheRow {
   }
 
   @Test
+  public void testMaxVersions() {
+    testWith(get -> {
+      try {
+        return get.readVersions(2);
+      } catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+    });
+  }
+
+  @Test
   public void testReplicaId() {
     testWith(get -> get.setReplicaId(1));
   }
@@ -235,8 +246,19 @@ public class TestRowCacheCanCacheRow {
     testWith(get -> get.setTimestamp(1));
   }
 
+  /**
+   * Returns a mock region that decides whether its column families set a TTL from the table
+   * descriptor stubbed later, as HRegion does when it is created.
+   */
+  private static HRegion mockRegion() {
+    HRegion region = Mockito.mock(HRegion.class);
+    Mockito.when(region.isRowCacheDefaultTtl())
+      .thenAnswer(invocation -> RowCache.isDefaultTtl(region.getTableDescriptor()));
+    return region;
+  }
+
   private static void testWith(Function<Get, Get> func) {
-    Region region = Mockito.mock(Region.class);
+    HRegion region = mockRegion();
     ColumnFamilyDescriptor cfd = ColumnFamilyDescriptorBuilder.newBuilder(CF1).build();
     TableDescriptor td = TableDescriptorBuilder.newBuilder(TABLE_NAME).setRowCacheEnabled(true)
       .setColumnFamily(cfd).build();

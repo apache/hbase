@@ -18,7 +18,9 @@
 package org.apache.hadoop.hbase.regionserver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
@@ -77,12 +79,41 @@ public class TestRowCacheHRegion {
     TEST_UTIL.createRegionDir(hri, TEST_UTIL.getHBaseCluster().getMaster().getMasterFileSystem());
     HRegion region = HRegion.openHRegion(conf, FileSystem.get(conf), hbaseRootDir, hri, htd, wal,
       regionServer, null);
+    long openSeqNum = region.getOpenSeqNum();
+    long rowCacheSeqNum = region.getRowCacheSeqNum();
+    assertNotEquals(HConstants.NO_SEQNUM, rowCacheSeqNum);
+    region.close();
 
-    // Verify that rowCacheSeqNum is initialized correctly
-    assertNotEquals(HConstants.NO_SEQNUM, region.getRowCacheSeqNum());
-    assertEquals(region.getOpenSeqNum(), region.getRowCacheSeqNum());
+    // Recreate the region as truncate_region does, which resets its open sequence number
+    HRegionFileSystem.deleteRegionFromFileSystem(conf, FileSystem.get(conf),
+      CommonFSUtils.getTableDir(hbaseRootDir, tableName), hri);
+    TEST_UTIL.createRegionDir(hri, TEST_UTIL.getHBaseCluster().getMaster().getMasterFileSystem());
+    region = HRegion.openHRegion(conf, FileSystem.get(conf), hbaseRootDir, hri, htd, wal,
+      regionServer, null);
+    assertEquals(openSeqNum, region.getOpenSeqNum());
+
+    // The row cache sequence number still differs, so rows cached before are not served
+    assertNotEquals(rowCacheSeqNum, region.getRowCacheSeqNum());
 
     region.close();
     walFactory.close();
+  }
+
+  @Test
+  public void testRowCacheDefaultTtl(TestInfo testInfo) throws Exception {
+    TableName tableName = TableName.valueOf(testInfo.getTestMethod().get().getName());
+    HRegion region = TEST_UTIL.createLocalHRegion(TableDescriptorBuilder.newBuilder(tableName)
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of(CF)).build(), null, null);
+    assertTrue(region.isRowCacheDefaultTtl());
+    HBaseTestingUtil.closeRegionAndWAL(region);
+
+    // A TTL on one of the column families keeps the rows of the region out of the row cache
+    region = TEST_UTIL.createLocalHRegion(TableDescriptorBuilder.newBuilder(tableName)
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of(CF))
+      .setColumnFamily(
+        ColumnFamilyDescriptorBuilder.newBuilder(Bytes.toBytes("cf2")).setTimeToLive(60).build())
+      .build(), null, null);
+    assertFalse(region.isRowCacheDefaultTtl());
+    HBaseTestingUtil.closeRegionAndWAL(region);
   }
 }

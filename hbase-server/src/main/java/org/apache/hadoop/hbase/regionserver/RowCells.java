@@ -32,7 +32,7 @@ import org.apache.hadoop.hbase.util.ClassSize;
 public class RowCells implements HeapSize {
   public static final long FIXED_OVERHEAD = ClassSize.estimateBase(RowCells.class, false);
 
-  private final List<Cell> cells = new ArrayList<>();
+  private final List<Cell> cells;
   /**
    * Earliest expiration time among contained cells, derived from cell-level TTL tags. Set to
    * {@link Long#MAX_VALUE} when no cell carries a TTL tag, which lets the row cache short-circuit
@@ -41,13 +41,17 @@ public class RowCells implements HeapSize {
   private final long earliestExpirationMs;
 
   public RowCells(List<Cell> cells) throws CloneNotSupportedException {
+    this.cells = new ArrayList<>(cells.size());
     long earliest = Long.MAX_VALUE;
     for (Cell cell : cells) {
       if (!(cell instanceof ExtendedCell extCell)) {
         throw new CloneNotSupportedException("Cell is not an ExtendedCell");
       }
       try {
-        // To garbage collect the objects referenced by the cells
+        // The cells read from a region refer to the buffers they were read from, such as a whole
+        // HFile block or a MemStoreLAB chunk. Without a copy, a cached row would keep those buffers
+        // in the heap although its heap size counts only the cells. It would also read other data
+        // once an off-heap BucketCache block or a pooled MemStoreLAB chunk is released and reused.
         ExtendedCell cloned = extCell.deepClone();
         this.cells.add(cloned);
         long exp = expirationTimeOf(cloned);
@@ -78,8 +82,13 @@ public class RowCells implements HeapSize {
 
   @Override
   public long heapSize() {
-    long cellsSize = cells.stream().mapToLong(Cell::heapSize).sum();
-    return FIXED_OVERHEAD + cellsSize;
+    long cellsSize = 0;
+    for (Cell cell : cells) {
+      cellsSize += cell.heapSize();
+    }
+    // The list is created with the exact capacity, so its array holds one reference per cell
+    return FIXED_OVERHEAD + ClassSize.ARRAYLIST
+      + ClassSize.align(ClassSize.ARRAY + (long) cells.size() * ClassSize.REFERENCE) + cellsSize;
   }
 
   public List<Cell> getCells() {

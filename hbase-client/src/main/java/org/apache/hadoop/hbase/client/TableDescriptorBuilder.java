@@ -234,7 +234,6 @@ public class TableDescriptorBuilder {
   @InterfaceAudience.Private
   public static final String ROW_CACHE_ENABLED = "ROW_CACHE_ENABLED";
   private static final Bytes ROW_CACHE_ENABLED_KEY = new Bytes(Bytes.toBytes(ROW_CACHE_ENABLED));
-  private static final boolean DEFAULT_ROW_CACHE_ENABLED = false;
 
   static {
     DEFAULT_VALUES.put(MAX_FILESIZE, String.valueOf(HConstants.DEFAULT_MAX_FILE_SIZE));
@@ -245,10 +244,12 @@ public class TableDescriptorBuilder {
     DEFAULT_VALUES.put(PRIORITY, String.valueOf(DEFAULT_PRIORITY));
     // Setting ERASURE_CODING_POLICY to NULL so that it is not considered as metadata
     DEFAULT_VALUES.put(ERASURE_CODING_POLICY, String.valueOf(DEFAULT_ERASURE_CODING_POLICY));
-    DEFAULT_VALUES.put(ROW_CACHE_ENABLED, String.valueOf(DEFAULT_ROW_CACHE_ENABLED));
     DEFAULT_VALUES.keySet().stream().map(s -> new Bytes(Bytes.toBytes(s)))
       .forEach(RESERVED_KEYWORDS::add);
     RESERVED_KEYWORDS.add(IS_META_KEY);
+    // Not a default value, because an absent value means that the global configuration applies,
+    // which an explicit false overrides
+    RESERVED_KEYWORDS.add(ROW_CACHE_ENABLED_KEY);
   }
 
   public static PrettyPrinter.Unit getUnit(String key) {

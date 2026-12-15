@@ -371,6 +371,20 @@ public class TestTableDescriptorBuilder {
   }
 
   @Test
+  public void testRowCacheEnabled() {
+    TableDescriptor htd = TableDescriptorBuilder.newBuilder(TableName.valueOf(name)).build();
+    assertNull(htd.getRowCacheEnabled());
+    assertFalse(htd.toStringCustomizedValues().contains("ROW_CACHE_ENABLED"));
+
+    // An explicit false is shown as a table attribute, because it overrides the global
+    // configuration that applies when the value is absent
+    htd = TableDescriptorBuilder.newBuilder(htd).setRowCacheEnabled(false).build();
+    assertEquals(false, htd.getRowCacheEnabled());
+    assertTrue(htd.toStringCustomizedValues()
+      .contains("{TABLE_ATTRIBUTES => {ROW_CACHE_ENABLED => 'false'}}"));
+  }
+
+  @Test
   public void testGetSetRegionServerGroup() {
     String groupName = name;
     TableDescriptor htd = TableDescriptorBuilder.newBuilder(TableName.valueOf(name))
