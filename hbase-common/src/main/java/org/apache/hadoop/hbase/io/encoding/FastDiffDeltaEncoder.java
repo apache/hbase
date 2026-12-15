@@ -380,6 +380,8 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
     }
 
     private void decode(boolean isFirst) {
+      int prevKeyLength = isFirst ? 0 : current.keyLength;
+      int prevValueLength = current.valueLength;
       byte flag = currentBuffer.get();
       if ((flag & FLAG_SAME_KEY_LENGTH) == 0) {
         if (!isFirst) {
@@ -393,6 +395,8 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
         current.valueLength = ByteBuff.readCompressedInt(currentBuffer);
       }
       current.lastCommonPrefix = ByteBuff.readCompressedInt(currentBuffer);
+      checkDecodedLengths(prevKeyLength, KeyValue.TIMESTAMP_TYPE_SIZE,
+        (isFirst ? 0 : current.familyLengthWithSize) + KeyValue.TIMESTAMP_TYPE_SIZE);
 
       current.ensureSpaceForKey();
 
@@ -401,6 +405,7 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
           current.keyLength - current.prevTimestampAndType.length);
         current.rowLengthWithSize = Bytes.toShort(current.keyBuffer, 0) + Bytes.SIZEOF_SHORT;
+        checkRowLength(current.rowLengthWithSize, Bytes.SIZEOF_BYTE);
         current.familyLengthWithSize =
           current.keyBuffer[current.rowLengthWithSize] + Bytes.SIZEOF_BYTE;
       } else if (current.lastCommonPrefix < Bytes.SIZEOF_SHORT) {
@@ -411,6 +416,7 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
           Bytes.SIZEOF_SHORT - current.lastCommonPrefix);
         current.rowLengthWithSize = Bytes.toShort(current.keyBuffer, 0) + Bytes.SIZEOF_SHORT;
+        checkRowLength(current.rowLengthWithSize, current.familyLengthWithSize);
 
         // move the column family
         System.arraycopy(current.keyBuffer, oldRowLengthWithSize, current.keyBuffer,
@@ -428,6 +434,7 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
       } else if (current.lastCommonPrefix < current.rowLengthWithSize) {
         // We have to copy part of row and qualifier, but the column family
         // is in the right place.
+        checkRowLength(current.rowLengthWithSize, current.familyLengthWithSize);
 
         // before column family (rest of row)
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
@@ -443,6 +450,8 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
           current.keyLength - current.prevTimestampAndType.length - current.lastCommonPrefix);
       }
+
+      checkKey();
 
       // timestamp
       int pos = current.keyLength - current.prevTimestampAndType.length;
@@ -464,8 +473,13 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
 
       // handle value
       if ((flag & FLAG_SAME_VALUE) == 0) {
+        checkValueLength();
         current.valueOffset = currentBuffer.position();
         currentBuffer.skip(current.valueLength);
+      } else if (isFirst || current.valueLength != prevValueLength) {
+        // FLAG_SAME_VALUE reuses the prior cell's value and requires a matching length.
+        throw corrupt("value length " + current.valueLength + " of a cell repeating the value of "
+          + (isFirst ? "no previous cell" : "a previous cell of length " + prevValueLength));
       }
 
       if (includesTags()) {

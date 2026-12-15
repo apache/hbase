@@ -442,6 +442,15 @@ public class BytesTestBase {
   }
 
   @Test
+  public void testPutAtNegativeOffset() {
+    byte[] bytes = new byte[16];
+    assertThrows(IllegalArgumentException.class, () -> Bytes.putLong(bytes, -1, 1L));
+    assertThrows(IllegalArgumentException.class, () -> Bytes.putInt(bytes, -1, 1));
+    assertThrows(IllegalArgumentException.class, () -> Bytes.putShort(bytes, -1, (short) 1));
+    assertArrayEquals(new byte[16], bytes);
+  }
+
+  @Test
   public void testUnsignedBinarySearch() {
     byte[] bytes = new byte[] { 0, 5, 123, 127, -128, -100, -1 };
     assertEquals(1, Bytes.unsignedBinarySearch(bytes, 0, bytes.length, (byte) 5));

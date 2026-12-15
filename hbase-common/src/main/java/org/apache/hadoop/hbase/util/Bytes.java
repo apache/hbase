@@ -790,7 +790,7 @@ public class Bytes implements Comparable<Bytes> {
    *                                  specified.
    */
   public static int putLong(byte[] bytes, int offset, long val) {
-    if (bytes.length - offset < SIZEOF_LONG) {
+    if (offset < 0 || bytes.length - offset < SIZEOF_LONG) {
       throw new IllegalArgumentException("Not enough room to put a long at" + " offset " + offset
         + " in a " + bytes.length + " byte array");
     }
@@ -949,7 +949,7 @@ public class Bytes implements Comparable<Bytes> {
    *                                  specified.
    */
   public static int putInt(byte[] bytes, int offset, int val) {
-    if (bytes.length - offset < SIZEOF_INT) {
+    if (offset < 0 || bytes.length - offset < SIZEOF_INT) {
       throw new IllegalArgumentException("Not enough room to put an int at" + " offset " + offset
         + " in a " + bytes.length + " byte array");
     }
@@ -1025,7 +1025,7 @@ public class Bytes implements Comparable<Bytes> {
    *                                  specified.
    */
   public static int putShort(byte[] bytes, int offset, short val) {
-    if (bytes.length - offset < SIZEOF_SHORT) {
+    if (offset < 0 || bytes.length - offset < SIZEOF_SHORT) {
       throw new IllegalArgumentException("Not enough room to put a short at" + " offset " + offset
         + " in a " + bytes.length + " byte array");
     }
