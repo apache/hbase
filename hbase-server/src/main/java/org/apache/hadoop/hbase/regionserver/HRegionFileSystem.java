@@ -61,6 +61,7 @@ import org.apache.hadoop.hbase.util.CommonFSUtils;
 import org.apache.hadoop.hbase.util.FSUtils;
 import org.apache.hadoop.hbase.util.Pair;
 import org.apache.hadoop.hbase.util.ServerRegionReplicaUtil;
+import org.apache.hadoop.hbase.wal.WALSplitUtil;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -273,7 +274,7 @@ public class HRegionFileSystem {
       if (validate && !StoreFileInfo.isValid(status)) {
         // recovered.hfiles directory is expected inside CF path when hbase.wal.split.to.hfile to
         // true, refer HBASE-23740
-        if (!HConstants.RECOVERED_HFILES_DIR.equals(status.getPath().getName())) {
+        if (!WALSplitUtil.isRecoveredHFilesDirName(status.getPath().getName())) {
           LOG.warn("Invalid StoreFile: {}", status.getPath());
         }
       } else {
