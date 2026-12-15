@@ -521,6 +521,9 @@ public final class FanOutOneBlockAsyncDFSOutputHelper {
     ExcludeDatanodeManager excludeDatanodeManager = monitor.getExcludeDatanodeManager();
     Set<DatanodeInfo> toExcludeNodes =
       new HashSet<>(excludeDatanodeManager.getExcludeDNs().keySet());
+    // the datanodes which failed during this call, kept when the cached exclusions are dropped
+    Set<DatanodeInfo> failedNodes = new HashSet<>();
+    boolean excludeCacheIgnored = toExcludeNodes.isEmpty();
     for (int retry = 0;; retry++) {
       if (LOG.isDebugEnabled()) {
         LOG.debug("When create output stream for {}, exclude list is {}, retry={}", src,
@@ -556,6 +559,7 @@ public final class FanOutOneBlockAsyncDFSOutputHelper {
           } catch (Exception e) {
             // exclude the broken DN next time
             toExcludeNodes.add(datanodeInfo);
+            failedNodes.add(datanodeInfo);
             excludeDatanodeManager.tryAddExcludeDN(datanodeInfo,
               ExcludeDatanodeManager.ExcludeCause.CONNECT_ERROR.getCause());
             throw e;
@@ -570,6 +574,17 @@ public final class FanOutOneBlockAsyncDFSOutputHelper {
         return output;
       } catch (RemoteException e) {
         LOG.warn("create fan-out dfs output {} failed, retry = {}", src, retry, e);
+        if (locatedBlock == null && !excludeCacheIgnored) {
+          // addBlock failed, maybe because the exclude cache covers every live datanode, for
+          // example right after a rolling restart of the datanodes. Try once more without it.
+          LOG.warn("Retry creating {} without the datanodes in the exclude cache {}", src,
+            excludeDatanodeManager.getExcludeDNs().keySet());
+          excludeCacheIgnored = true;
+          toExcludeNodes = new HashSet<>(failedNodes);
+          // overwrite the file created by this attempt.
+          overwrite = true;
+          continue;
+        }
         if (shouldRetryCreate(e)) {
           if (retry >= createMaxRetries) {
             throw e.unwrapRemoteException();
