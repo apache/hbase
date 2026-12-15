@@ -48,9 +48,9 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get -qq -y update \
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Install maven
-ENV MAVEN_VERSION=3.8.6
+ENV MAVEN_VERSION=3.9.8
 ARG MAVEN_URL="https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
-ARG MAVEN_SHA512="f790857f3b1f90ae8d16281f902c689e4f136ebe584aba45e4b1fa66c80cba826d3e0e52fdd04ed44b4c66f6d3fe3584a057c26dfcac544a60b301e6d0f91c26"
+ARG MAVEN_SHA512="7d171def9b85846bf757a2cec94b7529371068a0670df14682447224e57983528e97a6d1b850327e4ca02b139abaab7fcb93c4315119e6f0ffb3f0cbc0d0b9a2"
 RUN mkdir -p /opt/maven \
   && curl -fsSL -o /tmp/apache-maven.tar.gz "${MAVEN_URL}" \
   && echo "${MAVEN_SHA512}  /tmp/apache-maven.tar.gz" | sha512sum -c - \
