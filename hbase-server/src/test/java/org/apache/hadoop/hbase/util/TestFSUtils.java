@@ -862,6 +862,25 @@ public class TestFSUtils {
   }
 
   @Test
+  public void testOpenForReadPreservesOpenPathOverride() throws IOException {
+    Path testPath = new Path(htu.getDataTestDir("openForReadPathOnlyWrapper").toString(), "data");
+    FileSystem rawFs = testPath.getFileSystem(conf);
+    try (FSDataOutputStream out = rawFs.create(testPath)) {
+      out.writeBytes("x");
+    }
+
+    Configuration wrapperConf = new Configuration(conf);
+    wrapperConf.setClass("hbase.fs.wrapper", PathOpenOnlyFileSystem.class, FileSystem.class);
+    HFileSystem hfs = new HFileSystem(wrapperConf, false);
+    PathOpenOnlyFileSystem wrapper = (PathOpenOnlyFileSystem) hfs.getNoChecksumFs();
+    try (FSDataInputStream in =
+      FSUtils.openForRead(hfs.getNoChecksumFs(), testPath, rawFs.getFileStatus(testPath))) {
+      assertNotNull(in);
+    }
+    assertEquals(1, wrapper.legacyOpenCount.get());
+  }
+
+  @Test
   public void testOpenForReadPropagatesInterrupt() throws IOException {
     assumeTrue(hasOpenFileBuilderApi());
     Path testPath = new Path(htu.getDataTestDir("openForReadInterrupt").toString(), "data");
@@ -895,6 +914,21 @@ public class TestFSUtils {
     };
     assertTrue(trackingFs.pendingOpen.complete(lateStream));
     assertEquals(1, closeCount.get());
+  }
+
+  public static final class PathOpenOnlyFileSystem extends FilterFileSystem {
+
+    final AtomicInteger legacyOpenCount = new AtomicInteger();
+
+    public PathOpenOnlyFileSystem(FileSystem fs, Configuration conf) {
+      super(fs);
+    }
+
+    @Override
+    public FSDataInputStream open(Path p) throws IOException {
+      legacyOpenCount.incrementAndGet();
+      return super.open(p);
+    }
   }
 
   /**
