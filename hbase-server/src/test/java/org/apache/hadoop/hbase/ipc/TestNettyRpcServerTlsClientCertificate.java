@@ -71,8 +71,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos;
 
 /**
  * Verifies consistent SslHandler initialization in NettyRpcServer for both TLS-only and dual-mode
- * configurations, confirming that the client certificate chain is exposed to RPC observers and
- * call contexts and that the configured TLS wrap data size is applied.
+ * configurations, confirming that the client certificate chain is exposed to RPC observers and call
+ * contexts and that the configured TLS wrap data size is applied.
  */
 @Tag(RPCTests.TAG)
 @Tag(MediumTests.TAG)
