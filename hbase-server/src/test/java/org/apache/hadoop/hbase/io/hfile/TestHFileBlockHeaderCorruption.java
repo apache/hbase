@@ -19,11 +19,13 @@ package org.apache.hadoop.hbase.io.hfile;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -42,6 +44,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Random;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellBuilderType;
@@ -50,6 +54,8 @@ import org.apache.hadoop.hbase.ExtendedCellBuilder;
 import org.apache.hadoop.hbase.ExtendedCellBuilderFactory;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.fs.HFileSystem;
+import org.apache.hadoop.hbase.io.ByteBuffAllocator;
+import org.apache.hadoop.hbase.io.FSDataInputStreamWrapper;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
@@ -68,8 +74,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * This test provides coverage for HFileHeader block fields that are read and interpreted before
- * HBase checksum validation can be applied. As of now, this is just
- * {@code onDiskSizeWithoutHeader}.
+ * HBase checksum validation can be applied: the checksum type, the size fields, and bytes per
+ * checksum.
  */
 @Tag(IOTests.TAG)
 @Tag(SmallTests.TAG)
@@ -285,7 +291,8 @@ public class TestHFileBlockHeaderCorruption {
           consumer.readFully();
           fail();
         } catch (Exception e) {
-          assertThat(e, new IsThrowableMatching().withInstanceOf(IllegalArgumentException.class));
+          assertThat(e, new IsThrowableMatching().withInstanceOf(IOException.class)
+            .withMessage(startsWith("Corrupt block header")));
         }
         assertEquals(0, consumer.getItemsRead());
       }
@@ -355,7 +362,8 @@ public class TestHFileBlockHeaderCorruption {
           consumer.readFully();
           fail();
         } catch (Exception e) {
-          assertThat(e, new IsThrowableMatching().withInstanceOf(IllegalArgumentException.class));
+          assertThat(e, new IsThrowableMatching().withInstanceOf(IOException.class)
+            .withMessage(startsWith("Corrupt block header")));
         }
         assertEquals(1, consumer.getItemsRead());
       }
@@ -380,6 +388,244 @@ public class TestHFileBlockHeaderCorruption {
       if (secondBlock != null) {
         secondBlock.close();
       }
+    }
+  }
+
+  @Test
+  public void testOnDiskDataSizeCorruptionFirstBlock() throws Exception {
+    testOnDiskDataSizeCorruption(0);
+  }
+
+  @Test
+  public void testOnDiskDataSizeCorruptionSecondBlock() throws Exception {
+    testOnDiskDataSizeCorruption(1);
+  }
+
+  private void testOnDiskDataSizeCorruption(int blockIndex) throws Exception {
+    try (HFileBlockChannelPosition block = getBlock(blockIndex)) {
+      Corrupter c = new Corrupter(block);
+      int onDiskSizeWithoutHeader =
+        c.getOriginalInt(HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX);
+      int onDiskSizeWithHeader = onDiskSizeWithoutHeader + HFileBlock.headerSize(true);
+      int onDiskDataSizeWithHeader =
+        c.getOriginalInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX);
+
+      // Data size exceeding the total bytes read for the block.
+      c.writeInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX, onDiskSizeWithHeader + 10);
+      assertCorruptBlockHeader(blockIndex, "onDiskDataSizeWithHeader=");
+
+      // Same overflow with ChecksumType.NULL and matching uncompressed size.
+      c.restore();
+      c.write(HFileBlock.Header.CHECKSUM_TYPE_INDEX,
+        ByteBuffer.wrap(new byte[] { ChecksumType.NULL.getCode() }));
+      c.writeInt(HFileBlock.Header.BYTES_PER_CHECKSUM_INDEX, 0);
+      c.writeInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX, onDiskSizeWithoutHeader);
+      c.writeInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX, onDiskSizeWithHeader + 10);
+      assertCorruptBlockHeader(blockIndex, "onDiskDataSizeWithHeader=");
+
+      // Data size smaller than the block header.
+      c.restore();
+      c.writeInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX, 10);
+      assertCorruptBlockHeader(blockIndex, "onDiskDataSizeWithHeader=");
+
+      // Data size inconsistent with the expected checksum byte count.
+      c.restore();
+      c.writeInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX,
+        onDiskDataSizeWithHeader - 1);
+      assertCorruptBlockHeader(blockIndex, "onDiskDataSizeWithHeader=");
+
+      c.restore();
+      assertReadsFully();
+    }
+  }
+
+  @Test
+  public void testBytesPerChecksumCorruption() throws Exception {
+    try (HFileBlockChannelPosition block = getBlock(0)) {
+      Corrupter c = new Corrupter(block);
+      int onDiskSizeWithoutHeader =
+        c.getOriginalInt(HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX);
+      int onDiskDataSizeWithHeader =
+        c.getOriginalInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX);
+
+      // Zero bytesPerChecksum with a non-NULL checksum type.
+      c.writeInt(HFileBlock.Header.BYTES_PER_CHECKSUM_INDEX, 0);
+      assertCorruptBlockHeader(0, "bytesPerChecksum=0");
+
+      // Negative bytesPerChecksum.
+      c.restore();
+      c.writeInt(HFileBlock.Header.BYTES_PER_CHECKSUM_INDEX, -1);
+      assertCorruptBlockHeader(0, "bytesPerChecksum=-1");
+
+      // Negative bytesPerChecksum with ChecksumType.NULL crafted to offset an inflated
+      // uncompressed size.
+      c.restore();
+      c.write(HFileBlock.Header.CHECKSUM_TYPE_INDEX,
+        ByteBuffer.wrap(new byte[] { ChecksumType.NULL.getCode() }));
+      c.writeInt(HFileBlock.Header.BYTES_PER_CHECKSUM_INDEX, -onDiskDataSizeWithHeader);
+      c.writeInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX,
+        onDiskSizeWithoutHeader + HFileBlock.CHECKSUM_SIZE);
+      assertCorruptBlockHeader(0, "bytesPerChecksum=" + (-onDiskDataSizeWithHeader));
+
+      c.restore();
+      assertReadsFully();
+    }
+  }
+
+  @Test
+  public void testUncompressedSizeCorruption() throws Exception {
+    try (HFileBlockChannelPosition block = getBlock(0)) {
+      Corrupter c = new Corrupter(block);
+      int uncompressedSizeWithoutHeader =
+        c.getOriginalInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX);
+
+      c.writeInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX,
+        uncompressedSizeWithoutHeader + 1);
+      assertCorruptBlockHeader(0, "uncompressedSizeWithoutHeader=");
+
+      c.restore();
+      c.writeInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX, -1);
+      assertCorruptBlockHeader(0, "uncompressedSizeWithoutHeader=");
+
+      c.restore();
+      assertReadsFully();
+    }
+  }
+
+  /**
+   * Verifies that pooled offheap reads reject an inflated on-disk data size rather than slicing
+   * into excess pooled buffer capacity, and release the pooled buffer cleanly.
+   */
+  @Test
+  public void testOnDiskDataSizeCorruptionPooledBuffer() throws Exception {
+    Configuration conf = new Configuration(UTIL.getConfiguration());
+    conf.setInt(ByteBuffAllocator.MIN_ALLOCATE_SIZE_KEY, 0);
+    ByteBuffAllocator alloc = ByteBuffAllocator.create(conf, true);
+    try (HFileBlockChannelPosition block = getBlock(0)) {
+      Corrupter c = new Corrupter(block);
+      int onDiskSizeWithoutHeader =
+        c.getOriginalInt(HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX);
+      int onDiskSizeWithHeader = onDiskSizeWithoutHeader + HFileBlock.headerSize(true);
+      c.write(HFileBlock.Header.CHECKSUM_TYPE_INDEX,
+        ByteBuffer.wrap(new byte[] { ChecksumType.NULL.getCode() }));
+      c.writeInt(HFileBlock.Header.BYTES_PER_CHECKSUM_INDEX, 0);
+      c.writeInt(HFileBlock.Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX, onDiskSizeWithoutHeader);
+      c.writeInt(HFileBlock.Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX,
+        onDiskSizeWithHeader + 1024);
+      try (FSDataInputStream is = HFS.open(path)) {
+        ReaderContext context =
+          new ReaderContextBuilder().withInputStreamWrapper(new FSDataInputStreamWrapper(is))
+            .withFileSize(HFS.getFileStatus(path).getLen()).withFilePath(path).withFileSystem(HFS)
+            .build();
+        HFileBlock.FSReader reader = new HFileBlock.FSReaderImpl(context, hfileCtx, alloc, conf);
+        IOException e = assertThrows(IOException.class, () -> reader
+          .readBlockData(block.getPosition(), onDiskSizeWithHeader, true, false, false));
+        assertThat(e.getMessage(), startsWith("Corrupt block header"));
+      }
+      // Confirm the pooled buffer was allocated and returned without leaking.
+      assertTrue(alloc.getUsedBufferCount() > 0);
+      assertEquals(alloc.getUsedBufferCount(), alloc.getFreeBufferCount());
+    } finally {
+      alloc.clean();
+    }
+  }
+
+  @Test
+  public void testOnDiskSizePastEndOfFileFirstBlock() throws Exception {
+    testOnDiskSizePastEndOfFile(0);
+  }
+
+  @Test
+  public void testOnDiskSizePastEndOfFileSecondBlock() throws Exception {
+    testOnDiskSizePastEndOfFile(1);
+  }
+
+  private void testOnDiskSizePastEndOfFile(int blockIndex) throws Exception {
+    long fileSize = HFS.getFileStatus(path).getLen();
+    try (HFileBlockChannelPosition block = getBlock(blockIndex)) {
+      Corrupter c = new Corrupter(block);
+      int hdrSize = HFileBlock.headerSize(true);
+
+      // Block extending one byte past EOF.
+      int remaining = (int) (fileSize - block.getPosition());
+      c.writeInt(HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX, remaining - hdrSize + 1);
+      assertBlockPastEndOfFile(blockIndex);
+
+      // Block size far exceeding the file length.
+      c.restore();
+      c.writeInt(HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX, 64 * 1024 * 1024);
+      assertBlockPastEndOfFile(blockIndex);
+
+      c.restore();
+      assertReadsFully();
+    }
+  }
+
+  /**
+   * Verifies that opening an HFile fails with {@link CorruptHFileException} when the root data
+   * index block header declares an on-disk size extending past EOF.
+   */
+  @Test
+  public void testLoadOnOpenBlockSizePastEndOfFile() throws Exception {
+    long fileSize = HFS.getFileStatus(path).getLen();
+    long loadOnOpenOffset;
+    try (FSDataInputStream in = HFS.open(path)) {
+      loadOnOpenOffset = FixedFileTrailer.readFromStream(in, fileSize).getLoadOnOpenDataOffset();
+    }
+    java.nio.file.Path p = FileSystems.getDefault().getPath(path.toString());
+    try (SeekableByteChannel channel =
+      Files.newByteChannel(p, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      channel.position(loadOnOpenOffset + HFileBlock.Header.ON_DISK_SIZE_WITHOUT_HEADER_INDEX);
+      channel.write(ByteBuffer.wrap(Bytes.toBytes(64 * 1024 * 1024)));
+    }
+    CorruptHFileException e = assertThrows(CorruptHFileException.class, () -> HFile
+      .createReader(HFS, path, CacheConfig.DISABLED, true, UTIL.getConfiguration()).close());
+    StringBuilder messages = new StringBuilder();
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      messages.append(t).append('\n');
+    }
+    assertThat(messages.toString(), containsString("past the end of the file"));
+  }
+
+  private void assertBlockPastEndOfFile(int expectedItemsRead) throws IOException {
+    try (HFileBlockChannelPositionIterator it = new HFileBlockChannelPositionIterator(HFS, path)) {
+      CountingConsumer consumer = new CountingConsumer(it);
+      IOException e = assertThrows(IOException.class, consumer::readFully);
+      assertThat(e, new IsThrowableMatching().withInstanceOf(IOException.class).withMessage(allOf(
+        startsWith("Invalid onDiskSizeWithHeader="), containsString("past the end of the file"))));
+      assertEquals(expectedItemsRead, consumer.getItemsRead());
+    }
+  }
+
+  private HFileBlockChannelPosition getBlock(int blockIndex) throws IOException {
+    try (HFileBlockChannelPositionIterator it = new HFileBlockChannelPositionIterator(HFS, path)) {
+      HFileBlockChannelPosition block = null;
+      for (int i = 0; i <= blockIndex; i++) {
+        if (block != null) {
+          block.close();
+        }
+        assertTrue(it.hasNext());
+        block = it.next();
+      }
+      return block;
+    }
+  }
+
+  private void assertCorruptBlockHeader(int expectedItemsRead, String detail) throws IOException {
+    try (HFileBlockChannelPositionIterator it = new HFileBlockChannelPositionIterator(HFS, path)) {
+      CountingConsumer consumer = new CountingConsumer(it);
+      IOException e = assertThrows(IOException.class, consumer::readFully);
+      assertThat(e, new IsThrowableMatching().withInstanceOf(IOException.class)
+        .withMessage(allOf(startsWith("Corrupt block header"), containsString(detail))));
+      assertEquals(expectedItemsRead, consumer.getItemsRead());
+    }
+  }
+
+  private void assertReadsFully() throws IOException {
+    try (HFileBlockChannelPositionIterator it = new HFileBlockChannelPositionIterator(HFS, path)) {
+      CountingConsumer consumer = new CountingConsumer(it);
+      consumer.readFully();
+      assertNotEquals(0, consumer.getItemsRead());
     }
   }
 
@@ -550,6 +796,14 @@ public class TestHFileBlockHeaderCorruption {
       long position = channelAndPosition.getPosition();
       channel.position(position + offset);
       channel.write(src);
+    }
+
+    public int getOriginalInt(int offset) {
+      return originalHeader.getInt(offset);
+    }
+
+    public void writeInt(int offset, int value) throws IOException {
+      write(offset, ByteBuffer.wrap(Bytes.toBytes(value)));
     }
 
     public void restore() throws IOException {
