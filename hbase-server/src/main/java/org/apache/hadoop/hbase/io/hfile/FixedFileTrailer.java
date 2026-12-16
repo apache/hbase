@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.hbase.CellComparator;
+import org.apache.hadoop.hbase.CellComparatorImpl;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.InnerStoreCellComparator;
 import org.apache.hadoop.hbase.MetaCellComparator;
@@ -592,7 +593,13 @@ public class FixedFileTrailer {
     }
   }
 
-  @SuppressWarnings("unchecked")
+  /**
+   * Resolves a serialized HFile comparator class name against the fixed allowlist of current and
+   * legacy HBase comparators without dynamically loading arbitrary classes.
+   * @return the matching {@link CellComparator} class, or null for
+   *         {@code Bytes.BYTES_RAWCOMPARATOR}
+   * @throws IOException if {@code comparatorClassName} is not a recognized HBase comparator
+   */
   private static Class<? extends CellComparator> getComparatorClass(String comparatorClassName)
     throws IOException {
     Class<? extends CellComparator> comparatorKlass;
@@ -601,10 +608,13 @@ public class FixedFileTrailer {
     // "KeyValue$MetaComparator" on 2.x although we do not use them on newer 2.x versions, for
     // maintaining compatibility while upgrading and downgrading between different 2.x versions. So
     // here on 3.x, we still need to check these two class names although the actual classes have
-    // already been purged.
+    // already been purged. Likewise, 1.x releases write "KeyValue$KeyComparator" and
+    // "KeyValue$MetaKeyComparator".
     if (
       comparatorClassName.equals("org.apache.hadoop.hbase.KeyValue$KVComparator")
         || comparatorClassName.equals("org.apache.hadoop.hbase.CellComparator")
+        || comparatorClassName.equals("org.apache.hadoop.hbase.KeyValue$KeyComparator")
+        || comparatorClassName.equals(InnerStoreCellComparator.class.getName())
     ) {
       comparatorKlass = InnerStoreCellComparator.class;
     } else if (
@@ -613,8 +623,11 @@ public class FixedFileTrailer {
         || comparatorClassName
           .equals("org.apache.hadoop.hbase.CellComparatorImpl$MetaCellComparator")
         || comparatorClassName.equals("org.apache.hadoop.hbase.MetaCellComparator")
+        || comparatorClassName.equals("org.apache.hadoop.hbase.KeyValue$MetaKeyComparator")
     ) {
       comparatorKlass = MetaCellComparator.class;
+    } else if (comparatorClassName.equals(CellComparatorImpl.class.getName())) {
+      comparatorKlass = CellComparatorImpl.class;
     } else if (
       comparatorClassName.equals("org.apache.hadoop.hbase.KeyValue$RawBytesComparator")
         || comparatorClassName.equals("org.apache.hadoop.hbase.util.Bytes$ByteArrayComparator")
@@ -623,12 +636,8 @@ public class FixedFileTrailer {
       // Bytes.BYTES_RAWCOMPARATOR is not a CellComparator
       comparatorKlass = null;
     } else {
-      // if the name wasn't one of the legacy names, maybe its a legit new kind of comparator.
-      try {
-        comparatorKlass = (Class<? extends CellComparator>) Class.forName(comparatorClassName);
-      } catch (ClassNotFoundException e) {
-        throw new IOException(e);
-      }
+      throw new IOException("Unknown comparator class name \"" + comparatorClassName
+        + "\" in HFile; it does not name a known cell comparator");
     }
     return comparatorKlass;
   }
@@ -643,8 +652,8 @@ public class FixedFileTrailer {
       if (comparatorClassName.equals(MetaCellComparator.META_COMPARATOR.getClass().getName())) {
         return MetaCellComparator.META_COMPARATOR;
       }
+    Class<? extends CellComparator> comparatorClass = getComparatorClass(comparatorClassName);
     try {
-      Class<? extends CellComparator> comparatorClass = getComparatorClass(comparatorClassName);
       if (comparatorClass != null) {
         return comparatorClass.getDeclaredConstructor().newInstance();
       }
