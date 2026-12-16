@@ -68,7 +68,7 @@ public class QuotaCache implements Stoppable {
   private static final int REFRESH_DEFAULT_PERIOD = 43_200_000; // 12 hours
   // Interval in ms for retrying failed quota cache reloads until a reload succeeds.
   // <= 0 disables.
-  public static final String REFRESH_RETRY_CONF_KEY = "hbase.quota.refresh.retry.period";
+  public static final String REFRESH_RETRY_CONF_KEY = "hbase.quota.refresh.retry.period.ms";
   private static final int REFRESH_RETRY_DEFAULT_PERIOD = 60_000; // 1 minute
 
   private final Object initializerLock = new Object();
