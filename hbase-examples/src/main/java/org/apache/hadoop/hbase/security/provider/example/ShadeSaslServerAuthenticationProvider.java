@@ -56,7 +56,6 @@ public class ShadeSaslServerAuthenticationProvider extends ShadeSaslAuthenticati
   public static final String PASSWORD_FILE_KEY = "hbase.security.shade.password.file";
   static final char SEPARATOR = '=';
 
-  private AtomicReference<UserGroupInformation> attemptingUser = new AtomicReference<>(null);
   private Map<String, char[]> passwordDatabase;
 
   @Override
@@ -68,6 +67,9 @@ public class ShadeSaslServerAuthenticationProvider extends ShadeSaslAuthenticati
   public AttemptingUserProvidingSaslServer
     createServer(SecretManager<TokenIdentifier> secretManager, Map<String, String> saslProps)
       throws IOException {
+    // Scope the attempting user to each SaslServer since a single provider instance is shared
+    // across all connections.
+    final AtomicReference<UserGroupInformation> attemptingUser = new AtomicReference<>(null);
     return new AttemptingUserProvidingSaslServer(
       new SaslPlainServer(new ShadeSaslServerCallbackHandler(attemptingUser, passwordDatabase)),
       () -> attemptingUser.get());
