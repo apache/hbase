@@ -20,9 +20,15 @@ package org.apache.hadoop.hbase.security.visibility;
 import static org.apache.hadoop.hbase.security.visibility.VisibilityConstants.LABELS_TABLE_NAME;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.security.PrivilegedExceptionAction;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
@@ -148,6 +154,59 @@ public class TestVisibilityWithCheckAuths {
     } catch (Exception e) {
       throw new IOException(e);
     }
+  }
+
+  @Test
+  public void testRefusedLabelUseOnMutationIsAudited(TestInfo testInfo) throws Exception {
+    final TableName tableName = TableName.valueOf(testInfo.getTestMethod().get().getName());
+    TEST_UTIL.createTable(tableName, fam).close();
+    // User with no granted visibility label authorizations.
+    User otherUser = User.createUserForTesting(conf, "otheruser", new String[] {});
+    List<String> auditLines = new CopyOnWriteArrayList<>();
+    org.apache.logging.log4j.core.Appender appender =
+      mock(org.apache.logging.log4j.core.Appender.class);
+    when(appender.getName()).thenReturn("mockAuditAppender");
+    when(appender.isStarted()).thenReturn(true);
+    doAnswer(invocation -> {
+      org.apache.logging.log4j.core.LogEvent logEvent =
+        invocation.getArgument(0, org.apache.logging.log4j.core.LogEvent.class);
+      auditLines.add(logEvent.getMessage().getFormattedMessage());
+      return null;
+    }).when(appender).append(any(org.apache.logging.log4j.core.LogEvent.class));
+    org.apache.logging.log4j.core.Logger auditLogger =
+      (org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager
+        .getLogger("SecurityLogger." + VisibilityController.class.getName());
+    org.apache.logging.log4j.Level oldLevel = auditLogger.getLevel();
+    // Attach the appender before raising the log level, as addAppender resets logger config.
+    auditLogger.addAppender(appender);
+    auditLogger.setLevel(org.apache.logging.log4j.Level.TRACE);
+    try {
+      otherUser.runAs(new PrivilegedExceptionAction<Void>() {
+        @Override
+        public Void run() throws Exception {
+          try (Connection connection = ConnectionFactory.createConnection(conf);
+            Table table = connection.getTable(tableName)) {
+            Put p = new Put(row1);
+            p.setCellVisibility(new CellVisibility(TOPSECRET));
+            p.addColumn(fam, qual, value);
+            table.put(p);
+            fail("Put with a label the user is not authorized for should be refused");
+          } catch (IOException e) {
+            assertTrue(e.getMessage().contains("AccessDeniedException"));
+          }
+          return null;
+        }
+      });
+    } finally {
+      auditLogger.removeAppender(appender);
+      auditLogger.setLevel(oldLevel);
+    }
+    assertTrue(
+      auditLines.stream()
+        .anyMatch(line -> line.startsWith("Access denied for user otheruser")
+          && line.contains("request: mutate") && line.contains(TOPSECRET)
+          && line.contains(tableName.getNameAsString())),
+      "Expected an audit line for the refused label use, got " + auditLines);
   }
 
   @Test
