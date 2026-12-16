@@ -99,9 +99,6 @@ class AsyncNonMetaRegionLocator {
 
   private final HashedWheelTimer retryTimer;
 
-  // Pending timer handle for periodic meta cache invalidation, or null when disabled.
-  private volatile Timeout invalidateMetaCacheTimeout;
-
   private static final class LocateRequest {
 
     private final byte[] row;
@@ -274,8 +271,9 @@ class AsyncNonMetaRegionLocator {
     long metaCacheInvalidateInterval =
       conn.getConfiguration().getLong(HBASE_CLIENT_META_CACHE_INVALIDATE_INTERVAL, 0L);
     if (metaCacheInvalidateInterval > 0) {
-      scheduleInvalidateMetaCacheTask(getInvalidateMetaCacheTask(metaCacheInvalidateInterval),
-        metaCacheInvalidateInterval);
+      TimerTask invalidateMetaCacheTask = getInvalidateMetaCacheTask(metaCacheInvalidateInterval);
+      this.retryTimer.newTimeout(invalidateMetaCacheTask, metaCacheInvalidateInterval,
+        TimeUnit.MILLISECONDS);
     }
   }
 
@@ -648,48 +646,24 @@ class AsyncNonMetaRegionLocator {
       .mapToInt(RegionLocations::numNonNullElements).sum();
   }
 
-  /**
-   * Cancel periodic meta cache invalidation on connection close so the shared timer does not retain
-   * a reference to the closed connection.
-   */
-  void close() {
-    Timeout timeout = invalidateMetaCacheTimeout;
-    if (timeout != null) {
-      timeout.cancel();
-    }
-  }
-
-  private void scheduleInvalidateMetaCacheTask(TimerTask task, long metaCacheInvalidateInterval) {
-    Timeout timeout =
-      retryTimer.newTimeout(task, metaCacheInvalidateInterval, TimeUnit.MILLISECONDS);
-    invalidateMetaCacheTimeout = timeout;
-    // AsyncConnectionImpl marks itself closed before calling close(), so either this check or
-    // close() will cancel the newly scheduled timeout.
-    if (conn.isClosed()) {
-      timeout.cancel();
-    }
-  }
-
   private TimerTask getInvalidateMetaCacheTask(long metaCacheInvalidateInterval) {
     return new TimerTask() {
       @Override
       public void run(Timeout timeout) throws Exception {
         if (conn.isClosed()) {
+          // The connection has been closed, stop the periodic invalidation.
           return;
         }
-        CompletableFuture<Void> future;
-        try {
-          future = invalidateTableCache();
-        } catch (Throwable t) {
-          future = FutureUtils.failedFuture(t);
-        }
-        // Always reschedule after completion so a failed pass does not terminate periodic
-        // invalidation.
-        FutureUtils.addListener(future, (res, err) -> {
+        FutureUtils.addListener(invalidateTableCache(), (res, err) -> {
           if (err != null) {
             LOG.warn("InvalidateTableCache failed.", err);
           }
-          scheduleInvalidateMetaCacheTask(this, metaCacheInvalidateInterval);
+          if (conn.isClosed()) {
+            // Do not schedule another pass for a closed connection, so the timer does not keep
+            // a reference to it.
+            return;
+          }
+          retryTimer.newTimeout(this, metaCacheInvalidateInterval, TimeUnit.MILLISECONDS);
         });
       }
     };
@@ -705,27 +679,17 @@ class AsyncNonMetaRegionLocator {
 
   private void invalidateCache(CompletableFuture<Void> future, Iterator<TableName> tbnIter,
     AsyncAdmin admin) {
-    if (conn.isClosed() || !tbnIter.hasNext()) {
-      future.complete(null);
-      return;
-    }
-    TableName tableName = tbnIter.next();
-    CompletableFuture<Boolean> tableDisabledFuture;
-    try {
-      tableDisabledFuture = admin.isTableDisabled(tableName);
-    } catch (Throwable t) {
-      tableDisabledFuture = FutureUtils.failedFuture(t);
-    }
-    FutureUtils.addListener(tableDisabledFuture, (tableDisabled, err) -> {
-      try {
+    if (tbnIter.hasNext()) {
+      TableName tableName = tbnIter.next();
+      FutureUtils.addListener(admin.isTableDisabled(tableName), (tableDisabled, err) -> {
         boolean shouldInvalidateCache = false;
         if (err != null) {
           if (err instanceof TableNotFoundException) {
             LOG.info("Table {} was not exist, will invalidate its cache.", tableName);
             shouldInvalidateCache = true;
           } else {
-            // Preserve the cache entry for a table whose state lookup failed, and continue
-            // walking the remaining tables rather than aborting the pass.
+            // If other exception occurred, keep the cache of this table and go on with the
+            // remaining tables.
             LOG.warn("Get table state of {} failed, skip to invalidate its cache.", tableName, err);
           }
         } else if (tableDisabled) {
@@ -738,12 +702,10 @@ class AsyncNonMetaRegionLocator {
         } else if (err == null) {
           LOG.debug("Table {} is normal, no need to invalidate its cache.", tableName);
         }
-      } catch (Throwable t) {
-        // Complete the pass future on unexpected failures so the timer listener still reschedules.
-        future.completeExceptionally(t);
-        return;
-      }
-      invalidateCache(future, tbnIter, admin);
-    });
+        invalidateCache(future, tbnIter, admin);
+      });
+    } else {
+      future.complete(null);
+    }
   }
 }

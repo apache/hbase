@@ -234,7 +234,6 @@ public class AsyncConnectionImpl implements AsyncConnection {
       if (LOG.isDebugEnabled()) {
         logCallStack(Thread.currentThread().getStackTrace());
       }
-      locator.close();
       IOUtils.closeQuietly(clusterStatusListener,
         e -> LOG.warn("failed to close clusterStatusListener", e));
       IOUtils.closeQuietly(rpcClient, e -> LOG.warn("failed to close rpcClient", e));

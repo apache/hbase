@@ -46,8 +46,8 @@ import org.junit.jupiter.api.Test;
 import org.apache.hbase.thirdparty.io.netty.util.HashedWheelTimer;
 
 /**
- * Verify error handling and close time cancellation of periodic meta cache invalidation in
- * {@link AsyncNonMetaRegionLocator}.
+ * Verify error handling of periodic meta cache invalidation in {@link AsyncNonMetaRegionLocator},
+ * and that it stops once the connection is closed.
  */
 @Tag(ClientTests.TAG)
 @Tag(SmallTests.TAG)
@@ -122,10 +122,9 @@ public class TestAsyncNonMetaRegionLocatorInvalidateCache {
     assertEquals(0, locator.getNumberOfCachedRegionLocations(DISABLED_TABLE));
     assertEquals(1, locator.getNumberOfCachedRegionLocations(FAILING_TABLE));
     closed.set(true);
-    locator.close();
   }
 
-  /** Verify that closing the locator cancels pending timers and prevents further runs. */
+  /** Verify that no further pass is run or scheduled once the connection is closed. */
   @Test
   public void testTaskStopsAfterClose() throws Exception {
     AsyncNonMetaRegionLocator locator = new AsyncNonMetaRegionLocator(conn, timer);
@@ -133,9 +132,8 @@ public class TestAsyncNonMetaRegionLocatorInvalidateCache {
 
     Waiter.waitFor(conf, 10000, () -> normalCalls.get() >= 2);
     closed.set(true);
-    locator.close();
-    // Allow any in-flight pass started prior to close() to complete its lookup.
-    Thread.sleep(INTERVAL_MS * 2);
+    // The timeout which is already pending still fires once, and then nothing is scheduled again.
+    Waiter.waitFor(conf, 10000, () -> timer.pendingTimeouts() == 0);
     int callsAfterClose = normalCalls.get();
     Thread.sleep(INTERVAL_MS * 10);
     assertEquals(callsAfterClose, normalCalls.get());
