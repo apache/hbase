@@ -215,7 +215,7 @@ public abstract class ServerRpcConnection implements Closeable {
     if (!type.isAssignableFrom(clazz)) {
       throw new ClassCastException(className + " is not a " + type.getName());
     }
-    return clazz.asSubclass(type).getDeclaredConstructor().newInstance();
+    return type.cast(clazz.getDeclaredConstructor().newInstance());
   }
 
   /**
