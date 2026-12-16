@@ -136,7 +136,7 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
   /** Mapping of scanner instances to the user who created them */
   private Map<InternalScanner, String> scannerOwners = new MapMaker().weakKeys().makeMap();
 
-  private VisibilityLabelService visibilityLabelService;
+  private volatile VisibilityLabelService visibilityLabelService;
 
   /**
    * if we are active, usually false, only true if "hbase.security.authorization" has been set to
