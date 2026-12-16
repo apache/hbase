@@ -32,7 +32,7 @@ import org.slf4j.LoggerFactory;
 public final class PrefetchExecutorNotifier implements PropagatingConfigurationObserver {
   private static final Logger LOG = LoggerFactory.getLogger(PrefetchExecutorNotifier.class);
 
-  /** Wait time in miliseconds before executing prefetch */
+  /** Wait time in milliseconds before executing prefetch */
   public static final String PREFETCH_DELAY = "hbase.hfile.prefetch.delay";
   private final Configuration conf;
 

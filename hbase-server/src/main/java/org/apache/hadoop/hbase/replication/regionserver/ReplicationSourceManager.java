@@ -134,7 +134,7 @@ public class ReplicationSourceManager {
   private final List<ReplicationSourceInterface> oldsources;
 
   /**
-   * Storage for queues that need persistance; e.g. Replication state so can be recovered after a
+   * Storage for queues that need persistence; e.g. Replication state so can be recovered after a
    * crash. queueStorage upkeep is spread about this class and passed to ReplicationSource instances
    * for these to do updates themselves. Not all ReplicationSource instances keep state.
    */

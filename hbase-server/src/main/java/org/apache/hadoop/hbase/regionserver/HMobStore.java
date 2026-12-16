@@ -96,7 +96,7 @@ public class HMobStore extends HStore {
   private Map<TableName, List<Path>> map = new ConcurrentHashMap<>();
   private final IdLock keyLock = new IdLock();
   // When we add a MOB reference cell to the HFile, we will add 2 tags along with it
-  // 1. A ref tag with type TagType.MOB_REFERENCE_TAG_TYPE. This just denote this this cell is not
+  // 1. A ref tag with type TagType.MOB_REFERENCE_TAG_TYPE. This just denotes this cell is not
   // original one but a ref to another MOB Cell.
   // 2. Table name tag. It's very useful in cloning the snapshot. When reading from the cloning
   // table, we need to find the original mob files by this table name. For details please see

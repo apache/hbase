@@ -249,7 +249,7 @@ public class FixedFileTrailer {
     baos.writeTo(output);
     // Pad to make up the difference between variable PB encoding length and the
     // length when encoded as writable under earlier V2 formats. Failure to pad
-    // properly or if the PB encoding is too big would mean the trailer wont be read
+    // properly or if the PB encoding is too big would mean the trailer won't be read
     // in properly by HFile.
     int padding = getTrailerSize() - NOT_PB_SIZE - baos.size();
     if (padding < 0) {

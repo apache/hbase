@@ -140,7 +140,7 @@ public class TestOpenRegionProcedureHang {
     Configuration conf = UTIL.getConfiguration();
     conf.setClass(HConstants.MASTER_IMPL, HMasterForTest.class, HMaster.class);
 
-    // make sure we do not timeout when caling reportRegionStateTransition
+    // make sure we do not timeout when calling reportRegionStateTransition
     conf.setInt(HConstants.HBASE_CLIENT_OPERATION_TIMEOUT, 10 * 60 * 1000);
     conf.setInt(HConstants.HBASE_RPC_SHORTOPERATION_TIMEOUT_KEY, 10 * 60 * 1000);
     UTIL.startMiniCluster(

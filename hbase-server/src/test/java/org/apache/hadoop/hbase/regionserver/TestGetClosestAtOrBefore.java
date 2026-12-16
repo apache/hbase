@@ -270,7 +270,7 @@ public class TestGetClosestAtOrBefore {
       r = UTIL.getClosestRowBefore(region, T31, c0);
       assertTrue(Bytes.equals(T10, r.getRow()));
 
-      // Now try combo of memcache and mapfiles. Delete the t20 COLUMS[1]
+      // Now try combo of memcache and mapfiles. Delete the t20 COLUMNS[1]
       // in memory; make sure we get back t10 again.
       d = new Delete(T20);
       d.addColumn(c1, c1);

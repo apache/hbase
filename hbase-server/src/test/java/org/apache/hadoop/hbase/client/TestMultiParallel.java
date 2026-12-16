@@ -262,7 +262,7 @@ public class TestMultiParallel {
       // If we wait for no regions being online after we abort the server, we
       // could ensure the master has re-assigned the regions on killed server
       // after writing successfully. It means the server we aborted is dead
-      // and detected by matser
+      // and detected by master
       while (liveRS.getRegionServer().getNumberOfOnlineRegions() != 0) {
         Thread.sleep(100);
       }

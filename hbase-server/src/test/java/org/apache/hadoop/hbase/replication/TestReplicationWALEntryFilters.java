@@ -358,7 +358,7 @@ public class TestReplicationWALEntryFilters {
     assertEntryEquals(null, filter.filter(userEntry));
 
     // 4. replicate_all flag is false, and config namespaces and table-cfs both
-    // Namespaces config should not confict with table-cfs config
+    // Namespaces config should not conflict with table-cfs config
     namespaces = new HashSet<>();
     tableCfs = new HashMap<>();
     namespaces.add("ns1");

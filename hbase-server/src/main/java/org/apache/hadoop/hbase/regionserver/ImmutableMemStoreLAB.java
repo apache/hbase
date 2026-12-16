@@ -55,7 +55,7 @@ public class ImmutableMemStoreLAB implements MemStoreLAB {
    * flattened yet, and there is no point in flattening it (since it is going to be merged), its big
    * cells (for whom size > maxAlloc) must be copied into mslab. This method copies the passed cell
    * into the first mslab in the mslabs list, returning either a new cell instance over the copied
-   * data, or null when this cell cannt be copied.
+   * data, or null when this cell cannot be copied.
    */
   @Override
   public ExtendedCell forceCopyOfBigCellInto(ExtendedCell cell) {
@@ -89,7 +89,8 @@ public class ImmutableMemStoreLAB implements MemStoreLAB {
   public void close() {
     // 'refCnt' here tracks the scanners opened on segments which directly refer to this
     // MSLAB. The individual MSLABs this refers also having its own 'refCnt'. The usage of
-    // the variable in close() and decScannerCount() is as as that in HeapMemstoreLAB. Here the
+    // the variable in close() and decScannerCount() is the same as that in HeapMemstoreLAB. Here
+    // the
     // close just delegates the call to the individual MSLABs. The actual return of the chunks to
     // MSLABPool will happen within individual MSLABs only (which is at the leaf level).
     // Say an ImmutableMemStoreLAB is created over 2 HeapMemStoreLABs at some point and at that time

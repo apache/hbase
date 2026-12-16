@@ -67,7 +67,7 @@ public class TestSerialSyncReplication extends SyncReplicationTestBase {
     assertEquals(1, remoteWALStatus.length);
     Path remoteWAL = remoteWALStatus[0].getPath();
     assertThat(remoteWAL.getName(), endsWith(ReplicationUtils.SYNC_WAL_SUFFIX));
-    // roll the wal writer, so that we will delete the remore wal. This is used to make sure that we
+    // roll the wal writer, so that we will delete the remote wal. This is used to make sure that we
     // will not replay this wal when transiting to DA.
     for (RegionServerThread t : UTIL1.getMiniHBaseCluster().getRegionServerThreads()) {
       LogRoller roller = t.getRegionServer().getWalRoller();

@@ -30,7 +30,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 public interface ScanLabelGenerator extends Configurable {
 
   /**
-   * Helps to get a list of lables associated with an UGI
+   * Helps to get a list of labels associated with an UGI
    * @return The labels
    */
   public List<String> getLabels(User user, Authorizations authorizations);

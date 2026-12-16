@@ -906,7 +906,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
       ZNodePaths.joinZNode(zooKeeper.getZNodePaths().baseZNode, rpcThrottleZNode));
   }
 
-  // Will be overriden in test to inject customized AssignmentManager
+  // Will be overridden in test to inject customized AssignmentManager
   @InterfaceAudience.Private
   protected AssignmentManager createAssignmentManager(MasterServices master,
     MasterRegion masterRegion) {
@@ -2162,7 +2162,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     synchronized (this.balancer) {
       try {
         this.balancer.onBalancingStart();
-        // Only allow one balance run at at time.
+        // Only allow one balance run at a time.
         if (this.assignmentManager.getRegionTransitScheduledCount() > 0) {
           List<RegionStateNode> regionsInTransition = assignmentManager.getRegionsInTransition();
           // if hbase:meta region is in transition, result of assignment cannot be recorded
@@ -3410,7 +3410,7 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
       }
       // Shutdown our cluster connection. This will kill any hosted RPCs that might be going on;
       // this is what we want especially if the Master is in startup phase doing call outs to
-      // hbase:meta, etc. when cluster is down. Without ths connection close, we'd have to wait on
+      // hbase:meta, etc. when cluster is down. Without this connection close, we'd have to wait on
       // the rpc to timeout.
       if (this.asyncClusterConnection != null) {
         this.asyncClusterConnection.close();

@@ -358,7 +358,7 @@ public class TestRegionServerReportForDuty {
   }
 
   // Create a Region Server that provide a hook so that we can wait for the master switch over
-  // before continuing reportForDuty to the mater.
+  // before continuing reportForDuty to the master.
   // The idea is that we get a RPC connection to the first active master, then we wait.
   // The first master goes down, the second master becomes the active master. The region
   // server continues reportForDuty. It should succeed with the new master.

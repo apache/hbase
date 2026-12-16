@@ -362,7 +362,7 @@ public class FSHLog extends AbstractFSWAL<Writer> {
       // stay neat and tidy in usual case. Let the max size be three times the maximum handlers.
       // The passed in maxHandlerCount is the user-level handlers which is what we put up most of
       // but HBase has other handlers running too -- opening region handlers which want to write
-      // the meta table when succesful (i.e. sync), closing handlers -- etc. These are usually
+      // the meta table when successful (i.e. sync), closing handlers -- etc. These are usually
       // much fewer in number than the user-space handlers so Q-size should be user handlers plus
       // some space for these other handlers. Lets multiply by 3 for good-measure.
       this.syncRequests = new LinkedBlockingQueue<>(maxHandlersCount * 3);

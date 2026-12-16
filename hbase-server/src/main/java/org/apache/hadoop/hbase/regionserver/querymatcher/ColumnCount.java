@@ -49,7 +49,7 @@ class ColumnCount {
   }
 
   /**
-   * Constuctor
+   * Constructor
    * @param column the qualifier to count the versions for
    * @param offset in the passed buffer where to start the qualifier from
    * @param length of the qualifier

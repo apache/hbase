@@ -886,7 +886,7 @@ public class TestCompactingToCellFlatMapMemStore extends TestCompactingMemStore 
       } else {
         // The in-memory flush size is bigger than the size of a single cell,
         // but smaller than the size of two cells.
-        // Therefore, the two created cells are flattened in a seperate segment.
+        // Therefore, the two created cells are flattened in a separate segment.
         totalHeapSize += 2 * (CellChunkImmutableSegment.DEEP_OVERHEAD_CCM + oneCellOnCCMHeapSize);
       }
       if (i == 2) {

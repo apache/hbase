@@ -612,7 +612,7 @@ public class TestSplitTransactionOnCluster {
       while (store.storeEngine.getCompactor().isCompacting()) {
         Threads.sleep(100);
       }
-      // Run new compaction. Shoudn't be any others running.
+      // Run new compaction. Shouldn't be any others running.
       region.compact(true);
       store.closeAndArchiveCompactedFiles();
     }
@@ -719,7 +719,7 @@ public class TestSplitTransactionOnCluster {
       // in the filesystem, and the filesystem content is not same as what the Region
       // is reading from. Compacted-away files are picked up later by the compacted
       // file discharger process. It runs infrequently. Make it run so CatalogJanitor
-      // doens't find any references.
+      // doesn't find any references.
       for (RegionServerThread rst : cluster.getRegionServerThreads()) {
         boolean oldSetting = rst.getRegionServer().compactedFileDischarger.setUseExecutor(false);
         rst.getRegionServer().compactedFileDischarger.run();

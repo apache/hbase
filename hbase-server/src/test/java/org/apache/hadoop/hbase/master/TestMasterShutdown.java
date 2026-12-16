@@ -115,7 +115,7 @@ public class TestMasterShutdown {
    * This test appears to be an intentional race between a thread that issues a shutdown RPC to the
    * master, while the master is concurrently realizing it cannot initialize because there are no
    * region servers available to it. The expected behavior is that master initialization is
-   * interruptable via said shutdown RPC.
+   * interruptible via said shutdown RPC.
    */
   @Test
   public void testMasterShutdownBeforeStartingAnyRegionServer() throws Exception {

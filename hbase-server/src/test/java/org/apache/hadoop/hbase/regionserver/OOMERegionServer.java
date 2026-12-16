@@ -28,9 +28,9 @@ import org.apache.hadoop.hbase.shaded.protobuf.RequestConverter;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos.MutateRequest;
 
 /**
- * A region server that will OOME. Everytime {@link #put(byte[], Put)} is called, we add keep around
- * a reference to the batch. Use this class to test OOME extremes. Needs to be started manually as
- * in
+ * A region server that will OOME. Every time {@link #put(byte[], Put)} is called, we add keep
+ * around a reference to the batch. Use this class to test OOME extremes. Needs to be started
+ * manually as in
  * <code>${HBASE_HOME}/bin/hbase ./bin/hbase org.apache.hadoop.hbase.OOMERegionServer start</code>.
  */
 public class OOMERegionServer extends HRegionServer {

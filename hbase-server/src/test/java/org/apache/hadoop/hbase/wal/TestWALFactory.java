@@ -493,7 +493,7 @@ public class TestWALFactory {
     // Now open a reader on the log and assert append worked.
     try (NoEOFWALStreamReader reader = NoEOFWALStreamReader.create(wals, fs, filename)) {
       // Above we added all columns on a single row so we only read one
-      // entry in the below... thats why we have '1'.
+      // entry in the below... that's why we have '1'.
       for (int i = 0; i < 1; i++) {
         WAL.Entry entry = reader.next(null);
         if (entry == null) break;

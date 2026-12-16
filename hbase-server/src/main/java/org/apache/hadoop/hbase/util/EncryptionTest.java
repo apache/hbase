@@ -91,7 +91,7 @@ public class EncryptionTest {
    * key and cipher provider configuration as a prerequisite for cipher verification. Also verifies
    * if encryption is enabled globally.
    * @param conf   HBase configuration
-   * @param cipher chiper algorith to use for the column family
+   * @param cipher cipher algorithm to use for the column family
    * @param key    encryption key
    * @throws IOException in case of encryption configuration error
    */

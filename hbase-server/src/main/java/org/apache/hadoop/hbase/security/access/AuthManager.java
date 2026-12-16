@@ -48,7 +48,7 @@ import org.apache.hbase.thirdparty.com.google.common.collect.ListMultimap;
  * which means the user can get/scan only those granted cells parts.
  * </p>
  * e.g, if user A has global permission R(ead), he can read table T without checking table scope
- * permission, so authorization checks alway starts from Global scope.
+ * permission, so authorization checks always starts from Global scope.
  * <p>
  * For each scope, not only user but also groups he belongs to will be checked.
  * </p>
@@ -204,7 +204,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in global scope.
+   * Check if user has given action privilege in global scope.
    * @param user   user name
    * @param action one of action in [Read, Write, Create, Exec, Admin]
    * @return true if user has, false otherwise
@@ -232,7 +232,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in namespace scope.
+   * Check if user has given action privilege in namespace scope.
    * @param user      user name
    * @param namespace namespace
    * @param action    one of action in [Read, Write, Create, Exec, Admin]
@@ -315,7 +315,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in table scope.
+   * Check if user has given action privilege in table scope.
    * @param user   user name
    * @param table  table name
    * @param action one of action in [Read, Write, Create, Exec, Admin]
@@ -326,7 +326,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in table:family scope.
+   * Check if user has given action privilege in table:family scope.
    * @param user   user name
    * @param table  table name
    * @param family family name
@@ -339,7 +339,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in table:family:qualifier scope.
+   * Check if user has given action privilege in table:family:qualifier scope.
    * @param user      user name
    * @param table     table name
    * @param family    family name
@@ -388,7 +388,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in table:family scope. This method is for backward
+   * Check if user has given action privilege in table:family scope. This method is for backward
    * compatibility.
    * @param user   user name
    * @param table  table name
@@ -427,7 +427,7 @@ public final class AuthManager {
   }
 
   /**
-   * Check if user has given action privilige in cell scope.
+   * Check if user has given action privilege in cell scope.
    * @param user   user name
    * @param table  table name
    * @param cell   cell to be checked

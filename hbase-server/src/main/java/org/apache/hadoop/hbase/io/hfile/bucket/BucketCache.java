@@ -1212,7 +1212,7 @@ public class BucketCache implements BlockCache, HeapSize {
       if (onlineRegions != null) {
         allValidFiles = BlockCacheUtil.listAllFilesNames(onlineRegions);
       }
-      // the cached time is recored in nanos, so we need to convert the grace period accordingly
+      // the cached time is recorded in nanos, so we need to convert the grace period accordingly
       long orphanGracePeriodNanos = orphanBlockGracePeriod * 1000000;
       long bytesFreed = 0;
       // Check the list of files to determine the cold files which can be readily evicted.
@@ -2662,7 +2662,7 @@ public class BucketCache implements BlockCache, HeapSize {
   public Optional<Integer> getBlockSize(BlockCacheKey key) {
     BucketEntry entry = backingMap.get(key);
     if (entry == null) {
-      // the key might be for a reference tha we had found the block from the referenced file in
+      // the key might be for a reference that we had found the block from the referenced file in
       // the cache when we first tried to cache it.
       entry = getBlockForReference(key);
       return entry == null ? Optional.empty() : Optional.of(entry.getOnDiskSizeWithHeader());

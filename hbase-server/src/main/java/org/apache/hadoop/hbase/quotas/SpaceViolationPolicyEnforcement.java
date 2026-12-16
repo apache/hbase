@@ -72,7 +72,7 @@ public interface SpaceViolationPolicyEnforcement {
   SpaceQuotaSnapshot getQuotaSnapshot();
 
   /**
-   * Returns whether thet caller should verify any bulk loads against <code>this</code>.
+   * Returns whether the caller should verify any bulk loads against <code>this</code>.
    */
   boolean shouldCheckBulkLoads();
 

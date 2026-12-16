@@ -89,7 +89,7 @@ public class TestScannerRPCScanMetrics {
     scanNextIterate(ht, scan2);
     Scan scan3 = new Scan();
     scan3.withStopRow(Bytes.toBytes("row-5"));
-    // This scan should increment rpc full scan count by 1 (for firts region only)
+    // This scan should increment rpc full scan count by 1 (for first region only)
     scanNextIterate(ht, scan3);
     Scan scan4 = new Scan();
     scan4.withStartRow(r1);

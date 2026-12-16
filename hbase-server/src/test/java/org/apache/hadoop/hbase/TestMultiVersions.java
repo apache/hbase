@@ -109,7 +109,7 @@ public class TestMultiVersions {
       }
     });
 
-    // Perhaps drop and readd the table between tests so the former does
+    // Perhaps drop and re-add the table between tests so the former does
     // not pollute this latter? Or put into separate tests.
     TimestampTestBase.doTestTimestampScanning(table, new FlushCache() {
       @Override

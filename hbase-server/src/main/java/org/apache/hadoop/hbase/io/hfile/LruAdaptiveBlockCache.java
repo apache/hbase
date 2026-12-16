@@ -303,7 +303,7 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
   /** Limit of volume eviction process when start to avoid to cache blocks */
   private final long heavyEvictionMbSizeLimit;
 
-  /** Adjust auto-scaling via overhead of evition rate */
+  /** Adjust auto-scaling via overhead of eviction rate */
   private final float heavyEvictionOverheadCoefficient;
 
   /**
@@ -371,7 +371,7 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
    * @param forceInMemory                    in-memory hfile's data block has higher priority when
    *                                         evicting
    * @param maxBlockSize                     maximum block size for caching
-   * @param heavyEvictionCountLimit          when starts AdaptiveLRU algoritm work
+   * @param heavyEvictionCountLimit          when starts AdaptiveLRU algorithm work
    * @param heavyEvictionMbSizeLimit         how many bytes desirable putting into BlockCache
    * @param heavyEvictionOverheadCoefficient how aggressive AdaptiveLRU will reduce GC
    */
@@ -1080,7 +1080,7 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
         if ((stopTime - startTime) > 1000 * 10 - 1) {
           // Here we have to calc what situation we have got.
           // We have the limit "hbase.lru.cache.heavy.eviction.bytes.size.limit"
-          // and can calculte overhead on it.
+          // and can calculate overhead on it.
           // We will use this information to decide,
           // how to change percent of caching blocks.
           freedDataOverheadPercent =

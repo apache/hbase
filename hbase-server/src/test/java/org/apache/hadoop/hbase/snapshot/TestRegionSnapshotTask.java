@@ -136,7 +136,7 @@ public class TestRegionSnapshotTask {
     ExecutorService executor = Executors.newFixedThreadPool(1);
     Future f = executor.submit(snapshotTask);
 
-    // Trigger major compaction and wait for snaphot operation to finish
+    // Trigger major compaction and wait for snapshot operation to finish
     LOG.info("Starting major compaction");
     region.compact(true);
     LOG.info("Finished major compaction");

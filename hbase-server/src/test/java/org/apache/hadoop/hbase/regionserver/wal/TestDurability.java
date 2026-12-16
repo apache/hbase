@@ -240,7 +240,7 @@ public class TestDurability {
 
   /**
    * Test when returnResults set to false in increment it should not return the result instead it
-   * resturn null.
+   * return null.
    */
   @TestTemplate
   public void testIncrementWithReturnResultsSetToFalse() throws Exception {

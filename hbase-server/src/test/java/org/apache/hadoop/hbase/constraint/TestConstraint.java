@@ -116,7 +116,7 @@ public class TestConstraint {
     LOG.warn("Doing put in table");
     try {
       table.put(put);
-      fail("This put should not have suceeded - AllFailConstraint was not run!");
+      fail("This put should not have succeeded - AllFailConstraint was not run!");
     } catch (ConstraintException e) {
       // expected
     }

@@ -1860,7 +1860,7 @@ public class HBaseFsck extends Configured implements Closeable {
           }
         } else if (!checkMetaOnly) {
           // dangling table state in meta if checkMetaOnly is false. If checkMetaOnly is
-          // true, tableInfo will be null as tablesInfo are not polulated for all tables from hdfs
+          // true, tableInfo will be null as tablesInfo are not populated for all tables from hdfs
           errors.reportError(ERROR_CODE.ORPHAN_TABLE_STATE,
             tableName + " has dangling table state " + tableState);
         }
@@ -2566,8 +2566,8 @@ public class HBaseFsck extends Configured implements Closeable {
   }
 
   /**
-   * Gets the entry in regionInfo corresponding to the the given encoded region name. If the region
-   * has not been seen yet, a new entry is added and returned.
+   * Gets the entry in regionInfo corresponding to the given encoded region name. If the region has
+   * not been seen yet, a new entry is added and returned.
    */
   private synchronized HbckRegionInfo getOrCreateInfo(String name) {
     HbckRegionInfo hbi = regionInfoMap.get(name);

@@ -31,7 +31,7 @@ import org.apache.yetus.audience.InterfaceStability;
  * method trigger, with the <code>CoprocessorEnvironment</code> reference set appropriately for each
  * Coprocessor type: e.g. the RegionCoprocessorEnvironment is passed to RegionCoprocessors, and so
  * on.
- * @param <E> The {@link CoprocessorEnvironment} subclass applicable to the revelant Observer
+ * @param <E> The {@link CoprocessorEnvironment} subclass applicable to the relevant Observer
  *            interface.
  */
 @InterfaceAudience.LimitedPrivate(HBaseInterfaceAudience.COPROC)

@@ -83,7 +83,7 @@ public class TestFilterWithScanLimits extends FilterTestingCluster {
       table.close();
     } catch (Exception e) {
       // no correct result is expected
-      assertNotNull(e, "No IncompatibleFilterException catched");
+      assertNotNull(e, "No IncompatibleFilterException caught");
     }
     LOG.debug("check the fetched kv number");
     assertEquals(0, kv_number, "We should not get result(s) returned.");

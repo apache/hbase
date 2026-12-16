@@ -157,7 +157,7 @@ public class TestProcedure {
     // member0: [1/2] trigger global barrier acquisition.
     procspy.barrierAcquiredByMember(members.get(0));
 
-    // coordinator not satisified.
+    // coordinator not satisfied.
     verify(procspy).sendGlobalBarrierStart();
     verify(procspy, never()).sendGlobalBarrierReached();
     verify(procspy, never()).sendGlobalBarrierComplete();

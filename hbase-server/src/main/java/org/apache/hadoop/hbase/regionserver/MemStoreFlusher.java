@@ -848,7 +848,7 @@ public class MemStoreFlusher implements FlushRequester, ConfigurationObserver {
    * Datastructure used in the flush queue. Holds region and retry count. Keeps tabs on how old this
    * object is. Implements {@link Delayed}. On construction, the delay is zero. When added to a
    * delay queue, we'll come out near immediately. Call {@link #requeue(long)} passing delay in
-   * milliseconds before readding to delay queue if you want it to stay there a while.
+   * milliseconds before re-adding to delay queue if you want it to stay there a while.
    */
   static class FlushRegionEntry implements FlushQueueEntry {
     private final HRegion region;

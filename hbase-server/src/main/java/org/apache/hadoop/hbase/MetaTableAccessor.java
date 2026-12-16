@@ -426,7 +426,7 @@ public final class MetaTableAccessor {
    * Performs a scan of META table for given table starting from given row.
    * @param connection connection we're using
    * @param visitor    visitor to call
-   * @param tableName  table withing we scan
+   * @param tableName  table within we scan
    * @param row        start scan from this row
    * @param rowLimit   max number of rows to return
    */

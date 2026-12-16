@@ -416,7 +416,7 @@ public class TestSpaceQuotasWithSnapshots {
 
   void waitForStableQuotaSize(Connection conn, TableName tn, String ns) throws Exception {
     // For some stability in the value before proceeding
-    // Helps make sure that we got the actual last value, not some inbetween
+    // Helps make sure that we got the actual last value, not some in-between
     AtomicLong lastValue = new AtomicLong(-1);
     AtomicInteger counter = new AtomicInteger(0);
     TEST_UTIL.waitFor(15_000, 500, new SpaceQuotaSnapshotPredicate(conn, tn, ns) {
@@ -449,7 +449,7 @@ public class TestSpaceQuotasWithSnapshots {
 
   void waitForStableRegionSizeReport(Connection conn, TableName tn) throws Exception {
     // For some stability in the value before proceeding
-    // Helps make sure that we got the actual last value, not some inbetween
+    // Helps make sure that we got the actual last value, not some in-between
     AtomicLong lastValue = new AtomicLong(-1);
     AtomicInteger counter = new AtomicInteger(0);
     TEST_UTIL.waitFor(15_000, 500, new Predicate<Exception>() {
