@@ -404,9 +404,10 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
    * {@link BackupAdmin#deleteBackups(String[])}.
    */
   private void delete(String[] backupIds, BackupAdmin client) throws IOException {
-    int numDeleted = client.deleteBackups(backupIds);
-    assertEquals(backupIds.length, numDeleted,
-      "Expected to delete backups " + Arrays.toString(backupIds));
+    client.deleteBackups(backupIds);
+    for (String backupId : backupIds) {
+      verifyBackupDoesNotExist(backupId);
+    }
   }
 
   /**
