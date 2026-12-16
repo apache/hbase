@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.HashMap;
+import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
@@ -47,6 +48,10 @@ import org.slf4j.LoggerFactory;
  * load the new jar file and try to load the class again. If still failed, a class not found
  * exception will be thrown.
  * <p>
+ * Lookups for unknown classes trigger a directory refresh, with remote directory scans rate limited
+ * to at most once per configured minimum refresh interval. Local jar directory checks remain
+ * unthrottled.
+ * <p>
  * Be careful in uploading new jar files and make sure all classes are consistent, otherwise, we may
  * not be able to load your classes properly.
  */
@@ -62,6 +67,10 @@ public class DynamicClassLoader extends ClassLoaderBase {
   private static final String DYNAMIC_JARS_OPTIONAL_CONF_KEY = "hbase.use.dynamic.jars";
   private static final boolean DYNAMIC_JARS_OPTIONAL_DEFAULT = true;
 
+  static final String DYNAMIC_JARS_MIN_REFRESH_INTERVAL_KEY =
+    "hbase.dynamic.jars.min.refresh.interval.ms";
+  static final long DYNAMIC_JARS_MIN_REFRESH_INTERVAL_DEFAULT = 1000;
+
   // The user-provided value for using the DynamicClassLoader
   private final boolean userConfigUseDynamicJars;
   // The current state of whether to use the DynamicClassLoader
@@ -75,6 +84,12 @@ public class DynamicClassLoader extends ClassLoaderBase {
 
   // Last modified time of local jars
   private HashMap<String, Long> jarModifiedTime;
+
+  // Minimum interval between remote jar directory scans
+  private long minRemoteRefreshIntervalNanos;
+  // Monotonic timestamp of the last remote directory scan, valid once remoteRefreshed is true
+  private long lastRemoteRefreshNanos;
+  private boolean remoteRefreshed;
 
   /**
    * Creates a DynamicClassLoader that can load classes dynamically from jar files under a specific
@@ -108,6 +123,8 @@ public class DynamicClassLoader extends ClassLoaderBase {
   // remoteDirFs and jarModifiedTime being part synchronized protected.
   private synchronized void initTempDir(final Configuration conf) {
     jarModifiedTime = new HashMap<>();
+    minRemoteRefreshIntervalNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(0, conf
+      .getLong(DYNAMIC_JARS_MIN_REFRESH_INTERVAL_KEY, DYNAMIC_JARS_MIN_REFRESH_INTERVAL_DEFAULT)));
     String localDirPath = conf.get(LOCAL_DIR_KEY, DEFAULT_LOCAL_DIR) + DYNAMIC_JARS_DIR;
     localDir = new File(localDirPath);
     if (!localDir.mkdirs() && !localDir.isDirectory()) {
@@ -207,6 +224,13 @@ public class DynamicClassLoader extends ClassLoaderBase {
     // Check remote files
     FileStatus[] statuses = null;
     if (remoteDir != null) {
+      long now = System.nanoTime();
+      if (remoteRefreshed && now - lastRemoteRefreshNanos < minRemoteRefreshIntervalNanos) {
+        LOG.debug("Skipping check of remote dir {}, last check was too recent", remoteDir);
+        return;
+      }
+      remoteRefreshed = true;
+      lastRemoteRefreshNanos = now;
       try {
         statuses = remoteDirFs.listStatus(remoteDir);
       } catch (IOException ioe) {

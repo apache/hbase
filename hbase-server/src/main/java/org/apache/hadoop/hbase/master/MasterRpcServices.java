@@ -3442,7 +3442,9 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
     try {
       requirePermission("getLogEntries", Permission.Action.ADMIN);
       final String logClassName = request.getLogClassName();
-      Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
+      Class<?> logClass =
+        Class.forName(logClassName, false, MasterRpcServices.class.getClassLoader())
+          .asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
       if (logClassName.contains("BalancerDecisionsRequest")) {
         MasterProtos.BalancerDecisionsRequest balancerDecisionsRequest =

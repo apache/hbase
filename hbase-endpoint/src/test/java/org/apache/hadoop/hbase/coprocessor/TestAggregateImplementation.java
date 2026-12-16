@@ -22,6 +22,7 @@ import static org.apache.hadoop.hbase.quotas.RpcThrottlingException.Type.ReadSiz
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -72,6 +73,9 @@ public class TestAggregateImplementation {
   private static final int NUM_ROWS = 5;
   private static final int THROTTLE_AT_ROW = 2;
   private static final LongColumnInterpreter LONG_COLUMN_INTERPRETER = new LongColumnInterpreter();
+
+  static volatile boolean notAnInterpreterInitialized = false;
+  static volatile boolean notAnInterpreterConstructed = false;
 
   private AggregateImplementation<Long, Long, HBaseProtos.LongMsg, HBaseProtos.LongMsg,
     HBaseProtos.LongMsg> aggregate;
@@ -982,5 +986,32 @@ public class TestAggregateImplementation {
         getParsedGenericInstance(LONG_COLUMN_INTERPRETER.getClass(), 3, response.getFirstPart(0))),
       "sum should be 15");
     assertFalse(response.hasNextChunkStartRow(), "Response should indicate there are more rows");
+  }
+
+  /**
+   * Non-ColumnInterpreter class with a public no-arg constructor, used to verify that invalid
+   * interpreter types are rejected before static initialization or instantiation.
+   */
+  public static class NotAnInterpreter {
+    static {
+      notAnInterpreterInitialized = true;
+    }
+
+    public NotAnInterpreter() {
+      notAnInterpreterConstructed = true;
+    }
+  }
+
+  @Test
+  public void testInterpreterOfOtherClassIsNotConstructed() throws Exception {
+    AggregateRequest bad =
+      request.toBuilder().setInterpreterClassName(NotAnInterpreter.class.getName()).build();
+    assertThrows(IOException.class, () -> aggregate.constructColumnInterpreterFromRequest(bad));
+    assertFalse(notAnInterpreterInitialized, "The endpoint must not initialize the class");
+    assertFalse(notAnInterpreterConstructed, "The endpoint must not construct the class");
+
+    // Valid ColumnInterpreter implementations continue to instantiate normally.
+    assertEquals(LongColumnInterpreter.class,
+      aggregate.constructColumnInterpreterFromRequest(request).getClass());
   }
 }

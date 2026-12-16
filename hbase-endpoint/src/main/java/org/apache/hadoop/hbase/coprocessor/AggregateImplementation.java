@@ -658,7 +658,9 @@ public class AggregateImplementation<T, S, P extends Message, Q extends Message,
     String className = request.getInterpreterClassName();
     try {
       ColumnInterpreter<T, S, P, Q, R> ci;
-      Class<?> cls = Class.forName(className);
+      // Validate assignability to ColumnInterpreter before initializing the requested class.
+      Class<?> cls = Class.forName(className, false, AggregateImplementation.class.getClassLoader())
+        .asSubclass(ColumnInterpreter.class);
       ci = (ColumnInterpreter<T, S, P, Q, R>) cls.getDeclaredConstructor().newInstance();
 
       if (request.hasInterpreterSpecificBytes()) {
@@ -667,8 +669,8 @@ public class AggregateImplementation<T, S, P extends Message, Q extends Message,
         ci.initialize(initMsg);
       }
       return ci;
-    } catch (ClassNotFoundException | InstantiationException | IllegalAccessException
-      | NoSuchMethodException | InvocationTargetException e) {
+    } catch (ClassNotFoundException | ClassCastException | InstantiationException
+      | IllegalAccessException | NoSuchMethodException | InvocationTargetException e) {
       throw new IOException(e);
     }
   }

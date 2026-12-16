@@ -1661,6 +1661,35 @@ possible configurations would overwhelm and obscure the important.
     </description>
   </property>
   <property>
+    <name>hbase.dynamic.jars.min.refresh.interval.ms</name>
+    <value>1000</value>
+    <description>
+      Minimum interval in milliseconds between remote scans of hbase.dynamic.jars.dir. Set to 0
+      to disable.
+    </description>
+  </property>
+  <property>
+    <name>hbase.filter.max.nesting.depth</name>
+    <value>100</value>
+    <description>
+      Maximum nesting depth allowed when deserializing a filter tree from a request, counting
+      every filter on the longest path from root to leaf inclusive. Must be positive. Non-
+      positive values fall back to the default.
+    </description>
+  </property>
+  <property>
+    <name>hbase.filter.max.nested.bytes</name>
+    <value>33554432</value>
+    <description>
+      Fixed byte allowance added to the cumulative serialized byte budget for
+      deserializing a nested filter tree. Because each wrapping level unpacks its
+      inner filter payloads, the sum of serialized sizes across all filters in a
+      tree (including the root) is bounded by four times the root filter size plus
+      this allowance. Trees exceeding the budget fail with a DoNotRetryIOException.
+      Must be non-negative. Negative values fall back to the default.
+    </description>
+  </property>
+  <property>
     <name>hbase.security.authentication</name>
     <value>simple</value>
     <description>
