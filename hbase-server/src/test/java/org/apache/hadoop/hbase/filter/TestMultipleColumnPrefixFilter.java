@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.filter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.hadoop.hbase.Cell;
+import org.apache.hadoop.hbase.CellUtil;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.KeyValueTestUtil;
@@ -60,6 +62,28 @@ public class TestMultipleColumnPrefixFilter {
     MultipleColumnPrefixFilter filter =
       new MultipleColumnPrefixFilter(new byte[][] { Bytes.toBytes("a"), Bytes.toBytes("ab") });
     Cell cell = new KeyValue(Bytes.toBytes("row"), Bytes.toBytes("family"), Bytes.toBytes("ac"));
+    assertEquals(Filter.ReturnCode.INCLUDE, filter.filterCell(cell));
+  }
+
+  @Test
+  public void testMultiplePrefixFallbacks() {
+    Cell cell = new KeyValue(Bytes.toBytes("row"), Bytes.toBytes("family"), Bytes.toBytes("acy"));
+    byte[][] prefixes = { Bytes.toBytes("a"), Bytes.toBytes("abx"), Bytes.toBytes("acx") };
+    MultipleColumnPrefixFilter filter = new MultipleColumnPrefixFilter(prefixes);
+    assertEquals(Filter.ReturnCode.INCLUDE, filter.filterCell(cell));
+
+    byte[][] nonMatching = { Bytes.toBytes("abx"), Bytes.toBytes("acx"), Bytes.toBytes("d") };
+    filter = new MultipleColumnPrefixFilter(nonMatching);
+    assertEquals(Filter.ReturnCode.SEEK_NEXT_USING_HINT, filter.filterCell(cell));
+    assertEquals("d", Bytes.toString(CellUtil.cloneQualifier(filter.getNextCellHint(cell))));
+  }
+
+  @Test
+  public void testEmptyPrefixMatchesAfterMismatch() throws IOException {
+    byte[][] prefixes = { new byte[0], Bytes.toBytes("ab"), Bytes.toBytes("d") };
+    MultipleColumnPrefixFilter filter = new MultipleColumnPrefixFilter(prefixes);
+    Cell cell = new KeyValue(Bytes.toBytes("row"), Bytes.toBytes("family"), Bytes.toBytes("b"));
+    assertNull(filter.getSkipHint(cell));
     assertEquals(Filter.ReturnCode.INCLUDE, filter.filterCell(cell));
   }
 

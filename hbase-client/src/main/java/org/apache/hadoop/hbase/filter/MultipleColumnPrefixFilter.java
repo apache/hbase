@@ -105,6 +105,10 @@ public class MultipleColumnPrefixFilter extends FilterBase implements HintingFil
       if (commonLength == candidate.length) {
         return true;
       }
+      if (commonLength == 0) {
+        // Only the empty prefix can still match, and it sorts first.
+        return sortedPrefixes.first().length == 0;
+      }
       // Any earlier matching prefix must also be a prefix of this candidate, since the
       // candidate sorts between that prefix and the qualifier.
       candidate = sortedPrefixes.floor(Bytes.head(qualifier, commonLength));
