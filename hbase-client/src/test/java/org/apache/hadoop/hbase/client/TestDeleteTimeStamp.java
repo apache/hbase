@@ -57,8 +57,8 @@ public class TestDeleteTimeStamp {
   }
 
   /*
-   * Verify that timestamp overloads reject the supplied timestamp argument rather than
-   * fall back to the mutation's default timestamp.
+   * Verify that timestamp overloads reject the supplied timestamp argument rather than fall back to
+   * the mutation's default timestamp.
    */
   @Test
   public void testNegativeTimestampRejected() {
