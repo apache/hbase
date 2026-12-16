@@ -69,9 +69,7 @@ public class TestCloneSnapshotFromClientCustomSFT extends CloneSnapshotFromClien
       admin.cloneSnapshot(snapshotName1, clonedTableName, false, "IncorrectSFT");
     });
 
-    assertEquals(
-      "java.lang.RuntimeException: java.lang.RuntimeException: "
-        + "java.lang.ClassNotFoundException: Class IncorrectSFT not found",
+    assertEquals("java.lang.RuntimeException: java.lang.ClassNotFoundException: IncorrectSFT",
       ioException.getMessage());
   }
 }
