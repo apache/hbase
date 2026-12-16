@@ -1075,8 +1075,8 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
     }
 
     /**
-     * Validates that a {@code len}-byte memstore timestamp at {@code offsetFromPos} fits within
-     * the block.
+     * Validates that a {@code len}-byte memstore timestamp at {@code offsetFromPos} fits within the
+     * block.
      */
     private void checkMvccVersionInBlock(int offsetFromPos, int len) {
       if ((long) offsetFromPos + len > blockBuffer.remaining()) {
