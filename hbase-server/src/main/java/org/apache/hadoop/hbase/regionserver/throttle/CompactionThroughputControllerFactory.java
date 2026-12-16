@@ -58,7 +58,10 @@ public final class CompactionThroughputControllerFactory {
       conf.get(HBASE_THROUGHPUT_CONTROLLER_KEY, DEFAULT_THROUGHPUT_CONTROLLER_CLASS.getName());
     className = resolveDeprecatedClassName(className);
     try {
-      return Class.forName(className).asSubclass(ThroughputController.class);
+      // Validate assignability without triggering static initialization.
+      return org.apache.hadoop.hbase.util.ReflectionUtils.loadClass(HBASE_THROUGHPUT_CONTROLLER_KEY,
+        className, ThroughputController.class,
+        CompactionThroughputControllerFactory.class.getClassLoader());
     } catch (Exception e) {
       LOG.warn("Unable to load configured throughput controller '" + className
         + "', load default throughput controller " + DEFAULT_THROUGHPUT_CONTROLLER_CLASS.getName()

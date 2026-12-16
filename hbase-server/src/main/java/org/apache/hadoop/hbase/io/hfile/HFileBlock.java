@@ -862,9 +862,11 @@ public class HFileBlock implements Cacheable {
       // TODO: Why fileContext saved away when we have dataBlockEncoder and/or
       // defaultDataBlockEncoder?
       this.fileContext = fileContext;
-      this.compressedSizePredicator = (BlockCompressedSizePredicator) ReflectionUtils.newInstance(
-        conf.getClass(BLOCK_COMPRESSED_SIZE_PREDICATOR, UncompressedBlockSizePredicator.class),
-        new Configuration(conf));
+      // Validate the predicator type before initializing or instantiating it.
+      this.compressedSizePredicator =
+        ReflectionUtils.newInstance(org.apache.hadoop.hbase.util.ReflectionUtils.getConfiguredClass(
+          conf, BLOCK_COMPRESSED_SIZE_PREDICATOR, UncompressedBlockSizePredicator.class,
+          BlockCompressedSizePredicator.class), new Configuration(conf));
       this.maxSizeUnCompressed = maxSizeUnCompressed;
     }
 

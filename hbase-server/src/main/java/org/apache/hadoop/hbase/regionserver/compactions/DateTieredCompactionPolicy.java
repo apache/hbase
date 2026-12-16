@@ -75,18 +75,20 @@ public class DateTieredCompactionPolicy extends SortedCompactionPolicy {
     throws IOException {
     super(conf, storeConfigInfo);
     try {
-      compactionPolicyPerWindow =
-        ReflectionUtils.instantiateWithCustomCtor(comConf.getCompactionPolicyForDateTieredWindow(),
-          new Class[] { Configuration.class, StoreConfigInformation.class },
-          new Object[] { conf, storeConfigInfo });
+      compactionPolicyPerWindow = ReflectionUtils.instantiateWithCustomCtor(
+        CompactionConfiguration.COMPACTION_POLICY_CLASS_FOR_DATE_TIERED_WINDOWS_KEY,
+        comConf.getCompactionPolicyForDateTieredWindow(), RatioBasedCompactionPolicy.class,
+        new Class[] { Configuration.class, StoreConfigInformation.class },
+        new Object[] { conf, storeConfigInfo });
     } catch (Exception e) {
       throw new IOException("Unable to load configured compaction policy '"
         + comConf.getCompactionPolicyForDateTieredWindow() + "'", e);
     }
     try {
-      windowFactory =
-        ReflectionUtils.instantiateWithCustomCtor(comConf.getDateTieredCompactionWindowFactory(),
-          new Class[] { CompactionConfiguration.class }, new Object[] { comConf });
+      windowFactory = ReflectionUtils.instantiateWithCustomCtor(
+        CompactionConfiguration.DATE_TIERED_COMPACTION_WINDOW_FACTORY_CLASS_KEY,
+        comConf.getDateTieredCompactionWindowFactory(), CompactionWindowFactory.class,
+        new Class[] { CompactionConfiguration.class }, new Object[] { comConf });
     } catch (Exception e) {
       throw new IOException("Unable to load configured window factory '"
         + comConf.getDateTieredCompactionWindowFactory() + "'", e);

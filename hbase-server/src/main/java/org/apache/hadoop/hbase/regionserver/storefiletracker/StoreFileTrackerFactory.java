@@ -99,7 +99,8 @@ public final class StoreFileTrackerFactory {
       return tracker.clazz;
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
-      return conf.getClass(TRACKER_IMPL, Trackers.DEFAULT.clazz, StoreFileTracker.class);
+      return ReflectionUtils.getConfiguredClass(conf, TRACKER_IMPL, Trackers.DEFAULT.clazz,
+        StoreFileTracker.class);
     }
   }
 
@@ -110,7 +111,8 @@ public final class StoreFileTrackerFactory {
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
       try {
-        return Class.forName(trackerNameOrClass).asSubclass(StoreFileTracker.class);
+        return ReflectionUtils.loadClass(TRACKER_IMPL, trackerNameOrClass, StoreFileTracker.class,
+          StoreFileTrackerFactory.class.getClassLoader());
       } catch (ClassNotFoundException e1) {
         throw new RuntimeException(e1);
       }
@@ -165,7 +167,8 @@ public final class StoreFileTrackerFactory {
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
       try {
-        return Class.forName(trackerName).asSubclass(StoreFileTrackerBase.class);
+        return ReflectionUtils.loadClass(configName, trackerName, StoreFileTrackerBase.class,
+          StoreFileTrackerFactory.class.getClassLoader());
       } catch (ClassNotFoundException cnfe) {
         throw new RuntimeException(cnfe);
       }

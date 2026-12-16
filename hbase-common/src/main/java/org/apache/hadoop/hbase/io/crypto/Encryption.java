@@ -546,9 +546,12 @@ public final class Encryption {
     String providerClassName =
       conf.get(HConstants.CRYPTO_CIPHERPROVIDER_CONF_KEY, DefaultCipherProvider.class.getName());
     try {
-      CipherProvider provider = (CipherProvider) ReflectionUtils.newInstance(
-        getClassLoaderForClass(CipherProvider.class).loadClass(providerClassName), conf);
-      return provider;
+      // Verify the provider type before initializing or instantiating the class.
+      Class<? extends CipherProvider> providerClass = org.apache.hadoop.hbase.util.ReflectionUtils
+        .checkClass(HConstants.CRYPTO_CIPHERPROVIDER_CONF_KEY,
+          getClassLoaderForClass(CipherProvider.class).loadClass(providerClassName),
+          CipherProvider.class);
+      return ReflectionUtils.newInstance(providerClass, conf);
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
@@ -566,8 +569,12 @@ public final class Encryption {
       if (provider != null) {
         return provider;
       }
-      provider = (KeyProvider) ReflectionUtils
-        .newInstance(getClassLoaderForClass(KeyProvider.class).loadClass(providerClassName), conf);
+      // Verify the provider type before initializing or instantiating the class.
+      Class<? extends KeyProvider> providerClass = org.apache.hadoop.hbase.util.ReflectionUtils
+        .checkClass(HConstants.CRYPTO_KEYPROVIDER_CONF_KEY,
+          getClassLoaderForClass(KeyProvider.class).loadClass(providerClassName),
+          KeyProvider.class);
+      provider = ReflectionUtils.newInstance(providerClass, conf);
       provider.init(providerParameters);
       if (LOG.isDebugEnabled()) {
         LOG.debug("Installed " + providerClassName + " into key provider cache");

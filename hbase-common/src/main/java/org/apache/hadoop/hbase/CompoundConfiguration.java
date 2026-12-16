@@ -308,6 +308,24 @@ public class CompoundConfiguration extends Configuration {
     throw new ClassNotFoundException();
   }
 
+  /**
+   * Returns the class loader used by {@link #getClassByName(String)}, the class loader of the
+   * highest priority {@link Configuration} in this compound configuration (map entries have no
+   * associated class loader).
+   * @return the class loader, or {@code null} if no {@link Configuration} is present
+   */
+  public ClassLoader getClassByNameClassLoader() {
+    if (mutableConf != null) {
+      return mutableConf.getClassLoader();
+    }
+    for (ImmutableConfigMap m : this.configs) {
+      if (m instanceof ImmutableConfWrapper) {
+        return ((ImmutableConfWrapper) m).c.getClassLoader();
+      }
+    }
+    return null;
+  }
+
   // TODO: This method overestimates the number of configuration settings -- if a value is masked
   // by an overriding config or map, it will be counted multiple times.
   @Override

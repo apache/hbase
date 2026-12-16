@@ -553,8 +553,8 @@ public abstract class StoreEngine<SF extends StoreFlusher, CP extends Compaction
     CellComparator cellComparator) throws IOException {
     String className = conf.get(STORE_ENGINE_CLASS_KEY, DEFAULT_STORE_ENGINE_CLASS.getName());
     try {
-      StoreEngine<?, ?, ?, ?> se =
-        ReflectionUtils.instantiateWithCustomCtor(className, new Class[] {}, new Object[] {});
+      StoreEngine<?, ?, ?, ?> se = ReflectionUtils.instantiateWithCustomCtor(STORE_ENGINE_CLASS_KEY,
+        className, StoreEngine.class, new Class[] {}, new Object[] {});
       se.createComponentsOnce(conf, store, cellComparator);
       return se;
     } catch (Exception e) {
