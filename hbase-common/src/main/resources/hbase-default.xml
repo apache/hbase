@@ -1274,6 +1274,12 @@ possible configurations would overwhelm and obscure the important.
       MUST BE DISABLED for secure operation.</description>
   </property>
   <property>
+    <name>hbase.ipc.server.connection.setup.timeout.ms</name>
+    <value>60000</value>
+    <description>Maximum time, in milliseconds, for a client to finish RPC connection setup
+      before the server closes the connection. Set to 0 or less to disable.</description>
+  </property>
+  <property>
     <name>hbase.unsafe.client.kerberos.hostname.disable.reversedns</name>
     <value>false</value>
     <description>This config is for experts: don't set its value unless you really know what you are doing.
