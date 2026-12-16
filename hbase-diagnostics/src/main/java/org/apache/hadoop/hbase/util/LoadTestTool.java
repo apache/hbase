@@ -615,13 +615,13 @@ public class LoadTestTool extends AbstractHBaseTool {
           userNames = clazzAndArgs[3];
           args = Arrays.copyOfRange(clazzAndArgs, 2, clazzAndArgs.length);
           Properties authConfig = new Properties();
-          try (
-            InputStream in = this.getClass().getClassLoader().getResourceAsStream(authnFileName)) {
-            if (in == null) {
-              LOG.error("Authentication file " + authnFileName + " is not found in the classpath");
-              return EXIT_FAILURE;
-            }
-            authConfig.load(in);
+          InputStream in = this.getClass().getClassLoader().getResourceAsStream(authnFileName);
+          if (in == null) {
+            LOG.error("Authentication file " + authnFileName + " is not found in the classpath");
+            return EXIT_FAILURE;
+          }
+          try (InputStream authnStream = in) {
+            authConfig.load(authnStream);
           }
           try {
             addAuthInfoToConf(authConfig, conf, superUser, userNames);
