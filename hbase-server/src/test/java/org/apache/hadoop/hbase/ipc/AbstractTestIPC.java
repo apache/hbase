@@ -64,6 +64,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.CommonConfigurationKeysPublic;
 import org.apache.hadoop.hbase.CellScanner;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.ExtendedCell;
@@ -77,6 +78,7 @@ import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.Waiter;
 import org.apache.hadoop.hbase.ipc.RpcServer.BlockingServiceAndInterface;
 import org.apache.hadoop.hbase.nio.ByteBuff;
+import org.apache.hadoop.hbase.security.AccessDeniedException;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
@@ -649,6 +651,66 @@ public abstract class AbstractTestIPC {
       }
       assertNotNull(error, "Can not get expected BadAuthException");
       assertThat(error.getMessage(), containsString("authName=unknown"));
+    } finally {
+      rpcServer.stop();
+    }
+  }
+
+  /**
+   * Invokes the stub until the expected connection level exception is observed, retrying across
+   * transient disconnect races.
+   */
+  private <T extends IOException> T getConnectionLevelError(BlockingInterface stub,
+    Class<T> expected) throws InterruptedException {
+    IOException last = null;
+    for (int i = 0; i < 10; i++) {
+      last = doBadPreableHeaderCall(stub);
+      if (expected.isInstance(last)) {
+        return expected.cast(last);
+      }
+      LOG.info("Got {} instead of {}, retry", last, expected.getSimpleName());
+      Thread.sleep(100);
+    }
+    return fail("Can not get expected " + expected.getSimpleName() + ", last error: " + last, last);
+  }
+
+  /**
+   * Verifies that requesting an unregistered service in the connection header surfaces
+   * UnknownServiceException to the client instead of a generic disconnect.
+   */
+  @TestTemplate
+  public void testUnknownServiceInConnectionHeader() throws Exception {
+    Configuration clientConf = new Configuration(CONF);
+    RpcServer rpcServer = createRpcServer("testRpcServer", Collections.emptyList(),
+      new InetSocketAddress("localhost", 0), CONF, new FifoRpcScheduler(CONF, 1));
+    try (AbstractRpcClient<?> client = createRpcClient(clientConf)) {
+      rpcServer.start();
+      BlockingInterface stub = newBlockingStub(client, rpcServer.getListenerAddress());
+      UnknownServiceException error = getConnectionLevelError(stub, UnknownServiceException.class);
+      assertThat(error.getMessage(), containsString("TestProtobufRpcProto"));
+    } finally {
+      rpcServer.stop();
+    }
+  }
+
+  /**
+   * Verifies that a service level authorization rejection sent on call id -1 is propagated to the
+   * caller as AccessDeniedException rather than treated as a retriable connection failure.
+   */
+  @TestTemplate
+  public void testConnectionAuthorizationFailure() throws Exception {
+    Configuration clientConf = new Configuration(CONF);
+    Configuration serverConf = new Configuration(CONF);
+    // Enabling authorization with no loaded service policy rejects all incoming services.
+    serverConf.setBoolean(CommonConfigurationKeysPublic.HADOOP_SECURITY_AUTHORIZATION, true);
+    RpcServer rpcServer = createRpcServer("testRpcServer",
+      Lists.newArrayList(new RpcServer.BlockingServiceAndInterface(SERVICE, null)),
+      new InetSocketAddress("localhost", 0), serverConf, new FifoRpcScheduler(serverConf, 1));
+    try (AbstractRpcClient<?> client = createRpcClient(clientConf)) {
+      rpcServer.start();
+      BlockingInterface stub = newBlockingStub(client, rpcServer.getListenerAddress());
+      AccessDeniedException error = getConnectionLevelError(stub, AccessDeniedException.class);
+      assertThat(error.getMessage(), containsString("is not known"));
     } finally {
       rpcServer.stop();
     }

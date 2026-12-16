@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.security;
 
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.io.crypto.aes.CryptoAES;
+import org.apache.hadoop.hbase.ipc.IPCUtil;
 import org.apache.yetus.audience.InterfaceAudience;
 
 import org.apache.hbase.thirdparty.io.netty.buffer.ByteBuf;
@@ -56,8 +57,9 @@ public class NettyHBaseRpcConnectionHeaderHandler extends SimpleChannelInboundHa
     byte[] buff = new byte[len];
     msg.readBytes(buff);
 
+    // throws the remote exception if the server failed the connection header, see exceptionCaught
     RPCProtos.ConnectionHeaderResponse connectionHeaderResponse =
-      RPCProtos.ConnectionHeaderResponse.parseFrom(buff);
+      IPCUtil.parseConnectionHeaderResponse(buff);
 
     // Get the CryptoCipherMeta, update the HBaseSaslRpcClient for Crypto Cipher
     if (connectionHeaderResponse.hasCryptoCipherMeta()) {
