@@ -86,26 +86,30 @@ public class MultipleColumnPrefixFilter extends FilterBase implements HintingFil
 
   public ReturnCode filterColumn(Cell cell) {
     byte[] qualifier = CellUtil.cloneQualifier(cell);
-    TreeSet<byte[]> lesserOrEqualPrefixes =
-      (TreeSet<byte[]>) sortedPrefixes.headSet(qualifier, true);
-
-    if (lesserOrEqualPrefixes.size() != 0) {
-      byte[] largestPrefixSmallerThanQualifier = lesserOrEqualPrefixes.last();
-
-      if (Bytes.startsWith(qualifier, largestPrefixSmallerThanQualifier)) {
-        return ReturnCode.INCLUDE;
-      }
-
-      if (lesserOrEqualPrefixes.size() == sortedPrefixes.size()) {
-        return ReturnCode.NEXT_ROW;
-      } else {
-        hint = sortedPrefixes.higher(largestPrefixSmallerThanQualifier);
-        return ReturnCode.SEEK_NEXT_USING_HINT;
-      }
-    } else {
-      hint = sortedPrefixes.first();
-      return ReturnCode.SEEK_NEXT_USING_HINT;
+    if (hasMatchingPrefix(qualifier)) {
+      return ReturnCode.INCLUDE;
     }
+    byte[] nextPrefix = sortedPrefixes.higher(qualifier);
+    if (nextPrefix == null) {
+      return ReturnCode.NEXT_ROW;
+    }
+    hint = nextPrefix;
+    return ReturnCode.SEEK_NEXT_USING_HINT;
+  }
+
+  private boolean hasMatchingPrefix(byte[] qualifier) {
+    byte[] candidate = sortedPrefixes.floor(qualifier);
+    while (candidate != null) {
+      int commonLength =
+        Bytes.findCommonPrefix(qualifier, candidate, qualifier.length, candidate.length, 0, 0);
+      if (commonLength == candidate.length) {
+        return true;
+      }
+      // Any earlier matching prefix must also be a prefix of this candidate, since the
+      // candidate sorts between that prefix and the qualifier.
+      candidate = sortedPrefixes.floor(Bytes.head(qualifier, commonLength));
+    }
+    return false;
   }
 
   public static Filter createFilterFromArguments(ArrayList<byte[]> filterArguments) {
@@ -179,21 +183,13 @@ public class MultipleColumnPrefixFilter extends FilterBase implements HintingFil
       return null;
     }
     byte[] qualifier = CellUtil.cloneQualifier(skippedCell);
-    TreeSet<byte[]> lesserOrEqual = (TreeSet<byte[]>) sortedPrefixes.headSet(qualifier, true);
-    byte[] target;
-    if (lesserOrEqual.isEmpty()) {
-      target = sortedPrefixes.first();
-    } else {
-      byte[] largest = lesserOrEqual.last();
-      if (Bytes.startsWith(qualifier, largest)) {
-        return null;
-      }
-      target = sortedPrefixes.higher(largest);
-      if (target == null) {
-        return null;
-      }
+    if (hasMatchingPrefix(qualifier)) {
+      return null;
     }
-    return PrivateCellUtil.createFirstOnRowCol(skippedCell, target, 0, target.length);
+    byte[] nextPrefix = sortedPrefixes.higher(qualifier);
+    return nextPrefix == null
+      ? null
+      : PrivateCellUtil.createFirstOnRowCol(skippedCell, nextPrefix, 0, nextPrefix.length);
   }
 
   public TreeSet<byte[]> createTreeSet() {

@@ -56,6 +56,14 @@ public class TestMultipleColumnPrefixFilter {
   private final static HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();
 
   @Test
+  public void testNestedPrefixes() throws IOException {
+    MultipleColumnPrefixFilter filter =
+      new MultipleColumnPrefixFilter(new byte[][] { Bytes.toBytes("a"), Bytes.toBytes("ab") });
+    Cell cell = new KeyValue(Bytes.toBytes("row"), Bytes.toBytes("family"), Bytes.toBytes("ac"));
+    assertEquals(Filter.ReturnCode.INCLUDE, filter.filterCell(cell));
+  }
+
+  @Test
   public void testMultipleColumnPrefixFilter(TestInfo testInfo) throws IOException {
     String family = "Family";
     TableDescriptorBuilder tableDescriptorBuilder = TableDescriptorBuilder
