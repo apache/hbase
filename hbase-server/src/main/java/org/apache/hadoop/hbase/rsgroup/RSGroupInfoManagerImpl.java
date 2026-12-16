@@ -1280,12 +1280,15 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
     }
   }
 
-  /** Returns List of Regions associated with this <code>server</code>. */
-  private List<RegionInfo> getRegions(final Address server) {
+  /**
+   * Returns List of Regions of enabled tables associated with this <code>server</code>. Regions of
+   * disabled tables are left out, they can not be moved by the AssignmentManager.
+   */
+  private List<RegionInfo> getEnabledRegions(final Address server) {
     LinkedList<RegionInfo> regions = new LinkedList<>();
     for (Map.Entry<RegionInfo, ServerName> el : masterServices.getAssignmentManager()
       .getRegionStates().getRegionAssignments().entrySet()) {
-      if (el.getValue() == null) {
+      if (el.getValue() == null || isTableDisabled(el.getKey().getTable())) {
         continue;
       }
 
@@ -1296,11 +1299,17 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
     for (RegionStateNode state : masterServices.getAssignmentManager().getRegionsInTransition()) {
       if (
         state.getRegionLocation() != null && state.getRegionLocation().getAddress().equals(server)
+          && !isTableDisabled(state.getTable())
       ) {
         addRegion(regions, state.getRegionInfo());
       }
     }
     return regions;
+  }
+
+  private boolean isTableDisabled(final TableName tableName) {
+    return masterServices.getTableStateManager().isTableState(tableName, TableState.State.DISABLED,
+      TableState.State.DISABLING);
   }
 
   private void addRegion(final LinkedList<RegionInfo> regions, RegionInfo hri) {
@@ -1326,7 +1335,7 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
   private void moveServerRegionsFromGroup(Set<Address> movedServers, Set<Address> srcGrpServers,
     String targetGroupName, String sourceGroupName) throws IOException {
     moveRegionsBetweenGroups(movedServers, srcGrpServers, targetGroupName, sourceGroupName,
-      rs -> getRegions(rs), info -> {
+      rs -> getEnabledRegions(rs), info -> {
         try {
           String groupName = RSGroupUtil.getRSGroupInfo(masterServices, this, info.getTable())
             .map(RSGroupInfo::getName).orElse(RSGroupInfo.DEFAULT_GROUP);
