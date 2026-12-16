@@ -434,8 +434,17 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     boolean scannerClosed =
       error instanceof UnknownScannerException || error instanceof NotServingRegionException
         || error instanceof RegionServerStoppedException || error instanceof ScannerResetException;
-    // DoNotRetryIOExceptions abort the scan immediately and propagate directly to the caller,
-    // bypassing retry limits and backoff checks.
+    // For a scan, a DoNotRetryIOException does not always mean the whole scan should stop. It may
+    // only mean that the current server side scanner can not be used any more and a new one needs
+    // to be opened. So there are three things to test here:
+    // 1. The exception types in the scannerClosed test above all mean the server side scanner is
+    // gone. We start a new scanner instead of failing the whole scan.
+    // 2. On OutOfOrderScannerNextException the server side scanner can not be used any more
+    // either, but the scan itself can go on. We close the current server side scanner and open a
+    // new one.
+    // 3. Any other DoNotRetryIOException is not related to the scanner logic. We fail the whole
+    // scan immediately and pass the exception to the caller as is, without checking retry limits
+    // or backoff, and without wrapping it in a RetriesExhaustedException.
     if (
       error instanceof DoNotRetryIOException && !scannerClosed
         && !(error instanceof OutOfOrderScannerNextException)
