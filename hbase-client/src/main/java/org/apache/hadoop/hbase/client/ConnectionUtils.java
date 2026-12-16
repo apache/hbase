@@ -401,43 +401,137 @@ public final class ConnectionUtils {
   }
 
   /**
-   * Connect the two futures, if the src future is done, then mark the dst future as done. And if
-   * the dst future is done, then cancel the src future. This is used for timeline consistent read.
-   * <p/>
-   * Pass empty metrics if you want to link the primary future and the dst future so we will not
-   * increase the hedge read related metrics.
+   * Coordinates primary and hedged secondary replica requests for a single TIMELINE read. The first
+   * successful response completes the read and cancels remaining in-flight requests. If the primary
+   * fails before the hedge delay elapses, secondary requests are dispatched immediately, and the
+   * read fails (reporting the primary error) only once every replica attempt has failed.
    */
-  private static <T> void connect(CompletableFuture<T> srcFuture, CompletableFuture<T> dstFuture,
-    Optional<MetricsConnection> metrics) {
-    addListener(srcFuture, (r, e) -> {
-      if (e != null) {
-        dstFuture.completeExceptionally(e);
+  private static final class TimelineConsistentRead<T> {
+
+    private final CompletableFuture<T> future = new CompletableFuture<>();
+
+    private final Function<Integer, CompletableFuture<T>> requestReplica;
+
+    private final Optional<MetricsConnection> metrics;
+
+    // Number of in-flight replica requests.
+    private int pending;
+
+    // Remains true until secondary requests are dispatched or ruled out.
+    private boolean canSendToSecondaries = true;
+
+    // Populated once region locations confirm secondary replicas exist.
+    private RegionLocations locs;
+
+    private boolean primaryFailed;
+
+    // Retained failure (preferring the primary error) if all replicas fail.
+    private Throwable error;
+
+    TimelineConsistentRead(Function<Integer, CompletableFuture<T>> requestReplica,
+      Optional<MetricsConnection> metrics) {
+      this.requestReplica = requestReplica;
+      this.metrics = metrics;
+    }
+
+    void sendToPrimary() {
+      synchronized (this) {
+        pending++;
+      }
+      track(requestReplica.apply(RegionReplicaUtil.DEFAULT_REPLICA_ID), true);
+    }
+
+    /**
+     * Records secondary replica locations and schedules hedged requests after {@code delayNs}, or
+     * dispatches them immediately if the primary has already failed.
+     */
+    void onLocated(RegionLocations locs, long delayNs, Timer retryTimer) {
+      boolean primaryFailed;
+      synchronized (this) {
+        this.locs = locs;
+        primaryFailed = this.primaryFailed;
+      }
+      if (primaryFailed || delayNs <= 0) {
+        sendToSecondaries();
       } else {
-        if (dstFuture.complete(r)) {
-          metrics.ifPresent(MetricsConnection::incrHedgedReadWin);
+        retryTimer.newTimeout(timeout -> sendToSecondaries(), delayNs, TimeUnit.NANOSECONDS);
+      }
+    }
+
+    /**
+     * Marks secondary hedging unavailable so the read resolves solely on the primary request.
+     */
+    void noSecondaries() {
+      Throwable failure = null;
+      synchronized (this) {
+        canSendToSecondaries = false;
+        if (pending == 0) {
+          failure = error;
         }
       }
-    });
-    // The cancellation may be a dummy one as the dstFuture may be completed by this srcFuture.
-    // Notice that this is a bit tricky, as the execution chain maybe 'complete src -> complete dst
-    // -> cancel src', for now it seems to be fine, as the will use CAS to set the result first in
-    // CompletableFuture. If later this causes problems, we could use whenCompleteAsync to break the
-    // tie.
-    addListener(dstFuture, (r, e) -> srcFuture.cancel(false));
-  }
-
-  private static <T> void sendRequestsToSecondaryReplicas(
-    Function<Integer, CompletableFuture<T>> requestReplica, RegionLocations locs,
-    CompletableFuture<T> future, Optional<MetricsConnection> metrics) {
-    if (future.isDone()) {
-      // do not send requests to secondary replicas if the future is done, i.e, the primary request
-      // has already been finished.
-      return;
+      if (failure != null) {
+        future.completeExceptionally(failure);
+      }
     }
-    for (int replicaId = 1, n = locs.size(); replicaId < n; replicaId++) {
-      CompletableFuture<T> secondaryFuture = requestReplica.apply(replicaId);
-      metrics.ifPresent(MetricsConnection::incrHedgedReadOps);
-      connect(secondaryFuture, future, metrics);
+
+    private void sendToSecondaries() {
+      RegionLocations locs;
+      synchronized (this) {
+        if (!canSendToSecondaries || future.isDone()) {
+          // Do not send requests to secondary replicas if the read is already done.
+          return;
+        }
+        canSendToSecondaries = false;
+        locs = this.locs;
+        // Reserve pending counts up front so an immediate failure on one secondary cannot fail the
+        // read before the remaining secondaries are dispatched.
+        pending += locs.size() - 1;
+      }
+      for (int replicaId = 1, n = locs.size(); replicaId < n; replicaId++) {
+        CompletableFuture<T> secondaryFuture = requestReplica.apply(replicaId);
+        metrics.ifPresent(MetricsConnection::incrHedgedReadOps);
+        track(secondaryFuture, false);
+      }
+    }
+
+    private void onFailure(Throwable e, boolean primary) {
+      boolean sendNow = false;
+      Throwable failure = null;
+      synchronized (this) {
+        pending--;
+        if (primary) {
+          primaryFailed = true;
+          error = e;
+        } else if (error == null) {
+          error = e;
+        }
+        if (primary && canSendToSecondaries && locs != null) {
+          sendNow = true;
+        } else if (pending == 0 && !canSendToSecondaries) {
+          failure = error;
+        }
+      }
+      if (sendNow) {
+        sendToSecondaries();
+      } else if (failure != null) {
+        future.completeExceptionally(failure);
+      }
+    }
+
+    /**
+     * Attaches completion and cancellation wiring for a replica request. Success completes the
+     * overall read, failure is routed to {@link #onFailure(Throwable, boolean)}, and overall read
+     * completion cancels remaining replica futures.
+     */
+    private void track(CompletableFuture<T> srcFuture, boolean primary) {
+      addListener(srcFuture, (r, e) -> {
+        if (e != null) {
+          onFailure(e, primary);
+        } else if (future.complete(r) && !primary) {
+          metrics.ifPresent(MetricsConnection::incrHedgedReadWin);
+        }
+      });
+      addListener(future, (r, e) -> srcFuture.cancel(false));
     }
   }
 
@@ -453,9 +547,8 @@ public final class ConnectionUtils {
       return requestReplica.apply(query.getReplicaId());
     }
     // Timeline consistent read, where we may send requests to other region replicas
-    CompletableFuture<T> primaryFuture = requestReplica.apply(RegionReplicaUtil.DEFAULT_REPLICA_ID);
-    CompletableFuture<T> future = new CompletableFuture<>();
-    connect(primaryFuture, future, Optional.empty());
+    TimelineConsistentRead<T> read = new TimelineConsistentRead<>(requestReplica, metrics);
+    read.sendToPrimary();
     long startNs = System.nanoTime();
     // after the getRegionLocations, all the locations for the replicas of this region should have
     // been cached, so it is not big deal to locate them again when actually sending requests to
@@ -467,24 +560,20 @@ public final class ConnectionUtils {
             "Failed to locate all the replicas for table={}, row='{}', locateType={}"
               + " give up timeline consistent read",
             tableName, Bytes.toStringBinary(row), locateType, error);
+          read.noSecondaries();
           return;
         }
         if (locs.size() <= 1) {
           LOG.warn(
             "There are no secondary replicas for region {}, give up timeline consistent read",
             locs.getDefaultRegionLocation().getRegion());
+          read.noSecondaries();
           return;
         }
         long delayNs = primaryCallTimeoutNs - (System.nanoTime() - startNs);
-        if (delayNs <= 0) {
-          sendRequestsToSecondaryReplicas(requestReplica, locs, future, metrics);
-        } else {
-          retryTimer.newTimeout(
-            timeout -> sendRequestsToSecondaryReplicas(requestReplica, locs, future, metrics),
-            delayNs, TimeUnit.NANOSECONDS);
-        }
+        read.onLocated(locs, delayNs, retryTimer);
       });
-    return future;
+    return read.future;
   }
 
   // Validate individual Mutation
