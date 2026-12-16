@@ -649,8 +649,8 @@ class AsyncNonMetaRegionLocator {
   }
 
   /**
-   * Cancel periodic meta cache invalidation on connection close so the shared timer does not
-   * retain a reference to the closed connection.
+   * Cancel periodic meta cache invalidation on connection close so the shared timer does not retain
+   * a reference to the closed connection.
    */
   void close() {
     Timeout timeout = invalidateMetaCacheTimeout;

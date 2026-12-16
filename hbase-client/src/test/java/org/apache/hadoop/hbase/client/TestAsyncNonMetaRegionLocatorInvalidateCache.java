@@ -109,8 +109,8 @@ public class TestAsyncNonMetaRegionLocatorInvalidateCache {
   }
 
   /**
-   * Verify that a table state lookup error neither aborts the current pass nor stops
-   * subsequent scheduled passes.
+   * Verify that a table state lookup error neither aborts the current pass nor stops subsequent
+   * scheduled passes.
    */
   @Test
   public void testTaskContinuesAfterTableStateError() throws Exception {
