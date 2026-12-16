@@ -413,8 +413,8 @@ public class RowIndexSeekerV1 extends AbstractEncodedSeeker {
   }
 
   /**
-   * Invalidates seeker cell state and returns an {@link IllegalStateException} describing the
-   * block corruption, preventing reuse of rejected state without a rewind.
+   * Invalidates seeker cell state and returns an {@link IllegalStateException} describing the block
+   * corruption, preventing reuse of rejected state without a rewind.
    */
   private IllegalStateException corrupt(String detail) {
     IllegalStateException e = new IllegalStateException("Corrupt ROW_INDEX_V1 data block: " + detail
