@@ -73,6 +73,10 @@ public class TestAsyncRegionLocationCache {
     return locs;
   }
 
+  private RegionLocations addSingle(HRegionLocation loc) {
+    return cache.add(AsyncRegionLocatorHelper.createRegionLocations(loc), false);
+  }
+
   private void assertServer(ServerName expected, int replicaId) {
     RegionLocations locs = cache.findForRow(ROW, replicaId);
     assertNotNull(locs, "no cached location for replica " + replicaId);
@@ -82,7 +86,7 @@ public class TestAsyncRegionLocationCache {
   @Test
   public void testAddReplicaKeepsPrimaryAndOtherReplicas() {
     cacheFullEntry();
-    cache.add(loc(1, SN3, 11));
+    addSingle(loc(1, SN3, 11));
     assertServer(SN0, 0);
     assertServer(SN3, 1);
     assertServer(SN2, 2);
@@ -91,7 +95,7 @@ public class TestAsyncRegionLocationCache {
   @Test
   public void testAddPrimaryKeepsReplicas() {
     cacheFullEntry();
-    cache.add(loc(0, SN3, 11));
+    addSingle(loc(0, SN3, 11));
     assertServer(SN3, 0);
     assertServer(SN1, 1);
     assertServer(SN2, 2);
@@ -99,9 +103,9 @@ public class TestAsyncRegionLocationCache {
 
   @Test
   public void testAddReplicasOneByOne() {
-    cache.add(loc(0, SN0, 10));
-    cache.add(loc(1, SN1, 10));
-    cache.add(loc(2, SN2, 10));
+    addSingle(loc(0, SN0, 10));
+    addSingle(loc(1, SN1, 10));
+    addSingle(loc(2, SN2, 10));
     assertServer(SN0, 0);
     assertServer(SN1, 1);
     assertServer(SN2, 2);
@@ -111,14 +115,14 @@ public class TestAsyncRegionLocationCache {
   @Test
   public void testAddOlderReplicaLocationIsIgnored() {
     RegionLocations locs = cacheFullEntry();
-    assertSame(locs, cache.add(loc(1, SN3, 9)));
+    assertSame(locs, addSingle(loc(1, SN3, 9)));
     assertSame(locs, cache.get(START));
   }
 
   @Test
   public void testAddLocationsWithoutPrimaryMergesWithCachedEntry() {
     cacheFullEntry();
-    cache.add(new RegionLocations(null, loc(1, SN3, 11), loc(2, SN2, 10)));
+    cache.add(new RegionLocations(null, loc(1, SN3, 11), loc(2, SN2, 10)), false);
     assertServer(SN0, 0);
     assertServer(SN3, 1);
     assertServer(SN2, 2);
@@ -128,9 +132,19 @@ public class TestAsyncRegionLocationCache {
   public void testAddReplicaOfDifferentRegionReplacesEntry() {
     cacheFullEntry();
     // Simulate a recreated table whose region at the same start key has a new region id.
-    cache.add(new HRegionLocation(region(2, 1), SN3, 1));
+    addSingle(new HRegionLocation(region(2, 1), SN3, 1));
     assertNull(cache.findForRow(ROW, 0));
     assertNull(cache.findForRow(ROW, 2));
     assertServer(SN3, 1);
+  }
+
+  @Test
+  public void testAddAllReplicasDropsHigherReplicas() {
+    cacheFullEntry();
+    // Simulate region replication having been reduced, as seen in a later read of all replicas.
+    cache.add(new RegionLocations(loc(0, SN0, 11), loc(1, SN1, 11)));
+    assertServer(SN0, 0);
+    assertServer(SN1, 1);
+    assertNull(cache.findForRow(ROW, 2));
   }
 }

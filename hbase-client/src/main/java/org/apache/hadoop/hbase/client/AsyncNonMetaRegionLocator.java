@@ -23,6 +23,7 @@ import static org.apache.hadoop.hbase.HConstants.NINES;
 import static org.apache.hadoop.hbase.HConstants.USE_META_REPLICAS;
 import static org.apache.hadoop.hbase.HConstants.ZEROES;
 import static org.apache.hadoop.hbase.TableName.META_TABLE_NAME;
+import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.createRegionLocations;
 import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.isGood;
 import static org.apache.hadoop.hbase.client.ConnectionConfiguration.HBASE_CLIENT_META_CACHE_INVALIDATE_INTERVAL;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.createClosestRowAfter;
@@ -574,7 +575,10 @@ class AsyncNonMetaRegionLocator {
   }
 
   void addLocationToCache(HRegionLocation loc) {
-    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(loc);
+    // A single location says nothing about how many replicas the region has, so keep the other
+    // cached replicas of the region.
+    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(createRegionLocations(loc),
+      false);
   }
 
   RegionLocations getCachedLocation(TableName tableName, byte[] startKey) {
