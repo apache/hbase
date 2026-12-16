@@ -1792,6 +1792,17 @@ possible configurations would overwhelm and obscure the important.
     </description>
   </property>
   <property>
+    <name>hbase.master.table.region.replication.max</name>
+    <value>10</value>
+    <description>
+      Maximum REGION_REPLICATION accepted by the Master when creating, modifying, cloning, or
+      restoring a table, read from Master configuration and enforced as part of
+      hbase.table.sanity.checks. Defaults to 10. Non-positive values disable the limit, in which
+      case the effective limit is 65536, the largest number of replicas representable in region
+      names.
+    </description>
+  </property>
+  <property>
     <name>hbase.http.filter.initializers</name>
     <value>org.apache.hadoop.hbase.http.lib.StaticUserWebFilter</value>
     <description>
