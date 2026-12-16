@@ -100,8 +100,8 @@ final class AsyncRegionLocationCache {
   }
 
   /**
-   * Add a single replica location to the cache, updating only its replica slot when the same
-   * region is already cached so other cached replicas are preserved. Delegates to
+   * Add a single replica location to the cache, updating only its replica slot when the same region
+   * is already cached so other cached replicas are preserved. Delegates to
    * {@link #add(RegionLocations)} when inserting or replacing an entry.
    * @param loc the location to cache
    * @return the resulting cached locations for the region
