@@ -22,14 +22,20 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import org.apache.hadoop.fs.FileStatus;
+import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.InvalidFamilyOperationException;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.TableNotFoundException;
+import org.apache.hadoop.hbase.mob.MobUtils;
 import org.apache.hadoop.hbase.regionserver.HRegion;
 import org.apache.hadoop.hbase.regionserver.NoSuchColumnFamilyException;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionConfiguration;
@@ -157,12 +163,45 @@ public class TestAsyncAdminMobCompaction {
     assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
   }
 
+  private Set<String> listMobFiles() throws IOException {
+    Path mobFamilyDir = MobUtils.getMobFamilyPath(TEST_UTIL.getConfiguration(), tableName,
+      Bytes.toString(MOB_FAMILY));
+    Set<String> names = new HashSet<>();
+    for (FileStatus status : TEST_UTIL.getTestFileSystem().listStatus(mobFamilyDir)) {
+      names.add(status.getPath().getName());
+    }
+    return names;
+  }
+
+  private void waitForNoCompaction() throws Exception {
+    TEST_UTIL.waitFor(60000,
+      () -> ASYNC_CONN.getAdmin().getCompactionState(tableName).get() == CompactionState.NONE);
+  }
+
+  /**
+   * A minor compaction requested with {@link CompactType#MOB} is accepted, and is an ordinary minor
+   * compaction of the MOB-enabled families. It does not rewrite MOB files. Only a major compaction
+   * does that.
+   */
   @Test
   public void testMinorCompact() throws Exception {
     createTable(true);
-    // Verify minor MOB compaction requests are accepted by region servers.
-    ASYNC_CONN.getAdmin().compact(tableName, CompactType.MOB).get();
-    ASYNC_CONN.getAdmin().compact(tableName, MOB_FAMILY, CompactType.MOB).get();
+    loadAndFlush(MOB_FAMILY, NORMAL_FAMILY);
+    Set<String> mobFiles = listMobFiles();
+    assertEquals(FLUSHES, mobFiles.size());
+
+    AsyncAdmin admin = ASYNC_CONN.getAdmin();
+    admin.compact(tableName, CompactType.MOB).get();
+    admin.compact(tableName, MOB_FAMILY, CompactType.MOB).get();
+    waitForNoCompaction();
+    assertEquals(mobFiles, listMobFiles());
+    assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
+
+    // A major compaction of the same table writes a new MOB file. The files it replaces stay
+    // until the MOB file cleaner removes them.
+    admin.majorCompact(tableName, CompactType.MOB).get();
+    TEST_UTIL.waitFor(60000, () -> !mobFiles.containsAll(listMobFiles()));
+    assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
   }
 
   private static void assertFailsWith(Class<? extends Throwable> expected,
