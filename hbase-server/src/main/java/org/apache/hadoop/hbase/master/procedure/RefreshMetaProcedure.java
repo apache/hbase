@@ -60,6 +60,7 @@ import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.com.google.common.collect.Lists;
 
+import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.RefreshMetaState;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProcedureProtos.RefreshMetaStateData;
 
@@ -76,17 +77,32 @@ public class RefreshMetaProcedure extends AbstractStateMachineTableProcedure<Ref
   private List<RegionInfo> newlyAddedRegions;
   private List<TableName> deletedTables;
 
+  /**
+   * The meta table name of the cluster being refreshed. The scheduler calls {@link #getTableName()}
+   * without a {@link MasterProcedureEnv}, so the name is resolved at construction and persisted
+   * with the procedure state, so that this procedure locks the same table queue as every other
+   * procedure on this cluster's meta table.
+   */
+  private TableName metaTableName;
+
+  /**
+   * Used by the procedure framework when reloading the procedure from the procedure store.
+   * {@link #deserializeStateData(ProcedureStateSerializer)} then restores the meta table name.
+   */
+  @SuppressWarnings("deprecation")
   public RefreshMetaProcedure() {
     super();
+    this.metaTableName = TableName.META_TABLE_NAME;
   }
 
   public RefreshMetaProcedure(MasterProcedureEnv env) {
     super(env);
+    this.metaTableName = env.getMetaTableName();
   }
 
   @Override
   public TableName getTableName() {
-    return TableName.META_TABLE_NAME;
+    return metaTableName;
   }
 
   @Override
@@ -116,7 +132,7 @@ public class RefreshMetaProcedure extends AbstractStateMachineTableProcedure<Ref
   }
 
   private Flow executeInit(MasterProcedureEnv env) throws IOException {
-    LOG.trace("Getting current regions from {} table", TableName.META_TABLE_NAME);
+    LOG.trace("Getting current regions from {} table", metaTableName);
     try {
       currentRegions = getCurrentRegions(env.getMasterServices().getConnection());
       LOG.info("Found {} current regions in meta table", currentRegions.size());
@@ -467,14 +483,17 @@ public class RefreshMetaProcedure extends AbstractStateMachineTableProcedure<Ref
 
   @Override
   protected void serializeStateData(ProcedureStateSerializer serializer) throws IOException {
-    // For now, we'll use a simple approach since we do not need to store any state data
-    RefreshMetaStateData.Builder builder = RefreshMetaStateData.newBuilder();
-    serializer.serialize(builder.build());
+    serializer.serialize(RefreshMetaStateData.newBuilder()
+      .setTableName(ProtobufUtil.toProtoTableName(metaTableName)).build());
   }
 
   @Override
   protected void deserializeStateData(ProcedureStateSerializer serializer) throws IOException {
-    // For now, we'll use a simple approach since we do not need to store any state data
-    serializer.deserialize(RefreshMetaStateData.class);
+    RefreshMetaStateData data = serializer.deserialize(RefreshMetaStateData.class);
+    // Absent when written by a version that did not persist it. Such a version only ever refreshed
+    // the meta table under the static name, so keep the default set by the no-arg constructor.
+    if (data.hasTableName()) {
+      metaTableName = ProtobufUtil.toTableName(data.getTableName());
+    }
   }
 }
