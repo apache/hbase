@@ -37,7 +37,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 @InterfaceAudience.Private
 public class BoundedCompletionService<V> {
   private final Executor executor;
-  private final List<Future<V>> tasks; // alls the tasks
+  private final List<Future<V>> tasks; // all the tasks
   private final BlockingQueue<Future<V>> completed; // all the tasks that are completed
 
   class QueueingFuture extends FutureTask<V> {

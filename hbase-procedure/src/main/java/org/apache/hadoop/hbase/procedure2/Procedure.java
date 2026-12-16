@@ -158,7 +158,7 @@ public abstract class Procedure<TEnvironment> implements Comparable<Procedure<TE
    * <p>
    * </p>
    * Bypassing a procedure is not like aborting. Aborting a procedure will trigger a rollback. And
-   * since the {@link #abort(Object)} method is overrideable Some procedures may have chosen to
+   * since the {@link #abort(Object)} method is overridable Some procedures may have chosen to
    * ignore the aborting.
    */
   private volatile boolean bypass = false;
@@ -294,9 +294,9 @@ public abstract class Procedure<TEnvironment> implements Comparable<Procedure<TE
    * <li>LOCK_ACQUIRED should be returned when the proc has the lock and the proc is ready to
    * execute.</li>
    * <li>LOCK_YIELD_WAIT should be returned when the proc has not the lock and the framework should
-   * take care of readding the procedure back to the runnable set for retry</li>
+   * take care of re-adding the procedure back to the runnable set for retry</li>
    * <li>LOCK_EVENT_WAIT should be returned when the proc has not the lock and someone will take
-   * care of readding the procedure back to the runnable set when the lock is available.</li>
+   * care of re-adding the procedure back to the runnable set when the lock is available.</li>
    * </ul>
    * @return the lock state as described above.
    */
@@ -357,7 +357,7 @@ public abstract class Procedure<TEnvironment> implements Comparable<Procedure<TE
 
   /**
    * Called after we call the execute method of this procedure, and also after we initialize all the
-   * sub procedures and persist the the state if persistence is needed.
+   * sub procedures and persist the state if persistence is needed.
    * <p>
    * This is for doing some hooks after we initialize the sub procedures. See HBASE-29259 for more
    * details on why we can not release the region lock inside the execute method.

@@ -36,7 +36,7 @@ public class DeleteDataFilesAction extends Action {
   private final float chance;
 
   /**
-   * Delets HFiles with a certain chance
+   * Deletes HFiles with a certain chance
    * @param chance chance to delete any give data file (0.5 => 50%)
    */
   public DeleteDataFilesAction(float chance) {

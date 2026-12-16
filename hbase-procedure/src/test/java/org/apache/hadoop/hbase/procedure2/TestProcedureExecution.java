@@ -142,7 +142,7 @@ public class TestProcedureExecution {
     Procedure<Void> rootProc = new TestSequentialProcedure("rootProc", state, subProc1);
     long rootId = ProcedureTestingUtility.submitAndWait(procExecutor, rootProc);
 
-    // subProc1 has a "null" subprocedure which is catched as InvalidArgument
+    // subProc1 has a "null" subprocedure which is caught as InvalidArgument
     // failed state with 2 execute and 2 rollback
     LOG.info(Objects.toString(state));
     Procedure<?> result = procExecutor.getResult(rootId);

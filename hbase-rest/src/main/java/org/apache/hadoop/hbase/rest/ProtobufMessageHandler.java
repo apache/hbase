@@ -38,7 +38,7 @@ public interface ProtobufMessageHandler {
   // we need to adjust this accordingly. We should also revisit this when Jetty is upgraded.
   int BUFFER_SIZE = 8 * 1024;
 
-  /** Writes the protobuf represention of the model to os */
+  /** Writes the protobuf representation of the model to os */
   default void writeProtobufOutput(OutputStream os) throws IOException {
     // Creating an explicit CodedOutputStream for the following reasons :
     // 1. This avoids the cost of pre-computing the message size
@@ -49,7 +49,7 @@ public interface ProtobufMessageHandler {
   }
 
   /**
-   * Returns the protobuf represention of the model in a byte array. Use
+   * Returns the protobuf representation of the model in a byte array. Use
    * {@link org.apache.hadoop.hbase.rest.ProtobufMessageHandler#writeProtobufOutput(OutputStream)}
    * for better performance
    * @return the protobuf encoded object in a byte array

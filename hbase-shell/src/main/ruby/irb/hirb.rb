@@ -45,7 +45,7 @@ module IRB
       f = File.open(devnull, 'w')
       $stdout = f
       # This is a workaround for the jruby issue 1372.
-      # The stderr is an input to stty to re-adjust the terminal for the error('stdin isnt a terminal')
+      # The stderr is an input to stty to re-adjust the terminal for the error('stdin isn't a terminal')
       # in case the command is piped with hbase shell(eg - >echo 'list' | bin/hbase shell)
       if $stdin.tty?
         `stty icrnl <&2`

@@ -83,7 +83,7 @@ public interface Table extends Closeable {
    * <p>
    * This will return true if the Get matches one or more keys, false if not.
    * <p>
-   * This is a server-side call so it prevents any data from being transfered to the client.
+   * This is a server-side call so it prevents any data from being transferred to the client.
    * @param get the Get
    * @return true if the specified Get matches one or more keys, false if not
    * @throws IOException e
@@ -254,7 +254,7 @@ public interface Table extends Closeable {
   /**
    * Batch Deletes the specified cells/rows from the table.
    * <p>
-   * If a specified row does not exist, {@link Delete} will report as though sucessful delete; no
+   * If a specified row does not exist, {@link Delete} will report as though successful delete; no
    * exception will be thrown. If there are any failures even after retries, a
    * {@link RetriesExhaustedWithDetailsException} will be thrown.
    * RetriesExhaustedWithDetailsException contains lists of failed {@link Delete}s and corresponding
@@ -307,7 +307,7 @@ public interface Table extends Closeable {
   interface CheckAndMutateBuilder {
 
     /**
-     * Specify a column qualifer
+     * Specify a column qualifier
      * @param qualifier column qualifier to check.
      */
     CheckAndMutateBuilder qualifier(byte[] qualifier);

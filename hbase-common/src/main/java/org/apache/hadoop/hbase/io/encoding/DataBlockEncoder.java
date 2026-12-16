@@ -143,8 +143,8 @@ public interface DataBlockEncoder {
     /**
      * Moves the seeker position within the current block to:
      * <ul>
-     * <li>the last key that that is less than or equal to the given key if <code>seekBefore</code>
-     * is false</li>
+     * <li>the last key that is less than or equal to the given key if <code>seekBefore</code> is
+     * false</li>
      * <li>the last key that is strictly less than the given key if <code>
      * seekBefore</code> is true. The caller is responsible for loading the previous block if the
      * requested key turns out to be the first key of the current block.</li>

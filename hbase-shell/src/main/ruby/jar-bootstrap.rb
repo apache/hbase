@@ -23,7 +23,7 @@
 # In noninteractive mode, runs commands from stdin until completion or an error.
 # On success will exit with status 0, on any problem will exit non-zero. Callers
 # should only rely on "not equal to 0", because the current error exit code of 1
-# will likely be updated to diffentiate e.g. invalid commands, incorrect args,
+# will likely be updated to differentiate e.g. invalid commands, incorrect args,
 # permissions, etc.
 
 # TODO: Interrupt a table creation or a connection to a bad master.  Currently

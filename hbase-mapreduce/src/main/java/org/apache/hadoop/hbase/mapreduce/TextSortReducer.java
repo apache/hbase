@@ -54,7 +54,7 @@ public class TextSortReducer
   /** Timestamp for all inserted rows */
   private long ts;
 
-  /** Column seperator */
+  /** Column separator */
   private String separator;
 
   /** Should skip bad lines */

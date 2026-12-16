@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
 import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
 
 /**
- * View to an on-disk Backup Image FileSytem Provides the set of methods necessary to interact with
+ * View to an on-disk Backup Image FileSystem Provides the set of methods necessary to interact with
  * the on-disk Backup Image data.
  */
 @InterfaceAudience.Private

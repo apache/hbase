@@ -1058,7 +1058,7 @@ public final class HConstants {
   /**
    * If this parameter is set to true, then hbase will read data and then verify checksums. Checksum
    * verification inside hdfs will be switched off. However, if the hbase-checksum verification
-   * fails, then it will switch back to using hdfs checksums for verifiying data that is being read
+   * fails, then it will switch back to using hdfs checksums for verifying data that is being read
    * from storage. If this parameter is set to false, then hbase will not verify any checksums,
    * instead it will depend on checksum verification being done in the hdfs client.
    */

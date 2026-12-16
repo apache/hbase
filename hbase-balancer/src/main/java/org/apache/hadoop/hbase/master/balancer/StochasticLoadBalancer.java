@@ -80,7 +80,7 @@ import org.apache.hbase.thirdparty.com.google.common.base.Suppliers;
  * <li>hbase.master.balancer.stochastic.storefileSizeCost</li>
  * </ul>
  * <p>
- * You can also add custom Cost function by setting the the following configuration value:
+ * You can also add custom Cost function by setting the following configuration value:
  * </p>
  * <ul>
  * <li>hbase.master.balancer.stochastic.additionalCostFunctions</li>
@@ -146,7 +146,7 @@ public class StochasticLoadBalancer extends BaseLoadBalancer {
 
   protected List<CostFunction> costFunctions; // FindBugs: Wants this protected;
                                               // IS2_INCONSISTENT_SYNC
-  // To save currently configed sum of multiplier. Defaulted at 1 for cases that carry high cost
+  // To save currently configured sum of multiplier. Defaulted at 1 for cases that carry high cost
   private float sumMultiplier;
   // to save and report costs to JMX
   private double curOverallCost = 0d;

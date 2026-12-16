@@ -64,7 +64,7 @@ public class TestLRUDictionary {
   @Test
   public void testPassingSameArrayToAddEntry() {
     // Add random predefined byte array, in this case a random byte array from
-    // HConstants. Assert that when we add, we get new index. Thats how it
+    // HConstants. Assert that when we add, we get new index. That's how it
     // works.
     int len = HConstants.CATALOG_FAMILY.length;
     int index = testee.addEntry(HConstants.CATALOG_FAMILY, 0, len);

@@ -49,7 +49,7 @@ public class TestTagBuilder {
     TagBuilder builder = TagBuilderFactory.create();
     builder.setTagValue(Bytes.toBytes(arrayValue));
     try {
-      // Dont set type for the tag.
+      // Don't set type for the tag.
       builder.build();
       fail("Shouldn't have come here.");
     } catch (IllegalArgumentException iae) {

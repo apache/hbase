@@ -556,7 +556,7 @@ public class AggregationClient implements Closeable {
    * This is the client side interface/handle for calling the average method for a given cf-cq
    * combination. It was necessary to add one more call stack as its return type should be a decimal
    * value, irrespective of what columninterpreter says. So, this methods collects the necessary
-   * parameters to compute the average and returs the double value.
+   * parameters to compute the average and returns the double value.
    * @param tableName the name of the table to scan
    * @param ci        the user's ColumnInterpreter implementation
    * @param scan      the HBase scan object to use to read data from HBase
@@ -575,7 +575,7 @@ public class AggregationClient implements Closeable {
    * This is the client side interface/handle for calling the average method for a given cf-cq
    * combination. It was necessary to add one more call stack as its return type should be a decimal
    * value, irrespective of what columninterpreter says. So, this methods collects the necessary
-   * parameters to compute the average and returs the double value.
+   * parameters to compute the average and returns the double value.
    * @param table table to scan.
    * @param ci    the user's ColumnInterpreter implementation
    * @param scan  the HBase scan object to use to read data from HBase

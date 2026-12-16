@@ -108,7 +108,7 @@ public class LockAndQueue implements LockStatus {
   // try/release Shared/Exclusive lock
   // ======================================================================
 
-  /** Returns whether we have succesfully acquired the shared lock. */
+  /** Returns whether we have successfully acquired the shared lock. */
   public boolean trySharedLock(Procedure<?> proc) {
     if (hasExclusiveLock() && !hasLockAccess(proc)) {
       return false;
@@ -151,7 +151,7 @@ public class LockAndQueue implements LockStatus {
     // it could happen that the xlock is released but there are still some procs holding the shared
     // lock.
     // In HBase, this could happen when a proc which holdLock is false and schedules sub procs which
-    // acquire the shared lock on the same lock. This is because we will schedule the sub proces
+    // acquire the shared lock on the same lock. This is because we will schedule the sub procs
     // before releasing the lock, so the sub procs could call acquire lock before we releasing the
     // xlock.
     return sharedLock == 0;

@@ -23,7 +23,7 @@
 
 """
 This script uses Jenkins REST api to collect test result(s) of given build/builds and generates
-flakyness data about unittests.
+flakiness data about unittests.
 Print help: report-flakies.py -h
 """
 
@@ -233,7 +233,7 @@ for url_max_build in expanded_urls:
             if is_bad:
                 test_result['bad_count'] += 1
 
-    # Calculate flakyness % and successful builds for each test. Also sort build ids.
+    # Calculate flakiness % and successful builds for each test. Also sort build ids.
     for bad_test, test_result in test_to_build_ids.items():
         test_result['flakyness'] = test_result['bad_count'] * 100.0 / len(test_result['all'])
         test_result['success'] = (test_result['all'].difference(
@@ -252,7 +252,7 @@ for url_max_build in expanded_urls:
           all_flaky_results[bad_test]['flakyness'] < test_result['flakyness']:
             all_flaky_results[bad_test]['flakyness'] = test_result['flakyness']
 
-    # Sort tests in descending order by flakyness.
+    # Sort tests in descending order by flakiness.
     sorted_test_to_build_ids = OrderedDict(
         sorted(iter(test_to_build_ids.items()), key=lambda x: x[1]['flakyness'], reverse=True))
     url_to_bad_test_results[url] = sorted_test_to_build_ids
@@ -260,7 +260,7 @@ for url_max_build in expanded_urls:
     if len(sorted_test_to_build_ids) > 0:
         print("URL: {}".format(url))
         print("{:>60}  {:10}  {:25}  {}".format(
-            "Test Name", "Total Runs", "Bad Runs(failed/timeout/hanging)", "Flakyness"))
+            "Test Name", "Total Runs", "Bad Runs(failed/timeout/hanging)", "Flakiness"))
         for bad_test in sorted_test_to_build_ids:
             test_status = sorted_test_to_build_ids[bad_test]
             print("{:>60}  {:10}  {:7} ( {:4} / {:5} / {:5} )  {:2.0f}%".format(

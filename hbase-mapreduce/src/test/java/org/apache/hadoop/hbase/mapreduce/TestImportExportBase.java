@@ -425,7 +425,7 @@ public class TestImportExportBase {
     try {
       Result.compareResults(exportedTResult, importedTResult);
     } catch (Throwable e) {
-      fail("Original and imported tables data comparision failed with error:" + e.getMessage());
+      fail("Original and imported tables data comparison failed with error:" + e.getMessage());
     } finally {
       exportT.close();
       importT.close();

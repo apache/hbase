@@ -232,7 +232,7 @@ public abstract class ZKNodeTracker extends ZKListener {
 
   /**
    * Checks if the baseznode set as per the property 'zookeeper.znode.parent' exists.
-   * @return true if baseznode exists. false if doesnot exists.
+   * @return true if baseznode exists. false if does not exists.
    */
   public boolean checkIfBaseNodeAvailable() {
     try {
