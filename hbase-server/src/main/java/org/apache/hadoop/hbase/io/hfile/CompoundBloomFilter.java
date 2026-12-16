@@ -40,8 +40,8 @@ import org.apache.yetus.audience.InterfaceAudience;
 public class CompoundBloomFilter extends CompoundBloomFilterBase implements BloomFilter {
 
   /**
-   * Sanity ceiling on the hash function count read from Bloom filter metadata, well above any
-   * count produced by valid error rate configurations.
+   * Sanity ceiling on the hash function count read from Bloom filter metadata, well above any count
+   * produced by valid error rate configurations.
    */
   static final int MAX_HASH_COUNT = 1024;
 
