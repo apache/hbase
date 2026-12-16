@@ -21,12 +21,14 @@ import static org.apache.hadoop.hbase.IntegrationTestingUtility.createPreSplitLo
 import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONF_CONTINUOUS_BACKUP_WAL_DIR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -396,8 +398,15 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     client.mergeBackups(backupIds);
   }
 
+  /**
+   * Deletes the given backups and verifies each one was deleted. Incremental backups that are
+   * deleted because they depend on a deleted full backup are not included in the count returned by
+   * {@link BackupAdmin#deleteBackups(String[])}.
+   */
   private void delete(String[] backupIds, BackupAdmin client) throws IOException {
-    client.deleteBackups(backupIds);
+    int numDeleted = client.deleteBackups(backupIds);
+    assertEquals(backupIds.length, numDeleted,
+      "Expected to delete backups " + Arrays.toString(backupIds));
   }
 
   /**
@@ -673,7 +682,8 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
   }
 
   /**
-   * Verifies zero backups in the list of backup IDs exist on the filesystem.
+   * Verifies zero backups in the list of backup IDs exist. See
+   * {@link #verifyBackupDoesNotExist(String)}.
    */
   private void verifyNoBackupsExist(List<String> backupIds) throws IOException {
     for (String backupId : backupIds) {
@@ -686,9 +696,15 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
       "Backup " + backupId + " should exist inside of " + backupRootDir);
   }
 
+  /**
+   * Verifies a backup no longer exists on the filesystem and has no entry in the backup system
+   * table.
+   */
   private void verifyBackupDoesNotExist(String backupId) throws IOException {
     assertFalse(fs.exists(new Path(backupRootDir, backupId)),
       "Backup " + backupId + " should not exist inside of " + backupRootDir);
+    assertNull(getBackupInfo(backupId),
+      "Backup " + backupId + " should not be in the backup system table");
   }
 
   @Override
