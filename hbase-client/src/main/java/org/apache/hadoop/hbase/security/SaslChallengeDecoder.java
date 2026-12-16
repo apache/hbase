@@ -58,9 +58,8 @@ public class SaslChallengeDecoder extends ByteToMessageDecoder {
   }
 
   /**
-   * Validates the length prefix of a SASL error string field against the {@code WritableUtils}
-   * wire format, where {@code -1} represents {@code null} and {@code 0} represents an empty
-   * string.
+   * Validates the length prefix of a SASL error string field against the {@code WritableUtils} wire
+   * format, where {@code -1} represents {@code null} and {@code 0} represents an empty string.
    */
   private static int checkErrorFieldLength(int len, String field) throws IOException {
     if (len < -1) {
