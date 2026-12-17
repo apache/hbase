@@ -2118,6 +2118,15 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
     return future;
   }
 
+  /**
+   * Computes the upper bound (in milliseconds) on the backoff interval between master operation
+   * polls by spreading {@code expectedTimeout} across the configured attempts, clamping to at least
+   * one attempt so no retry configurations do not divide by zero.
+   */
+  private long getMaxPollingPauseTime(long expectedTimeout) {
+    return expectedTimeout / Math.max(1, maxAttempts);
+  }
+
   // This is for keeping compatibility with old implementation.
   // If there is a procId field in the response, then the snapshot will be operated with a
   // SnapshotProcedure, otherwise the snapshot will be coordinated by zk.
@@ -2132,7 +2141,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
         int tries = 0;
         long startTime = EnvironmentEdgeManager.currentTime();
         long endTime = startTime + expectedTimeout;
-        long maxPauseTime = expectedTimeout / maxAttempts;
+        long maxPauseTime = getMaxPollingPauseTime(expectedTimeout);
 
         @Override
         public void run(Timeout timeout) throws Exception {
@@ -2504,7 +2513,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
           int tries = 0;
           long startTime = EnvironmentEdgeManager.currentTime();
           long endTime = startTime + expectedTimeout;
-          long maxPauseTime = expectedTimeout / maxAttempts;
+          long maxPauseTime = getMaxPollingPauseTime(expectedTimeout);
 
           @Override
           public void run(Timeout timeout) throws Exception {
@@ -2522,7 +2531,7 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
                     ConnectionUtils.getPauseTime(TimeUnit.NANOSECONDS.toMillis(pauseNs), ++tries);
                   pauseTime = Math.min(pauseTime, maxPauseTime);
                   AsyncConnectionImpl.RETRY_TIMER.newTimeout(this, pauseTime,
-                    TimeUnit.MICROSECONDS);
+                    TimeUnit.MILLISECONDS);
                 }
               });
             } else {
