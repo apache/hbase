@@ -21,11 +21,14 @@ import static org.apache.hadoop.hbase.HBaseTestingUtil.START_KEY;
 import static org.apache.hadoop.hbase.HBaseTestingUtil.fam1;
 import static org.apache.hadoop.hbase.regionserver.HStoreFile.BULKLOAD_TIME_KEY;
 import static org.apache.hadoop.hbase.regionserver.HStoreFile.MOB_CELLS_COUNT;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +50,7 @@ import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptorBuilder;
 import org.apache.hadoop.hbase.client.Delete;
 import org.apache.hadoop.hbase.client.Durability;
+import org.apache.hadoop.hbase.client.Get;
 import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.RegionInfoBuilder;
@@ -271,6 +275,29 @@ public class TestMobStoreCompaction {
   }
 
   @TestTemplate
+  public void testMobCompactionWithMissingTimeRange() throws Exception {
+    init(new Configuration(UTIL.getConfiguration()), 300);
+    byte[] dummyData = makeDummyData(600);
+    Path basedir = new Path(CommonFSUtils.getRootDir(conf),
+      tableDescriptor.getTableName().getNameAsString());
+    List<Pair<byte[], String>> hfiles = new ArrayList<>();
+    for (int i = 0; i < compactionThreshold; i++) {
+      Path path = new Path(basedir, UUID.randomUUID().toString().replace("-", ""));
+      hfiles.add(Pair.newPair(COLUMN_FAMILY, path.toString()));
+      createHFile(path, i, dummyData, i != 0);
+    }
+
+    region.bulkLoadHFiles(hfiles, true, null);
+    assertEquals(compactionThreshold, countStoreFiles());
+    IOException error = assertThrows(IOException.class, () -> region.compactStores());
+    assertTrue(error.getCause() instanceof IOException);
+    assertTrue(error.getCause().getMessage().contains("unknown latest timestamp"));
+    assertEquals(compactionThreshold, countStoreFiles());
+    assertEquals(0, countMobFiles());
+    assertEquals(compactionThreshold, UTIL.countRows(region));
+  }
+
+  @TestTemplate
   public void testMajorCompactionAfterDelete() throws Exception {
     init(UTIL.getConfiguration(), 100);
     byte[] dummyData = makeDummyData(200); // larger than mob threshold
@@ -299,6 +326,51 @@ public class TestMobStoreCompaction {
     // region.compactStores();
     region.compact(true);
     assertEquals(1, countStoreFiles(), "After compaction: store files");
+  }
+
+  @TestTemplate
+  public void testCompactionUsesLatestTimestampForMobFile() throws Exception {
+    init(new Configuration(UTIL.getConfiguration()), 100);
+    long newestTimestamp = EnvironmentEdgeManager.currentTime();
+    long olderTimestamp = newestTimestamp - 2 * 24 * 60 * 60 * 1000L;
+    byte[] value = makeDummyData(200);
+    byte[] newestRow = Bytes.add(STARTROW, Bytes.toBytes(0));
+    byte[] qualifier = Bytes.toBytes("colX");
+
+    region.put(new Put(newestRow).addColumn(COLUMN_FAMILY, qualifier, newestTimestamp, value));
+    region.flush(true);
+    region.put(new Put(Bytes.add(STARTROW, Bytes.toBytes(1)))
+      .addColumn(COLUMN_FAMILY, qualifier, olderTimestamp, value));
+    region.flush(true);
+
+    HStore store = region.getStore(COLUMN_FAMILY);
+    store.triggerMajorCompaction();
+    Optional<CompactionContext> context = store.requestCompaction(HStore.PRIORITY_USER,
+      CompactionLifeCycleTracker.DUMMY, User.getCurrent());
+    assertTrue(context.isPresent());
+    assertTrue(region.compact(context.get(), store, NoLimitThroughputController.INSTANCE,
+      User.getCurrent()));
+    assertEquals(1, countStoreFiles());
+
+    Scan scan = new Scan().withStartRow(newestRow).withStopRow(newestRow, true);
+    scan.setAttribute(MobConstants.MOB_SCAN_RAW, Bytes.toBytes(true));
+    List<ExtendedCell> cells = new ArrayList<>();
+    try (InternalScanner scanner = region.getScanner(scan)) {
+      scanner.next(cells);
+    }
+    assertEquals(1, cells.size());
+    String mobFileName = MobUtils.getMobFileName(cells.get(0));
+    assertEquals(MobUtils.formatDate(new Date(newestTimestamp)),
+      MobFileName.getDateFromName(mobFileName));
+
+    ColumnFamilyDescriptor ttlFamily =
+      ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor).setTimeToLive(24 * 60 * 60).build();
+    MobUtils.cleanExpiredMobFiles(fs, conf, tableDescriptor, ttlFamily,
+      newestTimestamp + 12 * 60 * 60 * 1000L);
+    Path mobFile = new Path(MobUtils.getMobFamilyPath(conf, tableDescriptor.getTableName(),
+      familyDescriptor.getNameAsString()), mobFileName);
+    assertTrue(fs.exists(mobFile));
+    assertArrayEquals(value, region.get(new Get(newestRow)).getValue(COLUMN_FAMILY, qualifier));
   }
 
   private int countStoreFiles() throws IOException {
@@ -357,6 +429,11 @@ public class TestMobStoreCompaction {
    * Create an HFile with the given number of bytes
    */
   private void createHFile(Path path, int rowIdx, byte[] dummyData) throws IOException {
+    createHFile(path, rowIdx, dummyData, true);
+  }
+
+  private void createHFile(Path path, int rowIdx, byte[] dummyData, boolean includeTimeRange)
+    throws IOException {
     HFileContext meta = new HFileContextBuilder().build();
     HFile.Writer writer = HFile.getWriterFactory(conf, new CacheConfig(conf)).withPath(fs, path)
       .withFileContext(meta).create();
@@ -367,6 +444,9 @@ public class TestMobStoreCompaction {
       writer.append(kv);
     } finally {
       writer.appendFileInfo(BULKLOAD_TIME_KEY, Bytes.toBytes(EnvironmentEdgeManager.currentTime()));
+      if (includeTimeRange) {
+        writer.appendTrackedTimestampsToMetadata();
+      }
       writer.close();
     }
   }

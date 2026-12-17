@@ -36,6 +36,7 @@ import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.ExtendedCell;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.KeyValueUtil;
 import org.apache.hadoop.hbase.PrivateCellUtil;
@@ -617,14 +618,16 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
       // released. (HBASE-22582)
       ((ShipperListener) writer).beforeShipped();
       throughputController.finish(compactionName);
-      if (!finished && mobFileWriter != null) {
+      if (!finished) {
         // Remove all MOB references because compaction failed
         clearThreadLocals();
-        // Abort writer
-        LOG.debug("Aborting writer for {} because of a compaction failure, Store {}",
-          mobFileWriter.getPath(), getStoreInfo());
-        abortWriter(mobFileWriter);
-        deleteCommittedMobFiles(committedMobWriterFileNames);
+        if (mobFileWriter != null) {
+          // Abort writer
+          LOG.debug("Aborting writer for {} because of a compaction failure, Store {}",
+            mobFileWriter.getPath(), getStoreInfo());
+          abortWriter(mobFileWriter);
+          deleteCommittedMobFiles(committedMobWriterFileNames);
+        }
       }
     }
 
@@ -651,6 +654,10 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
 
   private StoreFileWriter newMobWriter(FileDetails fd, boolean major,
     Consumer<Path> writerCreationTracker) throws IOException {
+    if (fd.latestPutTs == HConstants.LATEST_TIMESTAMP) {
+      throw new IOException("Cannot create MOB file with an unknown latest timestamp for "
+        + getStoreInfo());
+    }
     try {
       StoreFileWriter mobFileWriter = mobStore.getStoreEngine().requireWritingToTmpDirFirst()
         ? mobStore.createWriterInTmp(new Date(fd.latestPutTs), fd.maxKeyCount,
