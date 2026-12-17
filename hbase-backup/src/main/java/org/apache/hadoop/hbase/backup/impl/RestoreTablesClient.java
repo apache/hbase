@@ -260,6 +260,11 @@ public class RestoreTablesClient {
     Path rootPath = new Path(backupRootDir);
     BackupManifest manifest = HBackupFileSystem.getManifest(conf, rootPath, backupId);
 
+    for (TableName sourceTable : sTableArray) {
+      if (!manifest.getBackupImage().hasTable(sourceTable)) {
+        throw new IOException("Table " + sourceTable + " is not in backup " + backupId);
+      }
+    }
     restore(manifest, sTableArray, tTableArray, isOverwrite, isKeepOriginalSplits);
   }
 }

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.TreeMap;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
@@ -58,6 +59,9 @@ import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.client.ConnectionFactory;
 import org.apache.hadoop.hbase.client.Durability;
 import org.apache.hadoop.hbase.client.Put;
+import org.apache.hadoop.hbase.client.Result;
+import org.apache.hadoop.hbase.client.ResultScanner;
+import org.apache.hadoop.hbase.client.Scan;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
@@ -516,6 +520,35 @@ public class TestBackupBase {
 
   protected static BackupAdmin getBackupAdmin() throws IOException {
     return new BackupAdminImpl(TEST_UTIL.getConnection());
+  }
+
+  protected Map<String, String> restore(String root, String id, TableName name, String targetName)
+    throws IOException {
+    TableName target = TableName.valueOf(targetName);
+    try (BackupAdmin admin = getBackupAdmin()) {
+      admin.restore(BackupUtils.createRestoreRequest(root, id, false, new TableName[] { name },
+        new TableName[] { target }, false));
+    }
+    return scan(target);
+  }
+
+  protected void put(TableName name, String key) throws IOException {
+    try (Table table = TEST_UTIL.getConnection().getTable(name)) {
+      table.put(
+        new Put(Bytes.toBytes(key)).addColumn(famName, qualName, Bytes.toBytes("value-" + key)));
+    }
+  }
+
+  protected Map<String, String> scan(TableName name) throws IOException {
+    Map<String, String> rows = new TreeMap<>();
+    try (Table table = TEST_UTIL.getConnection().getTable(name);
+      ResultScanner scanner = table.getScanner(new Scan().addColumn(famName, qualName))) {
+      for (Result result : scanner) {
+        rows.put(Bytes.toString(result.getRow()),
+          Bytes.toString(result.getValue(famName, qualName)));
+      }
+    }
+    return rows;
   }
 
   /**
