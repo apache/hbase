@@ -36,6 +36,7 @@ import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -143,7 +144,9 @@ public class TestHFileReaderImpl {
     BucketCache bucketcache =
       new BucketCache("offheap", 128 * 1024 * 1024, 64 * 1024, bucketSizes, 5, 64 * 100, null);
 
-    HFile.Reader reader = HFile.createReader(fs, p, new CacheConfig(conf, bucketcache), true, conf);
+    HFile.Reader reader = HFile.createReader(fs, p,
+      new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketcache)), true,
+      conf);
 
     // warm cache
     HFileScanner scanner = reader.getScanner(conf, true, true);

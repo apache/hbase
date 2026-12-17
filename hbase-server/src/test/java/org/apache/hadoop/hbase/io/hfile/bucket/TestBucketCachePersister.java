@@ -41,6 +41,7 @@ import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.PrefetchExecutor;
 import org.apache.hadoop.hbase.io.hfile.RandomKeyValueUtil;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.regionserver.StoreFileWriter;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -101,7 +102,8 @@ public class TestBucketCachePersister {
     long bucketCachePersistInterval = 3000;
     Configuration conf = setupBucketCacheConfig(bucketCachePersistInterval);
     BucketCache bucketCache = setupBucketCache(conf, "testPrefetchPersistenceCrash");
-    CacheConfig cacheConf = new CacheConfig(conf, bucketCache);
+    CacheConfig cacheConf =
+      new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
     FileSystem fs = HFileSystem.get(conf);
     // Load Cache
     Path storeFile = writeStoreFile("TestPrefetch0", conf, cacheConf, fs);
@@ -119,7 +121,8 @@ public class TestBucketCachePersister {
     long bucketCachePersistInterval = Long.MAX_VALUE;
     Configuration conf = setupBucketCacheConfig(bucketCachePersistInterval);
     BucketCache bucketCache = setupBucketCache(conf, "testPrefetchPersistenceCrashNegative");
-    CacheConfig cacheConf = new CacheConfig(conf, bucketCache);
+    CacheConfig cacheConf =
+      new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
     FileSystem fs = HFileSystem.get(conf);
     // Load Cache
     Path storeFile = writeStoreFile("TestPrefetch2", conf, cacheConf, fs);
@@ -132,7 +135,8 @@ public class TestBucketCachePersister {
   public void testPrefetchListUponBlockEviction() throws Exception {
     Configuration conf = setupBucketCacheConfig(200);
     BucketCache bucketCache = setupBucketCache(conf, "testPrefetchListUponBlockEviction");
-    CacheConfig cacheConf = new CacheConfig(conf, bucketCache);
+    CacheConfig cacheConf =
+      new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
     FileSystem fs = HFileSystem.get(conf);
     // Load Blocks in cache
     Path storeFile = writeStoreFile("TestPrefetch3", conf, cacheConf, fs);
@@ -155,7 +159,8 @@ public class TestBucketCachePersister {
     Configuration conf = setupBucketCacheConfig(200);
     BucketCache bucketCache =
       setupBucketCache(conf, "testPrefetchBlockEvictionWhilePrefetchRunning");
-    CacheConfig cacheConf = new CacheConfig(conf, bucketCache);
+    CacheConfig cacheConf =
+      new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
     FileSystem fs = HFileSystem.get(conf);
     // Load Blocks in cache
     Path storeFile = writeStoreFile("TestPrefetch3", conf, cacheConf, fs);

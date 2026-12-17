@@ -44,9 +44,13 @@ public final class CacheEngines {
    */
   public static CacheEngine fromBlockCache(BlockCache blockCache) {
     Objects.requireNonNull(blockCache, "blockCache must not be null");
+    if (blockCache instanceof CacheEngine) {
+      return (CacheEngine) blockCache;
+    }
     if (blockCache instanceof ResizableBlockCache) {
       return new ResizableBlockCacheBackedCacheEngine((ResizableBlockCache) blockCache);
     }
     return new BlockCacheBackedCacheEngine(blockCache);
   }
+
 }

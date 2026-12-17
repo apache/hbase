@@ -145,12 +145,12 @@ public class TestHFileScannerImplReferenceCount {
     this.fs.delete(this.workDir, true);
   }
 
-  private void waitBucketCacheFlushed(BlockCache cache) throws InterruptedException {
-    assertTrue(cache instanceof CombinedBlockCache);
-    BlockCache[] blockCaches = cache.getBlockCaches();
-    assertEquals(blockCaches.length, 2);
-    assertTrue(blockCaches[1] instanceof BucketCache);
-    TestBucketCache.waitUntilAllFlushedToBucket((BucketCache) blockCaches[1]);
+  private void waitBucketCacheFlushed(CacheAccessService cache) throws InterruptedException {
+    assertTrue(CacheAccessServiceTestFactory.isCombinedBlockCacheEquivalent(cache));
+    assertTrue(cache.getEngine(CacheTier.L1).isPresent());
+    BucketCache bucketCache =
+      (BucketCache) CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.L2);
+    TestBucketCache.waitUntilAllFlushedToBucket(bucketCache);
   }
 
   private void writeHFile(Configuration conf, FileSystem fs, Path hfilePath, Algorithm compression,
@@ -184,9 +184,9 @@ public class TestHFileScannerImplReferenceCount {
     throws Exception {
     writeHFile(conf, fs, hfilePath, compression, encoding, CELL_COUNT);
     HFileBlock curBlock, prevBlock;
-    BlockCache defaultBC = BlockCacheFactory.createBlockCache(conf);
+    CacheAccessService defaultBC = CacheAccessServiceTestFactory.fromConfiguration(conf);
     CacheConfig cacheConfig = new CacheConfig(conf, null, defaultBC, allocator);
-    assertNotNull(defaultBC);
+    assertTrue(defaultBC.isCacheEnabled());
     assertTrue(cacheConfig.isCombinedBlockCache());
     HFile.Reader reader = HFile.createReader(fs, hfilePath, cacheConfig, true, conf);
     assertTrue(reader instanceof HFileReaderImpl);
@@ -267,9 +267,9 @@ public class TestHFileScannerImplReferenceCount {
   public void testSeekBefore() throws Exception {
     HFileBlock curBlock, prevBlock;
     writeHFile(conf, fs, hfilePath, Algorithm.NONE, DataBlockEncoding.NONE, CELL_COUNT);
-    BlockCache defaultBC = BlockCacheFactory.createBlockCache(conf);
+    CacheAccessService defaultBC = CacheAccessServiceTestFactory.fromConfiguration(conf);
     CacheConfig cacheConfig = new CacheConfig(conf, null, defaultBC, allocator);
-    assertNotNull(defaultBC);
+    assertTrue(defaultBC.isCacheEnabled());
     assertTrue(cacheConfig.isCombinedBlockCache());
     HFile.Reader reader = HFile.createReader(fs, hfilePath, cacheConfig, true, conf);
     assertTrue(reader instanceof HFileReaderImpl);
@@ -449,8 +449,8 @@ public class TestHFileScannerImplReferenceCount {
     writeHFile(conf, fs, hfilePath, Algorithm.NONE, DataBlockEncoding.NONE, CELL_COUNT);
     // Disable block cache.
     conf.setFloat(HFILE_BLOCK_CACHE_SIZE_KEY, 0.0f);
-    BlockCache defaultBC = BlockCacheFactory.createBlockCache(conf);
-    assertNull(defaultBC);
+    CacheAccessService defaultBC = CacheAccessServiceTestFactory.fromConfiguration(conf);
+    assertFalse(defaultBC.isCacheEnabled());
     CacheConfig cacheConfig = new CacheConfig(conf, null, defaultBC, allocator);
     assertFalse(cacheConfig.isCombinedBlockCache());
     HFile.Reader reader = HFile.createReader(fs, hfilePath, cacheConfig, true, conf);

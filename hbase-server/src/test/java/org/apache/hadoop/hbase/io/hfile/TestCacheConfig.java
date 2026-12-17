@@ -40,7 +40,6 @@ import org.apache.hadoop.hbase.io.ByteBuffAllocator;
 import org.apache.hadoop.hbase.io.hfile.BlockType.BlockCategory;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.io.hfile.cache.AdaptiveLruCachePlacementAdmissionPolicy;
-import org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheEngine;
@@ -51,7 +50,6 @@ import org.apache.hadoop.hbase.io.hfile.cache.NoOpCacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.ResizableCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.TinyLfuCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.TopologyBackedCacheAccessService;
-import org.apache.hadoop.hbase.io.hfile.cache.TopologyBackedCacheAccessServices;
 import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.testclassification.IOTests;
@@ -329,7 +327,7 @@ public class TestCacheConfig {
     assertInstanceOf(LruCacheEngine.class, l1);
     assertEquals(MemorySizeUtil.getOnHeapCacheSize(this.conf), l1.getMaxSize());
 
-    BlockCache l2 = CacheAccessServiceTestFactory.getSecondLevelBlockCache(service);
+    CacheEngine l2 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L2);
     assertInstanceOf(BucketCache.class, l2);
     assertEquals(bcSize, l2.getMaxSize() / (1024 * 1024));
   }
@@ -356,12 +354,8 @@ public class TestCacheConfig {
     assertEquals(lruExpectedSize, l1.getMaxSize());
 
     CacheEngine l2 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L2);
-    assertTrue(l2 instanceof BlockCacheBackedCacheEngine);
+    assertTrue(l2 instanceof BucketCache);
     assertEquals(bcExpectedSize, l2.getMaxSize());
-
-    BlockCache blockCache = CacheAccessServiceTestFactory.getSecondLevelBlockCache(service);
-    assertTrue(blockCache instanceof BucketCache);
-    assertEquals(bcExpectedSize, blockCache.getMaxSize());
   }
 
   @Test
@@ -371,7 +365,7 @@ public class TestCacheConfig {
     c.set(BlockCacheFactory.BUCKET_CACHE_BUCKETS_KEY, "256,512,1024,2048,4000,4096");
     c.setFloat(HConstants.BUCKET_CACHE_SIZE_KEY, 1024);
     try {
-      BlockCacheFactory.createBlockCache(c);
+      CacheAccessServiceTestFactory.fromConfiguration(c);
       fail("Should throw IllegalArgumentException when passing illegal value for bucket size");
     } catch (IllegalArgumentException e) {
     }
@@ -429,15 +423,15 @@ public class TestCacheConfig {
   }
 
   @Test
-  void testCacheAccessServiceBackedByBlockCacheWhenBlockCacheIsConfigured() {
+  void testCacheAccessServiceWhenCacheIsConfigured() {
     Configuration conf = this.conf;
-    BlockCache blockCache = BlockCacheFactory.createBlockCache(conf);
-    CacheConfig cacheConfig = new CacheConfig(conf, blockCache);
+    CacheAccessService cache = CacheAccessServiceTestFactory.fromConfiguration(conf);
+    CacheConfig cacheConfig = new CacheConfig(conf, cache);
 
     CacheAccessService service = cacheConfig.getCacheAccessService();
 
     assertInstanceOf(TopologyBackedCacheAccessService.class, service);
-    assertSame(blockCache, TopologyBackedCacheAccessServices.getBlockCache(service));
+    assertSame(cache, service);
   }
 
   @Test
@@ -485,9 +479,7 @@ public class TestCacheConfig {
 
       CacheEngine l2 = CacheAccessServiceTestFactory.getCacheEngine(service, CacheTier.L2);
 
-      assertInstanceOf(BlockCacheBackedCacheEngine.class, l2);
-      assertInstanceOf(BucketCache.class,
-        CacheAccessServiceTestFactory.getSecondLevelBlockCache(service));
+      assertInstanceOf(BucketCache.class, l2);
 
       ((ResizableCacheEngine) l1).setMaxSize(4 * 1024 * 1024);
 
@@ -537,19 +529,6 @@ public class TestCacheConfig {
       (TopologyBackedCacheAccessService) service;
     assertInstanceOf(AdaptiveLruCachePlacementAdmissionPolicy.class,
       topologyBackedService.getPolicy());
-  }
-
-  /**
-   * Verifies that the legacy BlockCache construction path continues to create
-   * LruAdaptiveBlockCache.
-   */
-  @Test
-  public void testLegacyAdaptiveLruBlockCacheConfigurationIsPreserved() {
-    this.conf.set(BlockCacheFactory.BLOCKCACHE_POLICY_KEY, "AdaptiveLRU");
-
-    BlockCache blockCache = BlockCacheFactory.createBlockCache(this.conf);
-
-    assertInstanceOf(LruAdaptiveBlockCache.class, blockCache);
   }
 
   /**

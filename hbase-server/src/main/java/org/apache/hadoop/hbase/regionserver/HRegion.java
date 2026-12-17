@@ -139,15 +139,11 @@ import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.HFileLink;
 import org.apache.hadoop.hbase.io.HeapSize;
 import org.apache.hadoop.hbase.io.TimeRange;
-import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
-import org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
-import org.apache.hadoop.hbase.io.hfile.cache.CacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
 import org.apache.hadoop.hbase.io.hfile.cache.NoOpCacheAccessService;
-import org.apache.hadoop.hbase.io.hfile.cache.TopologyBackedCacheAccessService;
 import org.apache.hadoop.hbase.ipc.CoprocessorRpcUtils;
 import org.apache.hadoop.hbase.ipc.RpcCall;
 import org.apache.hadoop.hbase.ipc.RpcServer;
@@ -1739,24 +1735,17 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   }
 
   /**
-   * Returns whether the cache uses a persistent BucketCache as L2 in the topology equivalent to
-   * legacy CombinedBlockCache. TODO: Fix this code once BucketCache is migrated to a CacheEngine
+   * Returns whether the cache access service uses a persistent BucketCache as L2.
    * @param cacheAccessService cache access service to inspect
    * @return {@code true} when the service uses a persistent BucketCache as L2
    */
   static boolean isPersistentBucketCacheL2(CacheAccessService cacheAccessService) {
-    if (!(cacheAccessService instanceof TopologyBackedCacheAccessService)) {
+    if (cacheAccessService == null) {
       return false;
     }
 
-    Optional<CacheEngine> l2 = cacheAccessService.getEngine(CacheTier.L2);
-    if (!l2.isPresent() || !(l2.get() instanceof BlockCacheBackedCacheEngine)) {
-      return false;
-    }
-
-    BlockCache blockCache = ((BlockCacheBackedCacheEngine) l2.get()).getBlockCache();
-    return blockCache instanceof BucketCache
-      && ((BucketCache) blockCache).isCachePersistenceEnabled();
+    return cacheAccessService.getEngine(CacheTier.L2).filter(BucketCache.class::isInstance)
+      .map(BucketCache.class::cast).map(BucketCache::isCachePersistenceEnabled).orElse(false);
   }
 
   /**

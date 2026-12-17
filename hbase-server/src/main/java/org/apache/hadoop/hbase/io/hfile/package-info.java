@@ -17,30 +17,49 @@
  */
 /**
  * Provides implementations of {@link org.apache.hadoop.hbase.io.hfile.HFile} and HFile
- * {@link org.apache.hadoop.hbase.io.hfile.BlockCache}.  Caches are configured (and instantiated)
- * by {@link org.apache.hadoop.hbase.io.hfile.CacheConfig}.  See head of the
- * {@link org.apache.hadoop.hbase.io.hfile.CacheConfig} class for constants that define
- * cache options and configuration keys to use setting cache options. Cache implementations
- * include the default, native on-heap {@link org.apache.hadoop.hbase.io.hfile.LruBlockCache} and a
- * {@link org.apache.hadoop.hbase.io.hfile.bucket.BucketCache} that has a bunch of deploy formats
- * including acting as a L2 for LruBlockCache -- when a block is evicted from LruBlockCache, it
- * goes to the BucketCache and when we search a block, we look in both places -- or, the
- * most common deploy type,
- * using {@link org.apache.hadoop.hbase.io.hfile.CombinedBlockCache}, BucketCache is used as
- * a host for data blocks with meta blocks in an instance of LruBlockCache.  BucketCache
- * can also be onheap, offheap, and file-backed.
- * 
- * <h1>Which BlockCache should I use?</h1>
- * By default LruBlockCache is on.  If you would like to cache more, and offheap (offheap
- * usually means less GC headache), try enabling BucketCache. Fetching will always
- * be slower when fetching from BucketCache but latencies tend to be less erratic over time
- * (roughly because GC is less). See Nick Dimiduk's
- * <a href="http://www.n10k.com/blog/blockcache-101/">BlockCache 101</a> for some numbers.
+ * block caching.
  *
- * <h1>Enabling {@link org.apache.hadoop.hbase.io.hfile.bucket.BucketCache}</h1>
+ * The pluggable cache architecture separates cache access, storage, topology, and
+ * placement/admission policy. HFile readers and writers access the cache through
+ * {@link org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService}, while
+ * {@link org.apache.hadoop.hbase.io.hfile.cache.CacheEngine} implementations provide
+ * block storage and retrieval.
+ *
+ * Cache options are defined by {@link org.apache.hadoop.hbase.io.hfile.CacheConfig},
+ * and cache engines are instantiated by
+ * {@link org.apache.hadoop.hbase.io.hfile.BlockCacheFactory}.
+ *
+ * Native cache engines include:
+ * <ul>
+ *   <li>{@link org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine} - on-heap
+ *       cache engine using an LRU eviction policy.</li>
+ *   <li>{@link org.apache.hadoop.hbase.io.hfile.cache.TinyLfuCacheEngine} - on-heap
+ *       cache engine using a TinyLFU admission and eviction policy.</li>
+ *   <li>{@link org.apache.hadoop.hbase.io.hfile.bucket.BucketCache} - cache engine
+ *       supporting off-heap and file-backed storage.</li>
+ * </ul>
+ *
+ * Cache engines are organized by
+ * {@link org.apache.hadoop.hbase.io.hfile.cache.CacheTopology}, which defines
+ * the participating cache tiers and coordinates block movement between them.
+ * The {@link org.apache.hadoop.hbase.io.hfile.cache.CachePlacementAdmissionPolicy}
+ * determines block placement, admission, and promotion decisions.
+ *
+ * <h2>Which cache configuration should I use?</h2>
+ *
+ * By default, HBase uses a single-tier on-heap LRU cache engine.
+ * Enabling BucketCache allows a larger cache capacity while reducing Java heap
+ * usage and associated garbage collection overhead.
+ *
+ * In the default tiered configuration, metadata, index, and Bloom filter blocks
+ * are initially cached in the first-level on-heap cache, while data blocks are
+ * cached in BucketCache. Capacity-driven evictions from the first-level cache
+ * may move blocks to the second-level cache.
+ *
+ * <h2>Enabling {@link org.apache.hadoop.hbase.io.hfile.bucket.BucketCache}</h2>
+ *
  * See the HBase Reference Guide <a
  * href="https://hbase.apache.org/docs/architecture/regionserver#how-to-enable-bucketcache">
  * Enable BucketCache</a>.
- *
  */
 package org.apache.hadoop.hbase.io.hfile;

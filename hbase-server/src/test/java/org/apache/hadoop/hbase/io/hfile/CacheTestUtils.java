@@ -56,7 +56,7 @@ public class CacheTestUtils {
    * is evicted
    */
 
-  public static void testHeapSizeChanges(final BlockCache toBeTested, final int blockSize) {
+  public static void testHeapSizeChanges(final CacheEngine toBeTested, final int blockSize) {
     HFileBlockPair[] blocks = generateHFileBlocks(blockSize, 1);
     long heapSize = ((HeapSize) toBeTested).heapSize();
     toBeTested.cacheBlock(blocks[0].blockName, blocks[0].block);
@@ -122,7 +122,7 @@ public class CacheTestUtils {
     }
   }
 
-  public static void testCacheSimple(BlockCache toBeTested, int blockSize, int numBlocks)
+  public static void testCacheSimple(CacheEngine toBeTested, int blockSize, int numBlocks)
     throws Exception {
 
     HFileBlockPair[] blocks = generateHFileBlocks(blockSize, numBlocks);
@@ -168,7 +168,7 @@ public class CacheTestUtils {
 
   }
 
-  public static void hammerSingleKey(final BlockCache toBeTested, int numThreads, int numQueries)
+  public static void hammerSingleKey(final CacheEngine toBeTested, int numThreads, int numQueries)
     throws Exception {
     final BlockCacheKey key = new BlockCacheKey("key", 0);
     final byte[] buf = new byte[5 * 1024];
@@ -362,7 +362,11 @@ public class CacheTestUtils {
     }
   }
 
-  public static void getBlockAndAssertEquals(BlockCache cache, BlockCacheKey key,
+  /**
+   * Legacy variant for tests exercising BlockCache implementations directly. TODO: Remove after
+   * migrating TestLruAdaptiveBlockCache to native cache engine and placement policy tests.
+   */
+  public static void getBlockAndAssertEqualsLegacy(BlockCache cache, BlockCacheKey key,
     Cacheable blockToCache, ByteBuffer destBuffer, ByteBuffer expectedBuffer) {
     destBuffer.clear();
     cache.cacheBlock(key, blockToCache);
@@ -373,9 +377,7 @@ public class CacheTestUtils {
       assertEquals(expectedBuffer, destBuffer);
     } finally {
       // Release the reference count increased by getBlock.
-      if (actualBlock != null) {
-        actualBlock.release();
-      }
+      actualBlock.release();
     }
   }
 
@@ -390,9 +392,7 @@ public class CacheTestUtils {
       assertEquals(expectedBuffer, destBuffer);
     } finally {
       // Release the reference count increased by getBlock.
-      if (actualBlock != null) {
-        actualBlock.release();
-      }
+      actualBlock.release();
     }
   }
 

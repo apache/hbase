@@ -286,7 +286,7 @@ public class TestTableSnapshotInputFormat extends TableSnapshotInputFormatTestBa
       // config. Currently this is not possible because BlockCache initialization is static.
       assertEquals(HConstants.HFILE_BLOCK_CACHE_SIZE_DEFAULT,
         job.getConfiguration().getFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, -1), 0.01,
-        "Snapshot job should be configured for default LruBlockCache.");
+        "Snapshot job should be configured for default LruCacheEngine.");
       assertEquals(0, job.getConfiguration().getFloat("hbase.bucketcache.size", -1), 0.01,
         "Snapshot job should not use BucketCache.");
     } finally {

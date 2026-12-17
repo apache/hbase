@@ -50,7 +50,6 @@ import org.apache.hadoop.hbase.fs.HFileSystem;
 import org.apache.hadoop.hbase.io.compress.Compression;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
-import org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
@@ -169,8 +168,7 @@ public class TestCacheOnWrite {
     Configuration conf = TEST_UTIL.getConfiguration();
     List<CacheAccessService> caches = new ArrayList<>();
     // default
-    BlockCache defaultBlockCache = BlockCacheFactory.createBlockCache(conf);
-    caches.add(CacheAccessServices.fromBlockCache(defaultBlockCache));
+    caches.add(CacheAccessServices.fromConfiguration(conf));
     // set LruCacheEngine.LRU_HARD_CAPACITY_LIMIT_FACTOR_CONFIG_NAME to 2.0f due to HBASE-16287
     TEST_UTIL.getConfiguration().setFloat(LruCacheEngine.LRU_HARD_CAPACITY_LIMIT_FACTOR_CONFIG_NAME,
       2.0f);
@@ -506,8 +504,8 @@ public class TestCacheOnWrite {
       // BucketCache, we cannot verify block type as it is not stored in the cache.
       CacheEngine cacheEngine =
         CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.SINGLE);
-      boolean isBucketCache = cacheEngine instanceof BlockCacheBackedCacheEngine
-        && ((BlockCacheBackedCacheEngine) cacheEngine).getBlockCache() instanceof BucketCache;
+      boolean isBucketCache = cacheEngine instanceof BucketCache;
+
       boolean cacheOnCompactAndNonBucketCache = cacheBlocksOnCompaction && !isBucketCache;
       String assertErrorMessage = "\nTest description: " + testDescription
         + "\ncacheBlocksOnCompaction: " + cacheBlocksOnCompaction + "\n";

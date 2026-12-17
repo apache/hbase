@@ -41,12 +41,10 @@ import org.apache.hadoop.hbase.coprocessor.ObserverContext;
 import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
 import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
 import org.apache.hadoop.hbase.coprocessor.RegionObserver;
-import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.CachedBlock;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
-import org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
@@ -455,13 +453,10 @@ public class TestAvoidCellReferencesIntoShippedBlocks {
     CacheEngine l1Cache = CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.L1);
     CacheEngine l2Cache = CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.L2);
     l1Cache.evictBlock(blockCacheKey);
-    if (l2Cache instanceof BlockCacheBackedCacheEngine) {
-      BlockCache blockCache = ((BlockCacheBackedCacheEngine) l2Cache).getBlockCache();
-      if (blockCache instanceof BucketCache) {
-        ((BucketCache) blockCache).evictBlockIfNoRpcReferenced(blockCacheKey);
-        return;
-      }
+    if (l2Cache instanceof BucketCache) {
+      ((BucketCache) l2Cache).evictBlockIfNoRpcReferenced(blockCacheKey);
+    } else {
+      l2Cache.evictBlock(blockCacheKey);
     }
-    l2Cache.evictBlock(blockCacheKey);
   }
 }

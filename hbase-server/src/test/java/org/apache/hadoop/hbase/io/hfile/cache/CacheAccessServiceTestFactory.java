@@ -457,25 +457,6 @@ public final class CacheAccessServiceTestFactory {
   }
 
   /**
-   * Returns the legacy {@link BlockCache} backing the supplied {@link CacheAccessService}.
-   * <p>
-   * This helper is intended for tests only. It supports transitional test migration where
-   * production code is exercised through {@link CacheAccessService}, but the test still needs
-   * direct access to the underlying legacy {@link BlockCache} for implementation-specific
-   * assertions, cached-block iteration, metrics inspection, or other diagnostic checks.
-   * </p>
-   * @param cacheAccessService cache access service
-   * @return backing legacy block cache
-   * @throws NullPointerException     if {@code cacheAccessService} is {@code null}
-   * @throws IllegalArgumentException if {@code cacheAccessService} is not backed by a legacy
-   *                                  {@link BlockCache}
-   */
-  public static BlockCache blockCache(CacheAccessService cacheAccessService) {
-    Objects.requireNonNull(cacheAccessService, "cacheAccessService must not be null");
-    return TopologyBackedCacheAccessServices.getBlockCache(cacheAccessService);
-  }
-
-  /**
    * Returns whether the supplied cache access service represents a cache layout that is equivalent
    * to the legacy {@link CombinedBlockCache} L1/L2 organization.
    * <p>
@@ -505,71 +486,6 @@ public final class CacheAccessServiceTestFactory {
   }
 
   /**
-   * Returns the legacy first-level {@link BlockCache} from a topology-backed cache access service.
-   * <p>
-   * This helper is intended only for tests that need to verify compatibility with the legacy
-   * {@code CombinedBlockCache} L1/L2 layout after the runtime path has moved to
-   * {@link TopologyBackedCacheAccessService}. Production code should not unwrap
-   * {@link CacheAccessService} back to {@link BlockCache}.
-   * </p>
-   * @param cacheAccessService cache access service to inspect
-   * @return first-level block cache
-   */
-  public static BlockCache getFirstLevelBlockCache(CacheAccessService cacheAccessService) {
-    return getBlockCache(cacheAccessService, CacheTier.L1);
-  }
-
-  /**
-   * Returns the legacy second-level {@link BlockCache} from a topology-backed cache access service.
-   * <p>
-   * This helper is intended only for tests that need to verify compatibility with the legacy
-   * {@code CombinedBlockCache} L1/L2 layout after the runtime path has moved to
-   * {@link TopologyBackedCacheAccessService}. Production code should not unwrap
-   * {@link CacheAccessService} back to {@link BlockCache}.
-   * </p>
-   * @param cacheAccessService cache access service to inspect
-   * @return second-level block cache
-   */
-  public static BlockCache getSecondLevelBlockCache(CacheAccessService cacheAccessService) {
-    return getBlockCache(cacheAccessService, CacheTier.L2);
-  }
-
-  /**
-   * Returns the legacy {@link BlockCache} backing the requested topology tier.
-   * <p>
-   * This method expects the supplied {@link CacheAccessService} to be a
-   * {@link TopologyBackedCacheAccessService} and the requested tier to be backed by a
-   * {@link BlockCacheBackedCacheEngine}. It is deliberately strict so tests fail clearly when the
-   * cache access service is not using the expected CombinedBlockCache-compatible topology-backed
-   * wiring.
-   * </p>
-   * @param cacheAccessService cache access service to inspect
-   * @param tier               topology tier to unwrap
-   * @return block cache backing the requested tier
-   */
-  public static BlockCache getBlockCache(CacheAccessService cacheAccessService, CacheTier tier) {
-    Objects.requireNonNull(cacheAccessService, "cacheAccessService must not be null");
-    Objects.requireNonNull(tier, "tier must not be null");
-
-    if (!(cacheAccessService instanceof TopologyBackedCacheAccessService)) {
-      throw new IllegalArgumentException(
-        "cacheAccessService must be a TopologyBackedCacheAccessService");
-    }
-
-    TopologyBackedCacheAccessService topologyBackedService =
-      (TopologyBackedCacheAccessService) cacheAccessService;
-    CacheEngine engine = topologyBackedService.getTopology().getEngine(tier)
-      .orElseThrow(() -> new IllegalArgumentException("No cache engine found for tier " + tier));
-
-    if (!(engine instanceof BlockCacheBackedCacheEngine)) {
-      throw new IllegalArgumentException(
-        "Cache engine for tier " + tier + " must be a BlockCacheBackedCacheEngine");
-    }
-
-    return ((BlockCacheBackedCacheEngine) engine).getBlockCache();
-  }
-
-  /**
    * Returns the cache engine for the requested tier.
    * @param service cache access service
    * @param tier    cache tier
@@ -589,5 +505,17 @@ public final class CacheAccessServiceTestFactory {
 
     return topologyService.getTopology().getEngine(tier)
       .orElseThrow(() -> new IllegalArgumentException("Cache tier is not present: " + tier));
+  }
+
+  /**
+   * Creates a single-tier cache access service backed by the specified cache engine.
+   * @param cacheEngine cache engine
+   * @return cache access service
+   */
+  public static CacheAccessService fromCacheEngine(CacheEngine cacheEngine) {
+    Objects.requireNonNull(cacheEngine, "cacheEngine must not be null");
+    CacheTopology topology = new SingleTierTopology(cacheEngine.getName(), cacheEngine);
+    return new TopologyBackedCacheAccessService(topology,
+      new DefaultHBaseCachePlacementAdmissionPolicy());
   }
 }

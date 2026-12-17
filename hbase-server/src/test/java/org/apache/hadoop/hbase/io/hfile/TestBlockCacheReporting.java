@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.io.hfile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -29,6 +30,12 @@ import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.io.hfile.TestCacheConfig.DataCacheEntry;
 import org.apache.hadoop.hbase.io.hfile.TestCacheConfig.IndexCacheEntry;
+import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
+import org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,69 +56,111 @@ public class TestBlockCacheReporting {
     this.conf = HBaseConfiguration.create();
   }
 
-  private void addDataAndHits(final BlockCache bc, final int count) {
+  private void addDataAndHits(final CacheAccessService cache, final int count) {
     Cacheable dce = new DataCacheEntry();
     Cacheable ice = new IndexCacheEntry();
+
     for (int i = 0; i < count; i++) {
       BlockCacheKey bckd = new BlockCacheKey("f", i);
       BlockCacheKey bcki = new BlockCacheKey("f", i + count);
-      bc.getBlock(bckd, true, false, true);
-      bc.cacheBlock(bckd, dce);
-      bc.cacheBlock(bcki, ice);
-      bc.getBlock(bckd, true, false, true);
-      bc.getBlock(bcki, true, false, true);
+
+      getBlockAndRelease(cache, bckd);
+
+      cache.cacheBlock(bckd, dce);
+      cache.cacheBlock(bcki, ice);
+
+      getBlockAndRelease(cache, bckd);
+      getBlockAndRelease(cache, bcki);
     }
-    assertEquals(2 * count /* Data and Index blocks */, bc.getStats().getHitCount());
+
+    assertEquals(2 * count /* Data and Index blocks */, cache.getStats().getHitCount());
+
     BlockCacheKey bckd = new BlockCacheKey("f", 0);
-    BlockCacheKey bcki = new BlockCacheKey("f", 0 + count);
-    bc.evictBlock(bckd);
-    bc.evictBlock(bcki);
-    bc.getStats().getEvictedCount();
+    BlockCacheKey bcki = new BlockCacheKey("f", count);
+
+    cache.evictBlock(bckd);
+    cache.evictBlock(bcki);
+    cache.getStats().getEvictedCount();
+  }
+
+  private void getBlockAndRelease(CacheAccessService cache, BlockCacheKey key) {
+    Cacheable block = cache.getBlock(key, true, false, true);
+    if (block != null) {
+      block.release();
+    }
   }
 
   @Test
   public void testBucketCache() throws IOException {
     this.conf.set(HConstants.BUCKET_CACHE_IOENGINE_KEY, "offheap");
     this.conf.setInt(HConstants.BUCKET_CACHE_SIZE_KEY, 100);
-    BlockCache blockCache = BlockCacheFactory.createBlockCache(this.conf);
-    assertTrue(blockCache instanceof CombinedBlockCache);
-    logPerBlock(blockCache);
-    final int count = 3;
-    addDataAndHits(blockCache, count);
-    // The below has no asserts. It is just exercising toString and toJSON code.
-    LOG.info(Objects.toString(blockCache.getStats()));
-    BlockCacheUtil.CachedBlocksByFile cbsbf = logPerBlock(blockCache);
-    LOG.info(Objects.toString(cbsbf));
-    logPerFile(cbsbf);
-    bucketCacheReport(blockCache);
-    LOG.info(BlockCacheUtil.toJSON(cbsbf));
+
+    CacheAccessService cache = CacheAccessServices.fromConfiguration(this.conf);
+
+    try {
+      assertInstanceOf(LruCacheEngine.class,
+        CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.L1));
+      assertInstanceOf(BucketCache.class,
+        CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.L2));
+
+      logPerBlock(cache);
+
+      final int count = 3;
+      addDataAndHits(cache, count);
+
+      // The below has no asserts. It is just exercising toString and toJSON code.
+      LOG.info(Objects.toString(cache.getStats()));
+
+      BlockCacheUtil.CachedBlocksByFile cbsbf = logPerBlock(cache);
+      LOG.info(Objects.toString(cbsbf));
+
+      logPerFile(cbsbf);
+      cacheReport(cache);
+
+      LOG.info(BlockCacheUtil.toJSON(cbsbf));
+    } finally {
+      cache.shutdown();
+    }
   }
 
   @Test
-  public void testLruBlockCache() throws IOException {
+  public void testLruCacheEngine() throws IOException {
     CacheConfig cc = new CacheConfig(this.conf);
     assertTrue(CacheConfig.DEFAULT_IN_MEMORY == cc.isInMemory());
-    BlockCache blockCache = BlockCacheFactory.createBlockCache(this.conf);
-    logPerBlock(blockCache);
-    addDataAndHits(blockCache, 3);
-    // The below has no asserts. It is just exercising toString and toJSON code.
-    LOG.info("count=" + blockCache.getBlockCount() + ", currentSize=" + blockCache.getCurrentSize()
-      + ", freeSize=" + blockCache.getFreeSize());
-    LOG.info(Objects.toString(blockCache.getStats()));
-    BlockCacheUtil.CachedBlocksByFile cbsbf = logPerBlock(blockCache);
-    LOG.info(Objects.toString(cbsbf));
-    logPerFile(cbsbf);
-    bucketCacheReport(blockCache);
-    LOG.info(BlockCacheUtil.toJSON(cbsbf));
+
+    CacheAccessService cache = CacheAccessServices.fromConfiguration(this.conf);
+
+    try {
+      assertInstanceOf(LruCacheEngine.class,
+        CacheAccessServiceTestFactory.getCacheEngine(cache, CacheTier.SINGLE));
+
+      logPerBlock(cache);
+      addDataAndHits(cache, 3);
+
+      // The below has no asserts. It is just exercising toString and toJSON code.
+      LOG.info("count=" + cache.getBlockCount() + ", currentSize=" + cache.getCurrentSize()
+        + ", freeSize=" + cache.getFreeSize());
+
+      LOG.info(Objects.toString(cache.getStats()));
+
+      BlockCacheUtil.CachedBlocksByFile cbsbf = logPerBlock(cache);
+      LOG.info(Objects.toString(cbsbf));
+
+      logPerFile(cbsbf);
+      cacheReport(cache);
+
+      LOG.info(BlockCacheUtil.toJSON(cbsbf));
+    } finally {
+      cache.shutdown();
+    }
   }
 
-  private void bucketCacheReport(final BlockCache bc) {
-    LOG.info(bc.getClass().getSimpleName() + ": " + bc.getStats());
-    BlockCache[] bcs = bc.getBlockCaches();
-    if (bcs != null) {
-      for (BlockCache sbc : bc.getBlockCaches()) {
-        LOG.info(bc.getClass().getSimpleName() + ": " + sbc.getStats());
-      }
+  private void cacheReport(final CacheAccessService cache) {
+    LOG.info("{}: {}", cache.getClass().getSimpleName(), cache.getStats());
+
+    for (CacheTier tier : CacheTier.values()) {
+      cache.getEngine(tier).ifPresent(engine -> LOG.info("{} ({}): {}",
+        engine.getClass().getSimpleName(), tier, engine.getStats()));
     }
   }
 
@@ -122,28 +171,34 @@ public class TestBlockCacheReporting {
       long size = 0;
       int countData = 0;
       long sizeData = 0;
+
       for (CachedBlock cb : e.getValue()) {
         count++;
         size += cb.getSize();
         BlockType bt = cb.getBlockType();
+
         if (bt != null && bt.isData()) {
           countData++;
           sizeData += cb.getSize();
         }
       }
+
       LOG.info("filename=" + e.getKey() + ", count=" + count + ", countData=" + countData
         + ", size=" + size + ", sizeData=" + sizeData);
-      // LOG.info(BlockCacheUtil.toJSON(e.getKey(), e.getValue()));
     }
   }
 
-  private BlockCacheUtil.CachedBlocksByFile logPerBlock(final BlockCache bc) throws IOException {
+  private BlockCacheUtil.CachedBlocksByFile logPerBlock(final CacheAccessService cache)
+    throws IOException {
     BlockCacheUtil.CachedBlocksByFile cbsbf = new BlockCacheUtil.CachedBlocksByFile();
-    for (CachedBlock cb : bc) {
+
+    Iterable<CachedBlock> blocks = CacheAccessServices.asCachedBlockIterable(cache).orElseThrow();
+
+    for (CachedBlock cb : blocks) {
       LOG.info(cb.toString());
-      // LOG.info(BlockCacheUtil.toJSON(bc));
       cbsbf.update(cb);
     }
+
     return cbsbf;
   }
 }
