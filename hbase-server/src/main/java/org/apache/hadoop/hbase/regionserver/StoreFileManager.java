@@ -31,8 +31,8 @@ import org.apache.yetus.audience.InterfaceAudience;
 import org.apache.hbase.thirdparty.com.google.common.collect.ImmutableCollection;
 
 /**
- * Manages the store files and basic metadata about that determines the logical structure (e.g. what
- * files to return for scan, how to determine split point, and such). Does NOT affect the physical
+ * Manages the store files and basic metadata that determines the logical structure (e.g. what files
+ * to return for scan, how to determine split point, and such). Does NOT affect the physical
  * structure of files in HDFS. Example alternative structures - the default list of files by seqNum;
  * levelDB one sorted by level and seqNum.
  * <p/>
