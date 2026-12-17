@@ -127,7 +127,7 @@ public abstract class ZKNodeTracker extends ZKListener {
     long remaining = timeout;
     if (refresh) {
       try {
-        // This does not create a watch if the node does not exists
+        // This does not create a watch if the node does not exist
         this.data = ZKUtil.getDataAndWatch(watcher, node);
       } catch (KeeperException e) {
         // We use to abort here, but in some cases the abort is ignored (
@@ -150,7 +150,7 @@ public abstract class ZKNodeTracker extends ZKListener {
         if (nodeExistsChecked) {
           LOG.debug("Node {} now exists, resetting a watcher", node);
           try {
-            // This does not create a watch if the node does not exists
+            // This does not create a watch if the node does not exist
             this.data = ZKUtil.getDataAndWatch(watcher, node);
           } catch (KeeperException e) {
             LOG.warn("Unexpected exception handling blockUntilAvailable", e);
@@ -232,7 +232,7 @@ public abstract class ZKNodeTracker extends ZKListener {
 
   /**
    * Checks if the baseznode set as per the property 'zookeeper.znode.parent' exists.
-   * @return true if baseznode exists. false if does not exists.
+   * @return true if baseznode exists. false if it does not exist.
    */
   public boolean checkIfBaseNodeAvailable() {
     try {

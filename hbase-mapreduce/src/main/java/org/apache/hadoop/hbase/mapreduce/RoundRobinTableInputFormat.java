@@ -53,7 +53,7 @@ public class RoundRobinTableInputFormat extends TableInputFormat {
   /**
    * Boolean config for whether superclass should produce InputSplits with 'lengths'. If true, TIF
    * will query every RegionServer to get the 'size' of all involved Regions and this 'size' will be
-   * used the InputSplit length. If false, we skip this query and the super-classes returned
+   * used as the InputSplit length. If false, we skip this query and the super-classes returned
    * InputSplits will have lengths of zero. This override will set the flag to false. All returned
    * lengths will be zero. Makes it so sorting on 'length' becomes a noop. The sort returned by this
    * override will prevail. That's what we want.

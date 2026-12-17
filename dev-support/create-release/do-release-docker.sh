@@ -28,7 +28,7 @@
 # $ ./do-release-docker.sh  -d ~/Downloads/rm
 #
 # The scripts in this directory came originally from spark [1]. They were then
-# modified to suite the hbase context. These scripts supersede the old
+# modified to suit the hbase context. These scripts supersede the old
 # ../make_rc.sh script for making release candidates because what is here is more
 # comprehensive doing more steps of the RM process as well as running in a
 # container so the RM build environment can be a constant.
