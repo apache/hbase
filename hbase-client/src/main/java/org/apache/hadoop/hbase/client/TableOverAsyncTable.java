@@ -49,6 +49,7 @@ import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.RetriesExhaustedException.ThrowableWithExtraContext;
 import org.apache.hadoop.hbase.client.coprocessor.Batch;
 import org.apache.hadoop.hbase.client.trace.TableOperationSpanBuilder;
+import org.apache.hadoop.hbase.exceptions.ClientExceptionsUtil;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.TimeRange;
 import org.apache.hadoop.hbase.ipc.CoprocessorRpcChannel;
@@ -248,7 +249,8 @@ class TableOverAsyncTable implements Table {
       } catch (InterruptedException e) {
         throw (IOException) new InterruptedIOException().initCause(e);
       } catch (ExecutionException e) {
-        causes.add(toRemoteCause(FutureUtils.unwrapCompletionException(e.getCause())));
+        causes.add(ClientExceptionsUtil
+          .unwrapRetriesExhausted(FutureUtils.unwrapCompletionException(e.getCause())));
         failedRows.add(mutations.get(i));
         hostnameAndPorts.add("");
       }
@@ -259,20 +261,6 @@ class TableOverAsyncTable implements Table {
       error.initCause(causes.get(0));
       throw error;
     }
-  }
-
-  /**
-   * Unwraps a {@link RetriesExhaustedException} from the async batch caller to its underlying
-   * remote cause when present.
-   */
-  private static Throwable toRemoteCause(Throwable error) {
-    if (
-      error instanceof RetriesExhaustedException
-        && !(error instanceof RetriesExhaustedWithDetailsException) && error.getCause() != null
-    ) {
-      return error.getCause();
-    }
-    return error;
   }
 
   @Override
