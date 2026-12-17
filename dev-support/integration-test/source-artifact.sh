@@ -185,30 +185,56 @@ function get_hadoop3_version {
   fi
 }
 
+function check_jline_jar {
+  local artifact="$1"
+  local jline_version="$2"
+  local archive_name="${artifact##*/}"
+  local expected="${archive_name%-bin.tar.gz}/lib/zkcli/jline-${jline_version}-jdk8.jar"
+  local jline_entries
+
+  # Preserve duplicate entries and require tar to read the entire archive successfully.
+  if ! jline_entries=$(set -o pipefail; tar -tzf "${artifact}" | awk -F/ '$NF ~ /^jline-[0-9].*\.jar$/'); then
+    echo "Could not list archive contents: ${artifact}" >&2
+    return 1
+  fi
+  if [[ "${jline_entries}" != "${expected}" ]]; then
+    printf 'Unexpected JLine contents in %s\nExpected: %s\nFound:\n%s\n' \
+      "${artifact}" "${expected}" "${jline_entries:-<none>}" >&2
+    return 1
+  fi
+  echo "Verified JLine in ${archive_name}: ${expected}"
+}
+
 function build_tarball {
   local build_hadoop3=$1
-  local mvn_extra_args=""
+  local -a mvn_extra_args=()
   local build_log="srctarball_install.log"
-  local tarball_glob="hbase-*-bin.tar.gz"
+  local version jline_version artifact
+  if ! version=$(${MVN} -Prelease -Dmaven.repo.local="${m2_tarbuild}" \
+    help:evaluate -Dexpression=project.version -q -DforceStdout); then
+    printf 'Could not determine the HBase version for the binary tarballs.\n%s\n' "${version}" >&2
+    return 1
+  fi
   if [ $build_hadoop3 -ne 0 ]; then
-    local version=$(${MVN} -Dmaven.repo.local="${m2_tarbuild}" help:evaluate -Dexpression=project.version -q -DforceStdout)
-    local hadoop3_version=$(get_hadoop3_version $version)
-    mvn_extra_args="-Drevision=${hadoop3_version} -Dhadoop.profile=3.0"
+    version=$(get_hadoop3_version "${version}")
+    mvn_extra_args=("-Drevision=${version}" -Dhadoop.profile=3.0)
     build_log="hadoop3_srctarball_install.log"
-    tarball_glob="hbase-*-hadoop3-*-bin.tar.gz"
     echo "Follow the ref guide section on making a RC: Step 8 Build the hadoop3 binary tarball."
   else
     echo "Follow the ref guide section on making a RC: Step 7 Build the binary tarball."
   fi
-  if ${MVN} --threads=2 -DskipTests -Prelease --batch-mode -Dmaven.repo.local="${m2_tarbuild}" ${mvn_extra_args} clean install \
+  if ${MVN} --threads=2 -DskipTests -Prelease --batch-mode -Dmaven.repo.local="${m2_tarbuild}" "${mvn_extra_args[@]}" clean install \
     assembly:single >"${working_dir}/${build_log}" 2>&1; then
-    for artifact in "${unpack_dir}"/hbase-assembly/target/${tarball_glob}; do
-      if [ -f "${artifact}" ]; then
-        # TODO check the layout of the binary artifact we just made.
-        echo "Building a binary tarball from the source tarball succeeded."
-        return 0
-      fi
+    if ! jline_version=$(${MVN} -Prelease -Dmaven.repo.local="${m2_tarbuild}" "${mvn_extra_args[@]}" \
+      help:evaluate -Dexpression=jline.version -q -DforceStdout); then
+      printf 'Could not determine the JLine version for HBase %s.\n%s\n' "${version}" "${jline_version}" >&2
+      return 1
+    fi
+    for artifact in "${unpack_dir}/hbase-assembly/target/hbase-${version}"{,-client}-bin.tar.gz; do
+      check_jline_jar "${artifact}" "${jline_version}" || return 1
     done
+    echo "Building the binary tarballs from the source tarball succeeded."
+    return 0
   fi
 
   echo "Building a binary tarball from the source tarball failed. see ${working_dir}/${build_log} for details."
