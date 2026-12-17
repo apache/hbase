@@ -35,6 +35,7 @@ import org.apache.hadoop.fs.FilterFileSystem;
 import org.apache.hadoop.fs.FutureDataInputStreamBuilder;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.PositionedReadable;
+import org.apache.hadoop.fs.impl.FutureDataInputStreamBuilderImpl;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.KeyValue;
@@ -276,13 +277,13 @@ public class TestFSErrorsExposed {
       }
     }
 
-    private final class FaultyFutureDataInputStreamBuilder implements FutureDataInputStreamBuilder {
+    private final class FaultyFutureDataInputStreamBuilder
+      extends FutureDataInputStreamBuilderImpl {
 
-      private final Path path;
       private final FutureDataInputStreamBuilder delegate;
 
       private FaultyFutureDataInputStreamBuilder(Path path, FutureDataInputStreamBuilder delegate) {
-        this.path = path;
+        super(FaultyFileSystem.this, path);
         this.delegate = delegate;
       }
 
@@ -292,7 +293,7 @@ public class TestFSErrorsExposed {
         if (delegate != null) {
           return delegate.build().thenApply(FaultyFileSystem.this::wrapOpenedStreamUnchecked);
         }
-        return CompletableFuture.completedFuture(open(path));
+        return CompletableFuture.completedFuture(open(getPath()));
       }
 
       @Override
