@@ -36,23 +36,12 @@ import org.apache.hadoop.hbase.util.Pair;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * {@link CacheAccessService} implementation backed by an existing {@link BlockCache} instance.
+ * A compatibility adapter that exposes legacy {@link BlockCache} implementations through the
+ * {@link CacheAccessService} interface.
  * <p>
- * This adapter is the compatibility bridge for the first migration step. It allows new callers to
- * depend on {@link CacheAccessService} while the runtime implementation still uses the current
- * {@link BlockCache} hierarchy, including LruBlockCache, BucketCache, CombinedBlockCache, and other
- * existing implementations.
- * </p>
- * <p>
- * The adapter should not introduce new policy, placement, admission, representation, promotion, or
- * topology behavior. Its purpose is to translate the new context-based service API into the current
- * {@code BlockCache} API with no intentional behavior change.
- * </p>
- * <p>
- * A future topology-backed service can replace this adapter after call sites have migrated to
- * {@link CacheAccessService}. That future implementation may use {@link CacheTopology},
- * {@link CachePlacementAdmissionPolicy}, and {@link CacheEngine}; this adapter deliberately does
- * not.
+ * This adapter allows legacy block cache implementations to participate in the pluggable cache
+ * architecture without requiring immediate migration to {@link CacheEngine}. Native cache engines
+ * use {@link TopologyBackedCacheAccessService} instead.
  * </p>
  */
 @InterfaceAudience.Private

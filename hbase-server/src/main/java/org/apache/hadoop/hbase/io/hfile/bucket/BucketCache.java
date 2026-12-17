@@ -66,19 +66,17 @@ import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.io.ByteBuffAllocator;
 import org.apache.hadoop.hbase.io.ByteBuffAllocator.Recycler;
 import org.apache.hadoop.hbase.io.HeapSize;
-import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheUtil;
 import org.apache.hadoop.hbase.io.hfile.BlockPriority;
 import org.apache.hadoop.hbase.io.hfile.BlockType;
-import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.CacheStats;
 import org.apache.hadoop.hbase.io.hfile.Cacheable;
 import org.apache.hadoop.hbase.io.hfile.CachedBlock;
-import org.apache.hadoop.hbase.io.hfile.CombinedBlockCache;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileInfo;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheEngine;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.nio.RefCnt;
 import org.apache.hadoop.hbase.protobuf.ProtobufMagic;
@@ -110,17 +108,16 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.BucketCacheProtos;
  * {@link FileIOEngine} to store/read the block data.
  * <p>
  * Eviction is via a similar algorithm as used in
- * {@link org.apache.hadoop.hbase.io.hfile.LruBlockCache}
+ * {@link org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine}
  * <p>
- * BucketCache can be used as mainly a block cache (see
- * {@link org.apache.hadoop.hbase.io.hfile.CombinedBlockCache}), combined with a BlockCache to
- * decrease CMS GC and heap fragmentation.
+ * BucketCache implements {@link CacheEngine} and can operate as a standalone cache engine or as a
+ * second-level cache in a tiered cache topology.
  * <p>
  * It also can be used as a secondary cache (e.g. using a file on ssd/fusionio to store blocks) to
  * enlarge cache space via a victim cache.
  */
 @InterfaceAudience.Private
-public class BucketCache implements BlockCache, HeapSize {
+public class BucketCache implements CacheEngine, HeapSize, Iterable<CachedBlock> {
   private static final Logger LOG = LoggerFactory.getLogger(BucketCache.class);
 
   /** Priority buckets config */
@@ -803,7 +800,7 @@ public class BucketCache implements BlockCache, HeapSize {
   }
 
   /**
-   * Try to evict the block from {@link BlockCache} by force. We'll call this in few cases:<br>
+   * Try to evict the block by force. We'll call this in few cases:<br>
    * 1. Close an HFile, and clear all cached blocks. <br>
    * 2. Call {@link Admin#clearBlockCache(TableName)} to clear all blocks for a given table.<br>
    * <p>
@@ -1343,7 +1340,7 @@ public class BucketCache implements BlockCache, HeapSize {
    * with the same cache key do the same thing for the same cache key, so if not evict the previous
    * bucket entry, then memory leak happen because the previous bucketEntry is gone but the
    * bucketAllocator do not free its memory.
-   * @see BlockCacheUtil#shouldReplaceExistingCacheBlock(BlockCache blockCache,BlockCacheKey
+   * @see BlockCacheUtil#shouldReplaceExistingCacheBlock(CacheEngine cacheEngine, BlockCacheKey
    *      cacheKey, Cacheable newBlock)
    * @param key         Block cache key
    * @param bucketEntry Bucket entry to put into backingMap.
@@ -2235,11 +2232,6 @@ public class BucketCache implements BlockCache, HeapSize {
     };
   }
 
-  @Override
-  public BlockCache[] getBlockCaches() {
-    return null;
-  }
-
   public int getRpcRefCount(BlockCacheKey cacheKey) {
     BucketEntry bucketEntry = backingMap.get(cacheKey);
     if (bucketEntry != null) {
@@ -2392,21 +2384,6 @@ public class BucketCache implements BlockCache, HeapSize {
   @Override
   public Optional<Map<String, Pair<String, Long>>> getFullyCachedFiles() {
     return Optional.of(fullyCachedFiles);
-  }
-
-  public static Optional<BucketCache> getBucketCacheFromCacheConfig(CacheConfig cacheConf) {
-    if (cacheConf.getBlockCache().isPresent()) {
-      BlockCache bc = cacheConf.getBlockCache().get();
-      if (bc instanceof CombinedBlockCache) {
-        BlockCache l2 = ((CombinedBlockCache) bc).getSecondLevelCache();
-        if (l2 instanceof BucketCache) {
-          return Optional.of((BucketCache) l2);
-        }
-      } else if (bc instanceof BucketCache) {
-        return Optional.of((BucketCache) bc);
-      }
-    }
-    return Optional.empty();
   }
 
   @Override
@@ -2565,5 +2542,22 @@ public class BucketCache implements BlockCache, HeapSize {
       timeout -= 100;
     }
     return isCacheEnabled();
+  }
+
+  @Override
+  public String getName() {
+    return getClass().getSimpleName();
+  }
+
+  /**
+   * Returns an iterable view of cached blocks in the backing map.
+   * <p>
+   * Diagnostic iteration does not read cached block contents or update eviction metadata.
+   * </p>
+   * @return optional containing the cached-block iterable
+   */
+  @Override
+  public Optional<Iterable<CachedBlock>> asCachedBlockIterable() {
+    return Optional.of(this);
   }
 }

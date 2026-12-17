@@ -19,12 +19,10 @@
 --%>
 <%@ page contentType="text/html;charset=UTF-8"
         import="org.apache.hadoop.conf.Configuration"
-        import="org.apache.hadoop.hbase.io.hfile.BlockCache"
-        import="org.apache.hadoop.hbase.io.hfile.LruBlockCache"
         import="org.apache.hadoop.hbase.io.hfile.BlockCacheUtil"
         import="org.apache.hadoop.hbase.io.hfile.bucket.BucketCache"
         import="org.apache.hadoop.hbase.io.hfile.bucket.BucketCacheStats"
-        import="org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine"
+	import="org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine"
         import="org.apache.hadoop.hbase.io.hfile.cache.CacheEngine"
         import="org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine"
         import="org.apache.hadoop.hbase.regionserver.HRegionServer"
@@ -46,38 +44,30 @@
 <% } else { %>
 
 <%
-Object cacheImplementation = bc;
 
 BucketCache bucketCache = null;
 BucketCacheStats bucketCacheStats = null;
 LruCacheEngine lruCacheEngine = null;
-LruBlockCache lruBlockCache = null;
-
+Object cacheImpl = bc;
+if (bc instanceof BlockCacheBackedCacheEngine) {
+  cacheImpl = ((BlockCacheBackedCacheEngine) bc).getBlockCache();
+}
 if (bc instanceof LruCacheEngine) {
   lruCacheEngine = (LruCacheEngine) bc;
 }
 
-if (bc instanceof BlockCacheBackedCacheEngine) {
-  BlockCache blockCache = ((BlockCacheBackedCacheEngine) bc).getBlockCache();
-  cacheImplementation = blockCache;
-
-  if (blockCache instanceof BucketCache) {
-    bucketCache = (BucketCache) blockCache;
-    bucketCacheStats = (BucketCacheStats) blockCache.getStats();
-  }
-
-  if (blockCache instanceof LruBlockCache) {
-    lruBlockCache = (LruBlockCache) blockCache;
-  }
+if (bc instanceof BucketCache) {
+  bucketCache = (BucketCache) bc;
+  bucketCacheStats = (BucketCacheStats) bucketCache.getStats();
 }
 
 String bcUrl = "http://hbase.apache.org/devapidocs/"
-  + cacheImplementation.getClass().getName().replaceAll("\\.", "/") + ".html";
-String bcName = cacheImplementation.getClass().getSimpleName();
+  + cacheImpl.getClass().getName().replaceAll("\\.", "/") + ".html";
+String bcName = cacheImpl.getClass().getSimpleName();
 
 int maxCachedBlocksByFile = BlockCacheUtil.getMaxCachedBlocksByFile(configuration);
 
-boolean isLru = lruCacheEngine != null || lruBlockCache != null;
+boolean isLru = lruCacheEngine != null;
 boolean isBucketCache = bucketCache != null;
 
 long indexBlockCount = 0;
@@ -90,11 +80,6 @@ if (lruCacheEngine != null) {
   bloomBlockCount = lruCacheEngine.getBloomBlockCount();
   currentIndexSize = lruCacheEngine.getCurrentIndexSize();
   currentBloomSize = lruCacheEngine.getCurrentBloomSize();
-} else if (lruBlockCache != null) {
-  indexBlockCount = lruBlockCache.getIndexBlockCount();
-  bloomBlockCount = lruBlockCache.getBloomBlockCount();
-  currentIndexSize = lruBlockCache.getCurrentIndexSize();
-  currentBloomSize = lruBlockCache.getCurrentBloomSize();
 }
 %>
 

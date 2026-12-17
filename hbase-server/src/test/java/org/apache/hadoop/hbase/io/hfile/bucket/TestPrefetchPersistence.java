@@ -38,6 +38,7 @@ import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.RandomKeyValueUtil;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.regionserver.StoreFileWriter;
 import org.apache.hadoop.hbase.testclassification.IOTests;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
@@ -105,7 +106,7 @@ public class TestPrefetchPersistence {
       constructedBlockSize, constructedBlockSizes, writeThreads, writerQLen,
       testDir + "/bucket.persistence", 60 * 1000, conf);
     bucketCache.waitForCacheInitialization(10000);
-    cacheConf = new CacheConfig(conf, bucketCache);
+    cacheConf = new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
 
     long usedSize = bucketCache.getAllocator().getUsedSize();
     assertEquals(0, usedSize);
@@ -124,7 +125,7 @@ public class TestPrefetchPersistence {
       constructedBlockSize, constructedBlockSizes, writeThreads, writerQLen,
       testDir + "/bucket.persistence", 60 * 1000, conf);
     bucketCache.waitForCacheInitialization(10000);
-    cacheConf = new CacheConfig(conf, bucketCache);
+    cacheConf = new CacheConfig(conf, CacheAccessServiceTestFactory.fromCacheEngine(bucketCache));
     assertTrue(usedSize != 0);
     assertTrue(bucketCache.fullyCachedFiles.containsKey(storeFile.getName()));
     assertTrue(bucketCache.fullyCachedFiles.containsKey(storeFile2.getName()));

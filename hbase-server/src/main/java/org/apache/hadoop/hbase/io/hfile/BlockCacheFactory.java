@@ -111,40 +111,10 @@ public final class BlockCacheFactory {
   private BlockCacheFactory() {
   }
 
-  public static BlockCache createBlockCache(Configuration conf,
-    Map<String, HRegion> onlineRegions) {
-    FirstLevelBlockCache l1Cache = createFirstLevelCache(conf);
-    if (l1Cache == null) {
-      return null;
-    }
-    boolean useExternal = conf.getBoolean(EXTERNAL_BLOCKCACHE_KEY, EXTERNAL_BLOCKCACHE_DEFAULT);
-    if (useExternal) {
-      BlockCache l2CacheInstance = createExternalBlockcache(conf);
-      return l2CacheInstance == null
-        ? l1Cache
-        : new InclusiveCombinedBlockCache(l1Cache, l2CacheInstance);
-    } else {
-      // otherwise use the bucket cache.
-      BucketCache bucketCache = createBucketCache(conf, onlineRegions);
-      if (!conf.getBoolean("hbase.bucketcache.combinedcache.enabled", true)) {
-        // Non combined mode is off from 2.0
-        LOG.warn(
-          "From HBase 2.0 onwards only combined mode of LRU cache and bucket cache is available");
-      }
-      return bucketCache == null ? l1Cache : new CombinedBlockCache(l1Cache, bucketCache);
-    }
-  }
-
-  public static BlockCache createBlockCache(Configuration conf) {
-    return createBlockCache(conf, null);
-  }
-
   /**
    * Creates the configured first-level cache as a cache engine.
    * <p>
-   * Cache implementations that have been migrated to {@link CacheEngine} are instantiated directly.
-   * Legacy {@link FirstLevelBlockCache} implementations are adapted until their migration is
-   * complete.
+   * Creates a native {@link CacheEngine} for the configured first-level cache policy.
    * @param c cache configuration
    * @return first-level cache engine, or {@code null} when the on-heap cache is disabled
    */
@@ -182,37 +152,14 @@ public final class BlockCacheFactory {
   }
 
   /**
-   * Creates the configured bucket cache as a cache engine.
+   * Creates the configured native bucket cache engine.
    * @param c             cache configuration
    * @param onlineRegions currently online regions
    * @return bucket cache engine, or {@code null} when BucketCache is disabled
    */
   public static CacheEngine createBucketCacheEngine(Configuration c,
     Map<String, HRegion> onlineRegions) {
-    BucketCache bucketCache = createBucketCache(c, onlineRegions);
-    return bucketCache == null ? null : CacheEngines.fromBlockCache(bucketCache);
-  }
-
-  private static FirstLevelBlockCache createFirstLevelCache(final Configuration c) {
-    final long cacheSize = MemorySizeUtil.getOnHeapCacheSize(c);
-    if (cacheSize < 0) {
-      return null;
-    }
-    String policy = c.get(BLOCKCACHE_POLICY_KEY, BLOCKCACHE_POLICY_DEFAULT);
-    int blockSize = c.getInt(BLOCKCACHE_BLOCKSIZE_KEY, HConstants.DEFAULT_BLOCKSIZE);
-    LOG.info("Allocating BlockCache size=" + StringUtils.byteDesc(cacheSize) + ", blockSize="
-      + StringUtils.byteDesc(blockSize));
-    if (policy.equalsIgnoreCase("LRU")) {
-      return new LruBlockCache(cacheSize, blockSize, true, c);
-    } else if (policy.equalsIgnoreCase("IndexOnlyLRU")) {
-      return new IndexOnlyLruBlockCache(cacheSize, blockSize, true, c);
-    } else if (policy.equalsIgnoreCase("TinyLFU")) {
-      return new TinyLfuBlockCache(cacheSize, blockSize, ForkJoinPool.commonPool(), c);
-    } else if (policy.equalsIgnoreCase("AdaptiveLRU")) {
-      return new LruAdaptiveBlockCache(cacheSize, blockSize, true, c);
-    } else {
-      throw new IllegalArgumentException("Unknown policy: " + policy);
-    }
+    return createBucketCache(c, onlineRegions);
   }
 
   /**

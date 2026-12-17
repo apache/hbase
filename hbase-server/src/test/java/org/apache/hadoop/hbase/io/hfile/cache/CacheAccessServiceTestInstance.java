@@ -45,7 +45,7 @@ public final class CacheAccessServiceTestInstance<T> {
     if (cache instanceof CacheEngine) {
       this.blockCache = null;
       this.cacheEngine = (CacheEngine) cache;
-      this.cacheAccessService = createCacheAccessService(cacheEngine);
+      this.cacheAccessService = CacheAccessServiceTestFactory.fromCacheEngine(cacheEngine);
     } else if (cache instanceof BlockCache) {
       this.blockCache = (BlockCache) cache;
       this.cacheEngine = CacheEngines.fromBlockCache(blockCache);
@@ -54,19 +54,6 @@ public final class CacheAccessServiceTestInstance<T> {
       throw new IllegalArgumentException(
         "Unsupported cache implementation: " + cache.getClass().getName());
     }
-  }
-
-  /**
-   * Creates a single-tier cache access service backed by the specified cache engine.
-   * @param cacheEngine cache engine
-   * @return cache access service
-   */
-  private static CacheAccessService createCacheAccessService(CacheEngine cacheEngine) {
-    Objects.requireNonNull(cacheEngine, "cacheEngine must not be null");
-
-    CacheTopology topology = new SingleTierTopology(cacheEngine.getName(), cacheEngine);
-    return new TopologyBackedCacheAccessService(topology,
-      new DefaultHBaseCachePlacementAdmissionPolicy());
   }
 
   /**
@@ -82,11 +69,11 @@ public final class CacheAccessServiceTestInstance<T> {
    * @return legacy block cache, or throws {@link IllegalStateException} for a native cache engine
    */
   public BlockCache blockCache() {
-    if (!(cache instanceof BlockCache)) {
+    if (blockCache == null) {
       throw new IllegalStateException(
         "Test instance is backed by a native CacheEngine, not a BlockCache");
     }
-    return (BlockCache) cache;
+    return blockCache;
   }
 
   /**

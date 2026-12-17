@@ -64,8 +64,6 @@ import org.apache.hadoop.hbase.io.FSDataInputStreamWrapper;
 import org.apache.hadoop.hbase.io.HFileLink;
 import org.apache.hadoop.hbase.io.compress.Compression;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
-import org.apache.hadoop.hbase.io.hfile.BlockCache;
-import org.apache.hadoop.hbase.io.hfile.BlockCacheFactory;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.CacheStats;
 import org.apache.hadoop.hbase.io.hfile.FixedFileTrailer;
@@ -79,6 +77,8 @@ import org.apache.hadoop.hbase.io.hfile.PreviousBlockCompressionRatePredicator;
 import org.apache.hadoop.hbase.io.hfile.ReaderContext;
 import org.apache.hadoop.hbase.io.hfile.ReaderContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.UncompressedBlockSizePredicator;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
 import org.apache.hadoop.hbase.master.MasterServices;
 import org.apache.hadoop.hbase.master.procedure.MasterProcedureEnv;
 import org.apache.hadoop.hbase.regionserver.storefiletracker.StoreFileTracker;
@@ -1046,8 +1046,8 @@ public class TestHStoreFile {
     Path baseDir = new Path(new Path(testDir, "7e0102"), "twoCOWEOC");
 
     // Grab the block cache and get the initial hit/miss counts
-    BlockCache bc = BlockCacheFactory.createBlockCache(conf);
-    assertNotNull(bc);
+    CacheAccessService bc = CacheAccessServices.fromConfiguration(conf);
+    assertTrue(bc.isCacheEnabled());
     CacheStats cs = bc.getStats();
     long startHit = cs.getHitCount();
     long startMiss = cs.getMissCount();

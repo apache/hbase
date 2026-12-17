@@ -146,7 +146,6 @@ import org.apache.hadoop.hbase.io.TimeRange;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheFactory;
 import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
-import org.apache.hadoop.hbase.io.hfile.cache.BlockCacheBackedCacheEngine;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
@@ -8024,13 +8023,11 @@ public class TestHRegion {
   public void testPersistentBucketCacheL2ForGracefulClose() {
     TopologyBackedCacheAccessService service = mock(TopologyBackedCacheAccessService.class);
     CacheTopology topology = mock(CacheTopology.class);
-    BlockCacheBackedCacheEngine l2 = mock(BlockCacheBackedCacheEngine.class);
     BucketCache bucketCache = mock(BucketCache.class);
 
     when(service.getTopology()).thenReturn(topology);
     when(topology.getType()).thenReturn(CacheTopologyType.TIERED_EXCLUSIVE);
-    when(service.getEngine(CacheTier.L2)).thenReturn(Optional.of(l2));
-    when(l2.getBlockCache()).thenReturn(bucketCache);
+    when(service.getEngine(CacheTier.L2)).thenReturn(Optional.of(bucketCache));
     when(bucketCache.isCachePersistenceEnabled()).thenReturn(true);
 
     assertTrue(HRegion.isPersistentBucketCacheL2(service));
@@ -8044,13 +8041,11 @@ public class TestHRegion {
   public void testNonPersistentBucketCacheL2ForGracefulClose() {
     TopologyBackedCacheAccessService service = mock(TopologyBackedCacheAccessService.class);
     CacheTopology topology = mock(CacheTopology.class);
-    BlockCacheBackedCacheEngine l2 = mock(BlockCacheBackedCacheEngine.class);
     BucketCache bucketCache = mock(BucketCache.class);
 
     when(service.getTopology()).thenReturn(topology);
     when(topology.getType()).thenReturn(CacheTopologyType.TIERED_EXCLUSIVE);
-    when(service.getEngine(CacheTier.L2)).thenReturn(Optional.of(l2));
-    when(l2.getBlockCache()).thenReturn(bucketCache);
+    when(service.getEngine(CacheTier.L2)).thenReturn(Optional.of(bucketCache));
     when(bucketCache.isCachePersistenceEnabled()).thenReturn(false);
 
     assertFalse(HRegion.isPersistentBucketCacheL2(service));

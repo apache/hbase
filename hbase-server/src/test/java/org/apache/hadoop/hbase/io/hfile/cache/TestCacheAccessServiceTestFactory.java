@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.io.hfile.cache;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -159,9 +160,11 @@ public class TestCacheAccessServiceTestFactory {
 
     try {
       assertNotNull(instance);
-      assertNotNull(instance.blockCache());
+      assertNotNull(instance.cacheEngine());
       assertNotNull(instance.service());
-      assertInstanceOf(BucketCache.class, instance.blockCache());
+      assertInstanceOf(BucketCache.class, instance.cacheEngine());
+      assertSame(instance.cache(), instance.cacheEngine());
+      assertThrows(IllegalStateException.class, instance::blockCache);
       assertTrue(instance.service().isCacheEnabled());
     } finally {
       instance.service().shutdown();
@@ -175,7 +178,7 @@ public class TestCacheAccessServiceTestFactory {
   }
 
   @Test
-  void testInstanceRejectsNullBlockCache() {
+  void testInstanceRejectsNullCache() {
     assertThrows(NullPointerException.class, () -> new CacheAccessServiceTestInstance<>(null));
   }
 }

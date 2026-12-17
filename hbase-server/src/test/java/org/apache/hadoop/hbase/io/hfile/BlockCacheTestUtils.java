@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.hadoop.hbase.HConstants;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
 import org.apache.hadoop.hbase.io.hfile.cache.CacheEngine;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.slf4j.Logger;
@@ -35,7 +36,7 @@ public final class BlockCacheTestUtils {
   private BlockCacheTestUtils() {
   }
 
-  static void testMultiThreadGetAndEvictBlockInternal(BlockCache cache) throws Exception {
+  static void testMultiThreadGetAndEvictBlockInternal(CacheAccessService cache) throws Exception {
     int size = 100;
     int length = HConstants.HFILEBLOCK_HEADER_SIZE + size;
     byte[] byteArr = new byte[length];

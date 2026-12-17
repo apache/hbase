@@ -815,22 +815,22 @@ public class TestLruAdaptiveBlockCache {
     blockWithoutNextBlockMetadata.serialize(block2Buffer, true);
 
     // Add blockWithNextBlockMetadata, expect blockWithNextBlockMetadata back.
-    CacheTestUtils.getBlockAndAssertEquals(cache, key, blockWithNextBlockMetadata, actualBuffer,
-      block1Buffer);
+    CacheTestUtils.getBlockAndAssertEqualsLegacy(cache, key, blockWithNextBlockMetadata,
+      actualBuffer, block1Buffer);
 
     // Add blockWithoutNextBlockMetada, expect blockWithNextBlockMetadata back.
-    CacheTestUtils.getBlockAndAssertEquals(cache, key, blockWithoutNextBlockMetadata, actualBuffer,
-      block1Buffer);
+    CacheTestUtils.getBlockAndAssertEqualsLegacy(cache, key, blockWithoutNextBlockMetadata,
+      actualBuffer, block1Buffer);
 
     // Clear and add blockWithoutNextBlockMetadata
     cache.clearCache();
     assertNull(cache.getBlock(key, false, false, false));
-    CacheTestUtils.getBlockAndAssertEquals(cache, key, blockWithoutNextBlockMetadata, actualBuffer,
-      block2Buffer);
+    CacheTestUtils.getBlockAndAssertEqualsLegacy(cache, key, blockWithoutNextBlockMetadata,
+      actualBuffer, block2Buffer);
 
     // Add blockWithNextBlockMetadata, expect blockWithNextBlockMetadata to replace.
-    CacheTestUtils.getBlockAndAssertEquals(cache, key, blockWithNextBlockMetadata, actualBuffer,
-      block1Buffer);
+    CacheTestUtils.getBlockAndAssertEqualsLegacy(cache, key, blockWithNextBlockMetadata,
+      actualBuffer, block1Buffer);
   }
 
   private CachedItem[] generateFixedBlocks(int numBlocks, int size, String pfx) {

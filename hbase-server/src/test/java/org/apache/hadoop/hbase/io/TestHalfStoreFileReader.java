@@ -51,6 +51,7 @@ import org.apache.hadoop.hbase.io.hfile.HFileScanner;
 import org.apache.hadoop.hbase.io.hfile.ReaderContext;
 import org.apache.hadoop.hbase.io.hfile.ReaderContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
 import org.apache.hadoop.hbase.nio.RefCnt;
 import org.apache.hadoop.hbase.regionserver.HRegionFileSystem;
 import org.apache.hadoop.hbase.regionserver.StoreContext;
@@ -130,7 +131,8 @@ public class TestHalfStoreFileReader {
 
     ColumnFamilyDescriptorBuilder cfBuilder =
       ColumnFamilyDescriptorBuilder.newBuilder(Bytes.toBytes("CF"));
-    CacheConfig cacheConf = new CacheConfig(conf, cfBuilder.build(), bucketCache, allocator);
+    CacheConfig cacheConf = new CacheConfig(conf, cfBuilder.build(),
+      CacheAccessServiceTestFactory.fromCacheEngine(bucketCache), allocator);
 
     HFileContext meta = new HFileContextBuilder().withBlockSize(1024).build();
     HFile.Writer w =

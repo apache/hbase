@@ -50,9 +50,9 @@ import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
 import org.apache.hadoop.hbase.io.hfile.ExclusiveMemHFileBlock;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
-import org.apache.hadoop.hbase.io.hfile.LruBlockCache;
 import org.apache.hadoop.hbase.io.hfile.LruCachedBlock;
 import org.apache.hadoop.hbase.io.hfile.SharedMemHFileBlock;
+import org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine;
 import org.apache.hadoop.hbase.regionserver.CSLMImmutableSegment;
 import org.apache.hadoop.hbase.regionserver.CellArrayImmutableSegment;
 import org.apache.hadoop.hbase.regionserver.CellArrayMap;
@@ -89,7 +89,7 @@ public class TestHeapSize {
   private static final Logger LOG = LoggerFactory.getLogger(TestHeapSize.class);
   // List of classes implementing HeapSize
   // BatchOperation, BatchUpdate, BlockIndex, Entry, Entry<K,V>, HStoreKey
-  // KeyValue, LruBlockCache, Put, WALKey
+  // KeyValue, LruCacheEngine, Put, WALKey
 
   @BeforeAll
   public static void beforeClass() throws Exception {
@@ -307,9 +307,9 @@ public class TestHeapSize {
       assertEquals(expected, actual);
     }
 
-    // LruBlockCache Overhead
-    cl = LruBlockCache.class;
-    actual = LruBlockCache.CACHE_FIXED_OVERHEAD;
+    // LruCacheEngine Overhead
+    cl = LruCacheEngine.class;
+    actual = LruCacheEngine.CACHE_FIXED_OVERHEAD;
     expected = ClassSize.estimateBase(cl, false);
     if (expected != actual) {
       ClassSize.estimateBase(cl, true);
@@ -612,7 +612,7 @@ public class TestHeapSize {
   @Test
   public void testAutoCalcFixedOverhead() throws InterruptedException {
     List<Class<?>> classList = Arrays.asList(HFileContext.class, HRegion.class, BlockCacheKey.class,
-      HFileBlock.class, HStore.class, LruBlockCache.class, StoreContext.class);
+      HFileBlock.class, HStore.class, LruCacheEngine.class, StoreContext.class);
     for (int i = 0; i < 10; i++) {
       // warm up
       calcFixedOverhead(classList);

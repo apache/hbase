@@ -22,6 +22,7 @@ import static org.apache.hadoop.hbase.HConstants.BUCKET_CACHE_SIZE_KEY;
 import static org.apache.hadoop.hbase.io.hfile.BlockCacheFactory.BUCKET_CACHE_BUCKETS_KEY;
 import static org.apache.hadoop.hbase.io.hfile.bucket.BucketCache.QUEUE_ADDITION_WAIT_TIME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,21 +52,22 @@ import org.apache.hadoop.hbase.client.RegionInfoBuilder;
 import org.apache.hadoop.hbase.fs.HFileSystem;
 import org.apache.hadoop.hbase.io.ByteBuffAllocator;
 import org.apache.hadoop.hbase.io.HFileLink;
-import org.apache.hadoop.hbase.io.hfile.BlockCache;
-import org.apache.hadoop.hbase.io.hfile.BlockCacheFactory;
 import org.apache.hadoop.hbase.io.hfile.BlockCacheKey;
 import org.apache.hadoop.hbase.io.hfile.BlockType;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.Cacheable;
-import org.apache.hadoop.hbase.io.hfile.CombinedBlockCache;
 import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
 import org.apache.hadoop.hbase.io.hfile.HFileContext;
 import org.apache.hadoop.hbase.io.hfile.HFileContextBuilder;
 import org.apache.hadoop.hbase.io.hfile.HFileScanner;
-import org.apache.hadoop.hbase.io.hfile.LruBlockCache;
 import org.apache.hadoop.hbase.io.hfile.PrefetchExecutor;
 import org.apache.hadoop.hbase.io.hfile.RandomKeyValueUtil;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServices;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
+import org.apache.hadoop.hbase.io.hfile.cache.LruCacheEngine;
 import org.apache.hadoop.hbase.regionserver.BloomType;
 import org.apache.hadoop.hbase.regionserver.ConstantSizeRegionSplitPolicy;
 import org.apache.hadoop.hbase.regionserver.HRegionFileSystem;
@@ -102,7 +104,7 @@ public class TestPrefetchWithBucketCache {
   private Configuration conf;
   private CacheConfig cacheConf;
   private FileSystem fs;
-  private BlockCache blockCache;
+  private CacheAccessService cas;
 
   @BeforeEach
   public void setUp(TestInfo testInfo) throws IOException {
@@ -125,17 +127,18 @@ public class TestPrefetchWithBucketCache {
   @Test
   public void testPrefetchDoesntOverwork() throws Exception {
     conf.setLong(BUCKET_CACHE_SIZE_KEY, 200);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     Path storeFile = writeStoreFile("TestPrefetchDoesntOverwork", 100);
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     readStoreFile(storeFile);
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Our file should have 6 DATA blocks. We should wait for all of them to be cached
     Waiter.waitFor(conf, 300, () -> bc.getBackingMap().size() == 6);
     Map<BlockCacheKey, BucketEntry> snapshot = ImmutableMap.copyOf(bc.getBackingMap());
-    LruBlockCache l1 = (LruBlockCache) ((CombinedBlockCache) blockCache).getFirstLevelCache();
+    LruCacheEngine l1 =
+      (LruCacheEngine) CacheAccessServiceTestFactory.getCacheEngine(cas, CacheTier.L1);
     assertEquals(1, l1.getBlockCount());
     // Removes the meta block from L1 cache
     l1.clearCache();
@@ -166,8 +169,8 @@ public class TestPrefetchWithBucketCache {
   @Test
   public void testPrefetchRefsAfterSplit() throws Exception {
     conf.setLong(BUCKET_CACHE_SIZE_KEY, 200);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
 
     Path tableDir = new Path(TEST_UTIL.getDataTestDir(), "testPrefetchRefsAfterSplit");
     RegionInfo region = RegionInfoBuilder.newBuilder(TableName.valueOf(tableDir.getName())).build();
@@ -182,7 +185,7 @@ public class TestPrefetchWithBucketCache {
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     readStoreFile(storeFile);
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Our file should have 6 DATA blocks. We should wait for all of them to be cached
     Waiter.waitFor(conf, 300, () -> bc.getBackingMap().size() == 6);
 
@@ -222,15 +225,15 @@ public class TestPrefetchWithBucketCache {
     conf.setDouble("hbase.bucketcache.minfactor", 0.98);
     conf.setDouble("hbase.bucketcache.extrafreefactor", 0.0);
     conf.setLong(QUEUE_ADDITION_WAIT_TIME, 100);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     Path storeFile = writeStoreFile("testPrefetchInterruptOnCapacity", 10000);
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     createReaderAndWaitForPrefetchInterruption(storeFile);
     Waiter.waitFor(conf, (PrefetchExecutor.getPrefetchDelay() + 1000),
       () -> PrefetchExecutor.isCompleted(storeFile));
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     long evictedFirstPrefetch = bc.getStats().getEvictedCount();
     HFile.Reader reader = createReaderAndWaitForPrefetchInterruption(storeFile);
     assertEquals(evictedFirstPrefetch, bc.getStats().getEvictedCount());
@@ -261,15 +264,15 @@ public class TestPrefetchWithBucketCache {
     conf.setDouble("hbase.bucketcache.acceptfactor", 0.98);
     conf.setDouble("hbase.bucketcache.minfactor", 0.98);
     conf.setDouble("hbase.bucketcache.extrafreefactor", 0.0);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
+    cas = CacheAccessServices.fromConfiguration(conf);
     ColumnFamilyDescriptor family =
       ColumnFamilyDescriptorBuilder.newBuilder(Bytes.toBytes("f")).setInMemory(true).build();
-    cacheConf = new CacheConfig(conf, family, blockCache, ByteBuffAllocator.HEAP);
+    cacheConf = new CacheConfig(conf, family, cas, ByteBuffAllocator.HEAP);
     Path storeFile = writeStoreFile("testPrefetchDoesntInterruptInMemoryOnCapacity", 10000);
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     createReaderAndWaitForPrefetchInterruption(storeFile);
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     Waiter.waitFor(conf, 1000, () -> PrefetchExecutor.isCompleted(storeFile));
     long evictions = bc.getStats().getEvictedCount();
     LOG.debug("Total evicted at this point: {}", evictions);
@@ -287,14 +290,14 @@ public class TestPrefetchWithBucketCache {
     conf.setDouble("hbase.bucketcache.minfactor", 0.98);
     conf.setDouble("hbase.bucketcache.extrafreefactor", 0.0);
     conf.setLong(QUEUE_ADDITION_WAIT_TIME, 100);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     Path storeFile = writeStoreFile("testPrefetchRunNoEvictions", 10000);
     // Prefetches the file blocks
     createReaderAndWaitForPrefetchInterruption(storeFile);
     Waiter.waitFor(conf, (PrefetchExecutor.getPrefetchDelay() + 1000),
       () -> PrefetchExecutor.isCompleted(storeFile));
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Wait until all cache writer queues are empty
     Waiter.waitFor(conf, 5000, () -> {
       for (BlockingQueue<BucketCache.RAMQueueEntry> queue : bc.writerQueues) {
@@ -321,14 +324,14 @@ public class TestPrefetchWithBucketCache {
     conf.setLong(QUEUE_ADDITION_WAIT_TIME, 0);
     // Ensures no prefetch interruption due to heap usage in the event of freeMemory() returning 0.
     conf.setDouble(CacheConfig.PREFETCH_HEAP_USAGE_THRESHOLD, Double.MAX_VALUE);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     Path storeFile = writeStoreFile("testPrefetchRunTriggersEvictions", 10000);
     // Prefetches the file blocks
     createReaderAndWaitForPrefetchInterruption(storeFile);
     Waiter.waitFor(conf, (PrefetchExecutor.getPrefetchDelay() + 1000),
       () -> PrefetchExecutor.isCompleted(storeFile));
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Wait until all cache writer queues are empty
     Waiter.waitFor(conf, 5000, () -> {
       for (BlockingQueue<BucketCache.RAMQueueEntry> queue : bc.writerQueues) {
@@ -352,14 +355,14 @@ public class TestPrefetchWithBucketCache {
   @Test
   public void testPrefetchMetricProgress() throws Exception {
     conf.setLong(BUCKET_CACHE_SIZE_KEY, 200);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     Path storeFile = writeStoreFile("testPrefetchMetricsProgress", 100);
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     readStoreFile(storeFile);
     String regionName = storeFile.getParent().getParent().getName();
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     MutableLong regionCachedSize = new MutableLong(0);
     // Our file should have 6 DATA blocks. We should wait for all of them to be cached
     Waiter.waitFor(conf, 300, () -> {
@@ -376,8 +379,8 @@ public class TestPrefetchWithBucketCache {
   @Test
   public void testPrefetchMetricProgressForLinks(TestInfo testInfo) throws Exception {
     conf.setLong(BUCKET_CACHE_SIZE_KEY, 200);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
     final RegionInfo hri = RegionInfoBuilder
       .newBuilder(TableName.valueOf(testInfo.getTestMethod().get().getName())).build();
     // force temp data in hbase/target/test-data instead of /tmp/hbase-xxxx/
@@ -394,7 +397,7 @@ public class TestPrefetchWithBucketCache {
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     readStoreFile(storeFile);
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Our file should have 6 DATA blocks. We should wait for all of them to be cached
     Waiter.waitFor(testConf, 300, () -> bc.getBackingMap().size() == 6);
     long cachedSize = bc.getRegionCachedInfo().get().get(region.getEncodedName());
@@ -434,8 +437,8 @@ public class TestPrefetchWithBucketCache {
   @Test
   public void testPrefetchMetricProgressForLinksToArchived(TestInfo testInfo) throws Exception {
     conf.setLong(BUCKET_CACHE_SIZE_KEY, 200);
-    blockCache = BlockCacheFactory.createBlockCache(conf);
-    cacheConf = new CacheConfig(conf, blockCache);
+    cas = CacheAccessServices.fromConfiguration(conf);
+    cacheConf = new CacheConfig(conf, cas);
 
     // force temp data in hbase/target/test-data instead of /tmp/hbase-xxxx/
     Configuration testConf = new Configuration(this.conf);
@@ -453,7 +456,7 @@ public class TestPrefetchWithBucketCache {
     // Prefetches the file blocks
     LOG.debug("First read should prefetch the blocks.");
     readStoreFile(storeFile);
-    BucketCache bc = BucketCache.getBucketCacheFromCacheConfig(cacheConf).get();
+    BucketCache bc = getBucketCache();
     // Our file should have 6 DATA blocks. We should wait for all of them to be cached
     Waiter.waitFor(testConf, 300, () -> bc.getBackingMap().size() == 6);
     long cachedSize = bc.getRegionCachedInfo().get().get(region.getEncodedName());
@@ -499,6 +502,11 @@ public class TestPrefetchWithBucketCache {
     assertNull(bc.getRegionCachedInfo().get().get(testRegion.getEncodedName()));
   }
 
+  private BucketCache getBucketCache() {
+    return assertInstanceOf(BucketCache.class,
+      CacheAccessServiceTestFactory.getCacheEngine(cas, CacheTier.L2));
+  }
+
   private void readStoreFile(Path storeFilePath) throws Exception {
     readStoreFile(storeFilePath, (r, o) -> {
       HFileBlock block = null;
@@ -509,7 +517,11 @@ public class TestPrefetchWithBucketCache {
       }
       return block;
     }, (key, block) -> {
-      boolean isCached = blockCache.getBlock(key, true, false, true) != null;
+      Cacheable cachedBlock = cas.getBlock(key, true, false, true);
+      boolean isCached = cachedBlock != null;
+      if (cachedBlock != null) {
+        cachedBlock.release();
+      }
       if (
         block.getBlockType() == BlockType.DATA || block.getBlockType() == BlockType.ROOT_INDEX
           || block.getBlockType() == BlockType.INTERMEDIATE_INDEX
@@ -530,7 +542,6 @@ public class TestPrefetchWithBucketCache {
       Thread.sleep(1000);
     }
     long offset = 0;
-    long sizeForDataBlocks = 0;
     while (offset < reader.getTrailer().getLoadOnOpenDataOffset()) {
       HFileBlock block = readFunction.apply(reader, offset);
       BlockCacheKey blockCacheKey = new BlockCacheKey(reader.getName(), offset);
@@ -548,8 +559,7 @@ public class TestPrefetchWithBucketCache {
       // Sleep for a bit
       Thread.sleep(1000);
     }
-    assertEquals(0, BucketCache.getBucketCacheFromCacheConfig(cacheConf).get().getFullyCachedFiles()
-      .get().size());
+    assertEquals(0, getBucketCache().getFullyCachedFiles().get().size());
 
     return reader;
   }

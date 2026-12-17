@@ -25,7 +25,6 @@ import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.io.HeapSize;
-import org.apache.hadoop.hbase.io.hfile.bucket.BucketCache;
 import org.apache.hadoop.hbase.util.Pair;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
@@ -446,12 +445,6 @@ public class CombinedBlockCache implements ResizableBlockCache, HeapSize {
   @Override
   public void setMaxSize(long size) {
     this.l1Cache.setMaxSize(size);
-  }
-
-  public int getRpcRefCount(BlockCacheKey cacheKey) {
-    return (this.l2Cache instanceof BucketCache)
-      ? ((BucketCache) this.l2Cache).getRpcRefCount(cacheKey)
-      : 0;
   }
 
   public FirstLevelBlockCache getFirstLevelCache() {

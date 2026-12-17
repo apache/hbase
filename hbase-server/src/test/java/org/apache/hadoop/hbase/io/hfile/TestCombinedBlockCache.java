@@ -28,6 +28,9 @@ import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.io.hfile.CombinedBlockCache.CombinedCacheStats;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessService;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheAccessServiceTestFactory;
+import org.apache.hadoop.hbase.io.hfile.cache.CacheTier;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
@@ -110,7 +113,7 @@ public class TestCombinedBlockCache {
 
   @Test
   public void testMultiThreadGetAndEvictBlock() throws Exception {
-    BlockCache blockCache = createCombinedBlockCache();
+    CacheAccessService blockCache = createCombinedBlockCache();
     BlockCacheTestUtils.testMultiThreadGetAndEvictBlockInternal(blockCache);
   }
 
@@ -121,7 +124,9 @@ public class TestCombinedBlockCache {
 
   @Test
   public void testCombinedBlockCacheStatsWithMetaBlockType() throws Exception {
-    testCombinedBlockCacheStats(BlockType.META, 1, 0);
+    // The exclusive topology checks L1 membership without recording a miss.
+    // If the block is absent from L1, the lookup and miss are attributed to L2.
+    testCombinedBlockCacheStats(BlockType.META, 0, 1);
   }
 
   @Test
@@ -129,18 +134,18 @@ public class TestCombinedBlockCache {
     testCombinedBlockCacheStats(null, 0, 1);
   }
 
-  private CombinedBlockCache createCombinedBlockCache() {
+  private CacheAccessService createCombinedBlockCache() {
     Configuration conf = UTIL.getConfiguration();
     conf.set(BUCKET_CACHE_IOENGINE_KEY, "offheap");
     conf.setInt(BUCKET_CACHE_SIZE_KEY, 32);
-    BlockCache blockCache = BlockCacheFactory.createBlockCache(conf);
-    assertTrue(blockCache instanceof CombinedBlockCache);
-    return (CombinedBlockCache) blockCache;
+    CacheAccessService cache = CacheAccessServiceTestFactory.fromConfiguration(conf);
+    assertTrue(CacheAccessServiceTestFactory.isCombinedBlockCacheEquivalent(cache));
+    return cache;
   }
 
   public void testCombinedBlockCacheStats(BlockType type, int expectedL1Miss, int expectedL2Miss)
     throws Exception {
-    CombinedBlockCache blockCache = createCombinedBlockCache();
+    CacheAccessService blockCache = createCombinedBlockCache();
     BlockCacheKey key = new BlockCacheKey("key1", 0, false, type);
     int size = 100;
     int length = HConstants.HFILEBLOCK_HEADER_SIZE + size;
@@ -155,8 +160,9 @@ public class TestCombinedBlockCache {
     blockCache.evictBlock(key);
     blockCache.getBlock(key, true, false, true);
     assertEquals(1, blockCache.getStats().getMissCount());
-    assertEquals(expectedL1Miss, blockCache.getFirstLevelCache().getStats().getMissCount());
-    assertEquals(expectedL2Miss, blockCache.getSecondLevelCache().getStats().getMissCount());
+    assertEquals(expectedL1Miss, CacheAccessServiceTestFactory
+      .getCacheEngine(blockCache, CacheTier.L1).getStats().getMissCount());
+    assertEquals(expectedL2Miss, CacheAccessServiceTestFactory
+      .getCacheEngine(blockCache, CacheTier.L2).getStats().getMissCount());
   }
-
 }
