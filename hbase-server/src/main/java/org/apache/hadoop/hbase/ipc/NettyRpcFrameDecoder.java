@@ -103,21 +103,43 @@ class NettyRpcFrameDecoder extends ByteToMessageDecoder {
     out.add(in.readRetainedSlice(frameLengthInt));
   }
 
+  /**
+   * Parses the request header of an oversized frame to reply with {@link RequestTooBigException}
+   * for the associated call id.
+   * <p>
+   * Because the header length varint and header payload may span multiple reads, the reader index
+   * is restored to the frame length prefix whenever data is incomplete and only advances once the
+   * full header is available. Header lengths exceeding the frame length or {@link #maxFrameLength}
+   * are rejected immediately to bound buffering.
+   */
   private void handleTooBigRequest(ChannelHandlerContext ctx, ByteBuf in) throws IOException {
+    if (in.readableBytes() < FRAME_LENGTH_FIELD_LENGTH) {
+      return;
+    }
+    int frameStart = in.readerIndex();
+    long frameLength = in.getUnsignedInt(frameStart);
     in.skipBytes(FRAME_LENGTH_FIELD_LENGTH);
-    in.markReaderIndex();
-    int preIndex = in.readerIndex();
+    int headerSizeStart = in.readerIndex();
     int headerSize = readRawVarint32(in);
-    if (preIndex == in.readerIndex()) {
+    if (headerSizeStart == in.readerIndex()) {
+      in.readerIndex(frameStart);
       return;
     }
     if (headerSize < 0) {
       throw new IOException("negative headerSize: " + headerSize);
     }
+    // Reject header lengths exceeding the frame or request limit to prevent unbounded buffering
+    // while waiting for the header payload.
+    int headerSizeLength = in.readerIndex() - headerSizeStart;
+    if (headerSize > maxFrameLength || headerSize + (long) headerSizeLength > frameLength) {
+      throw new IOException("headerSize " + headerSize + " of oversized request from "
+        + connection.getHostAddress() + " does not fit in frame length " + frameLength
+        + " or max request size " + maxFrameLength);
+    }
 
     if (in.readableBytes() < headerSize) {
       NettyRpcServer.LOG.debug("headerSize is larger than readableBytes");
-      in.resetReaderIndex();
+      in.readerIndex(frameStart);
       return;
     }
 
