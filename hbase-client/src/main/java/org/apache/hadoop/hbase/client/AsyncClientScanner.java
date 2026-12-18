@@ -98,6 +98,10 @@ class AsyncClientScanner {
 
   private final boolean isScanMetricsByRegionEnabled;
 
+  // Tracks the last opened region scanner's MVCC read point so reopens on the same region
+  // replica preserve snapshot isolation.
+  private volatile RegionReadPoint lastReadPoint;
+
   public AsyncClientScanner(Scan scan, AdvancedScanResultConsumer consumer, TableName tableName,
     AsyncConnectionImpl conn, Timer retryTimer, long pauseNs, long pauseNsForServerOverloaded,
     int maxAttempts, long scanTimeoutNs, long rpcTimeoutNs, int startLogErrorsCnt,
@@ -182,6 +186,7 @@ class AsyncClientScanner {
       try {
         ScanRequest request = RequestConverter.buildScanRequest(loc.getRegion().getRegionName(),
           scan, scan.getCaching(), false);
+        request = applyMvccReadPoint(request, loc);
         stub.scan(controller, request, resp -> {
           try (Scope ignored1 = span.makeCurrent()) {
             if (controller.failed()) {
@@ -203,8 +208,39 @@ class AsyncClientScanner {
     }
   }
 
+  /**
+   * Applies the previously recorded MVCC read point when reopening on the same region replica to
+   * preserve snapshot isolation, and clears any read point otherwise, including across splits or
+   * merges. MVCC read points are local to a single region replica.
+   * <p>
+   * Snapshot isolation across reopens is best effort. Because a reopened scanner does not register
+   * its read point until it opens, a flush or compaction occurring between the old scanner closing
+   * (or expiring/crashing) and the new scanner opening may discard overwritten versions needed by
+   * the original read point, causing those cells to be omitted (matching HBASE-17167).
+   */
+  private ScanRequest applyMvccReadPoint(ScanRequest request, HRegionLocation loc) {
+    RegionReadPoint readPoint = lastReadPoint;
+    if (readPoint != null && readPoint.isFor(loc.getRegion())) {
+      ScanRequest.Builder builder = request.toBuilder();
+      builder.getScanBuilder().setMvccReadPoint(readPoint.mvccReadPoint);
+      return builder.build();
+    }
+    if (request.getScan().hasMvccReadPoint()) {
+      ScanRequest.Builder builder = request.toBuilder();
+      builder.getScanBuilder().clearMvccReadPoint();
+      return builder.build();
+    }
+    return request;
+  }
+
   // lastNextCallNanos is used to calculate the MILLIS_BETWEEN_NEXTS scan metrics
   private void startScan(OpenScannerResponse resp, long lastNextCallNanos) {
+    if (resp.resp.hasMvccReadPoint() && resp.resp.getMvccReadPoint() > 0) {
+      lastReadPoint =
+        new RegionReadPoint(resp.loc.getRegion().getRegionName(), resp.resp.getMvccReadPoint());
+    } else {
+      lastReadPoint = null;
+    }
     AsyncScanSingleRegionRpcRetryingCaller scanSingleRegionCaller =
       conn.callerFactory.scanSingleRegion().id(resp.resp.getScannerId()).location(resp.loc)
         .remote(resp.isRegionServerRemote)
