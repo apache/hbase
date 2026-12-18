@@ -17,9 +17,14 @@
  */
 package org.apache.hadoop.hbase.snapshot;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.URI;
@@ -29,6 +34,9 @@ import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
+import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.Admin;
+import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManagerTestHelper;
@@ -82,6 +90,45 @@ public class TestSnapshotDescriptionUtils {
       fail("Snapshot was considered valid without a table name");
     } catch (IllegalArgumentException e) {
       LOG.debug("Correctly failed when snapshot doesn't have a tablename");
+    }
+  }
+
+  private static Connection mockConnectionWithoutAcl() throws IOException {
+    Admin admin = mock(Admin.class);
+    when(admin.tableExists(any(TableName.class))).thenReturn(false);
+    Connection conn = mock(Connection.class);
+    when(conn.getAdmin()).thenReturn(admin);
+    return conn;
+  }
+
+  private static SnapshotDescription.Builder snapshotForTable() {
+    return SnapshotDescription.newBuilder().setName("snapshot").setTable("table");
+  }
+
+  @Test
+  public void testValidateRejectsUnsupportedVersion() throws IOException {
+    Configuration conf = new Configuration(false);
+    Connection conn = mockConnectionWithoutAcl();
+    for (int version : new int[] { -1, 1, 3, Integer.MAX_VALUE }) {
+      SnapshotDescription snapshot = snapshotForTable().setVersion(version).build();
+      assertThrows(SnapshotCreationException.class,
+        () -> SnapshotDescriptionUtils.validate(conn, snapshot, conf),
+        "Snapshot with layout version " + version + " was considered valid");
+    }
+  }
+
+  @Test
+  public void testValidateVersion() throws IOException {
+    Configuration conf = new Configuration(false);
+    Connection conn = mockConnectionWithoutAcl();
+    // Default to the current layout version when the request omits one.
+    assertEquals(SnapshotDescriptionUtils.SNAPSHOT_LAYOUT_VERSION,
+      SnapshotDescriptionUtils.validate(conn, snapshotForTable().build(), conf).getVersion());
+    // Preserve explicitly requested supported layout versions.
+    for (int version : new int[] { SnapshotManifestV1.DESCRIPTOR_VERSION,
+      SnapshotManifestV2.DESCRIPTOR_VERSION }) {
+      assertEquals(version, SnapshotDescriptionUtils
+        .validate(conn, snapshotForTable().setVersion(version).build(), conf).getVersion());
     }
   }
 
