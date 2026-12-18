@@ -49,6 +49,7 @@ import org.apache.hadoop.hbase.security.provider.SaslClientAuthenticationProvide
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.Pair;
+import org.apache.hadoop.io.IOUtils;
 import org.apache.hadoop.io.compress.CompressionCodec;
 import org.apache.hadoop.ipc.RemoteException;
 import org.apache.hadoop.security.SecurityUtil;
@@ -468,13 +469,13 @@ abstract class RpcConnection {
       // We probably timed out waiting, cleaned up all references, and now the server decides
       // to return a response. There is nothing we can do w/ the response at this stage. Clean
       // out the wire of the response so its out of the way and we can get other responses on
-      // this connection.
-      if (LOG.isDebugEnabled()) {
-        int readSoFar = IPCUtil.getTotalSizeWhenWrittenDelimited(responseHeader);
-        int whatIsLeftToRead = totalSize - readSoFar;
-        LOG.debug("Unknown callId: " + id + ", skipping over this response of " + whatIsLeftToRead
-          + " bytes");
-      }
+      // this connection. Callers reading directly from a shared connection stream rely on
+      // draining the remaining payload to stay aligned on the next response boundary.
+      int readSoFar = IPCUtil.getTotalSizeWhenWrittenDelimited(responseHeader);
+      int whatIsLeftToRead = totalSize - readSoFar;
+      LOG.debug("Unknown callId: {}, skipping over this response of {} bytes", id,
+        whatIsLeftToRead);
+      IOUtils.skipFully(in, whatIsLeftToRead);
       return;
     }
     call.callStats.setResponseSizeBytes(totalSize);
