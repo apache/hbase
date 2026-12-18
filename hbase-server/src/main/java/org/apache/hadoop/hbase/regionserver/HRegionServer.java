@@ -2178,6 +2178,7 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
     configurationManager.registerObserver(this.cacheFlusher);
     configurationManager.registerObserver(this.rpcServices);
     configurationManager.registerObserver(this.prefetchExecutorNotifier);
+    configurationManager.registerObserver(this.walFactory.getExcludeDatanodeManager());
     configurationManager.registerObserver(this);
   }
 
