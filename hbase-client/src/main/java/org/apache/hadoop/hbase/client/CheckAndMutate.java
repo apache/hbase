@@ -18,6 +18,8 @@
 package org.apache.hadoop.hbase.client;
 
 import org.apache.hadoop.hbase.CompareOperator;
+import org.apache.hadoop.hbase.filter.BinaryComparator;
+import org.apache.hadoop.hbase.filter.ByteArrayComparable;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.TimeRange;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -68,6 +70,7 @@ public final class CheckAndMutate implements Row {
     private byte[] qualifier;
     private CompareOperator op;
     private byte[] value;
+    private ByteArrayComparable comparator;
     private Filter filter;
     private TimeRange timeRange;
     private boolean queryMetricsEnabled = false;
@@ -111,6 +114,19 @@ public final class CheckAndMutate implements Row {
       this.qualifier = qualifier;
       this.op = Preconditions.checkNotNull(compareOp, "compareOp is null");
       this.value = value;
+      this.comparator = null;
+      return this;
+    }
+
+    /**
+     * Configures a column condition with an explicit comparator. For server side deserialization
+     * comparators are preserved for evaluation.
+     */
+    Builder ifMatches(byte[] family, byte[] qualifier, CompareOperator compareOp,
+      ByteArrayComparable comparator) {
+      Preconditions.checkNotNull(comparator, "comparator is null");
+      ifMatches(family, qualifier, compareOp, comparator.getValue());
+      this.comparator = comparator;
       return this;
     }
 
@@ -172,7 +188,7 @@ public final class CheckAndMutate implements Row {
       if (filter != null) {
         return new CheckAndMutate(row, filter, timeRange, put, queryMetricsEnabled);
       } else {
-        return new CheckAndMutate(row, family, qualifier, op, value, timeRange, put,
+        return new CheckAndMutate(row, family, qualifier, op, value, comparator, timeRange, put,
           queryMetricsEnabled);
       }
     }
@@ -187,7 +203,7 @@ public final class CheckAndMutate implements Row {
       if (filter != null) {
         return new CheckAndMutate(row, filter, timeRange, delete, queryMetricsEnabled);
       } else {
-        return new CheckAndMutate(row, family, qualifier, op, value, timeRange, delete,
+        return new CheckAndMutate(row, family, qualifier, op, value, comparator, timeRange, delete,
           queryMetricsEnabled);
       }
     }
@@ -202,8 +218,8 @@ public final class CheckAndMutate implements Row {
       if (filter != null) {
         return new CheckAndMutate(row, filter, timeRange, increment, queryMetricsEnabled);
       } else {
-        return new CheckAndMutate(row, family, qualifier, op, value, timeRange, increment,
-          queryMetricsEnabled);
+        return new CheckAndMutate(row, family, qualifier, op, value, comparator, timeRange,
+          increment, queryMetricsEnabled);
       }
     }
 
@@ -217,7 +233,7 @@ public final class CheckAndMutate implements Row {
       if (filter != null) {
         return new CheckAndMutate(row, filter, timeRange, append, queryMetricsEnabled);
       } else {
-        return new CheckAndMutate(row, family, qualifier, op, value, timeRange, append,
+        return new CheckAndMutate(row, family, qualifier, op, value, comparator, timeRange, append,
           queryMetricsEnabled);
       }
     }
@@ -232,8 +248,8 @@ public final class CheckAndMutate implements Row {
       if (filter != null) {
         return new CheckAndMutate(row, filter, timeRange, mutations, queryMetricsEnabled);
       } else {
-        return new CheckAndMutate(row, family, qualifier, op, value, timeRange, mutations,
-          queryMetricsEnabled);
+        return new CheckAndMutate(row, family, qualifier, op, value, comparator, timeRange,
+          mutations, queryMetricsEnabled);
       }
     }
   }
@@ -252,18 +268,21 @@ public final class CheckAndMutate implements Row {
   private final byte[] qualifier;
   private final CompareOperator op;
   private final byte[] value;
+  private final ByteArrayComparable comparator;
   private final Filter filter;
   private final TimeRange timeRange;
   private final Row action;
   private final boolean queryMetricsEnabled;
 
   private CheckAndMutate(byte[] row, byte[] family, byte[] qualifier, final CompareOperator op,
-    byte[] value, TimeRange timeRange, Row action, boolean queryMetricsEnabled) {
+    byte[] value, ByteArrayComparable comparator, TimeRange timeRange, Row action,
+    boolean queryMetricsEnabled) {
     this.row = row;
     this.family = family;
     this.qualifier = qualifier;
     this.op = op;
     this.value = value;
+    this.comparator = comparator;
     this.filter = null;
     this.timeRange = timeRange != null ? timeRange : TimeRange.allTime();
     this.action = action;
@@ -277,6 +296,7 @@ public final class CheckAndMutate implements Row {
     this.qualifier = null;
     this.op = null;
     this.value = null;
+    this.comparator = null;
     this.filter = filter;
     this.timeRange = timeRange != null ? timeRange : TimeRange.allTime();
     this.action = action;
@@ -307,6 +327,17 @@ public final class CheckAndMutate implements Row {
   /** Returns the expected value */
   public byte[] getValue() {
     return value;
+  }
+
+  /**
+   * Returns the comparator for a column condition, defaulting to a BinaryComparator when only an
+   * expected value was supplied, or null for a filter condition. Intended for server-side use.
+   */
+  ByteArrayComparable getComparator() {
+    if (filter != null) {
+      return null;
+    }
+    return comparator != null ? comparator : new BinaryComparator(value);
   }
 
   /** Returns the filter to check */
