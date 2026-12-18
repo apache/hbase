@@ -58,10 +58,34 @@ final class AsyncRegionLocationCache {
    * Add the given locations to the cache, merging with existing if necessary. Also cleans out any
    * previously cached locations which may have been superseded by this one (i.e. in case of merged
    * regions). See {@link #cleanProblematicOverlappedRegions(RegionLocations)}
+   * <p>
+   * The given locations are taken as describing every replica of the region, see
+   * {@link #add(RegionLocations, boolean)}.
    * @param locs the locations to cache
    * @return the final location (possibly merged) that was added to the cache
    */
-  public synchronized RegionLocations add(RegionLocations locs) {
+  public RegionLocations add(RegionLocations locs) {
+    return add(locs, true);
+  }
+
+  /**
+   * Add the given locations to the cache, merging with existing if necessary. Also cleans out any
+   * previously cached locations which may have been superseded by this one (i.e. in case of merged
+   * regions). See {@link #cleanProblematicOverlappedRegions(RegionLocations)}
+   * <p>
+   * Region replication can be changed on the fly, so the cached entry for a region may hold more
+   * replicas than the region now has. Locations which describe every replica of the region, such as
+   * those read from meta, should be added with {@code dropHigherReplicas} set, so that cached
+   * replicas with a replica id beyond the end of the given locations are dropped. Locations which
+   * say nothing about the number of replicas, such as a single replica location, should be added
+   * with it unset, so that only the given replicas are updated and all other cached replicas of the
+   * region are kept.
+   * @param locs               the locations to cache
+   * @param dropHigherReplicas whether to drop cached replicas of the same region with a replica id
+   *                           beyond the end of {@code locs}
+   * @return the final location (possibly merged) that was added to the cache
+   */
+  public synchronized RegionLocations add(RegionLocations locs, boolean dropHigherReplicas) {
     byte[] startKey = locs.getRegionLocation().getRegion().getStartKey();
     RegionLocations oldLocs = cache.putIfAbsent(startKey, locs);
     if (oldLocs == null) {
@@ -71,10 +95,12 @@ final class AsyncRegionLocationCache {
 
     // check whether the regions are the same, this usually happens when table is split/merged,
     // or deleted and recreated again.
+    // Compare ignoring replica id since each replica has a distinct encoded name.
     RegionInfo region = locs.getRegionLocation().getRegion();
     RegionInfo oldRegion = oldLocs.getRegionLocation().getRegion();
-    if (region.getEncodedName().equals(oldRegion.getEncodedName())) {
-      RegionLocations mergedLocs = oldLocs.mergeLocations(locs);
+    if (RegionReplicaUtil.isReplicasForSameRegion(region, oldRegion)) {
+      RegionLocations mergedLocs =
+        dropHigherReplicas ? oldLocs.mergeLocations(locs) : oldLocs.replaceLocations(locs);
       if (isEqual(mergedLocs, oldLocs)) {
         // the merged one is the same with the old one, give up
         LOG.trace("Will not add {} to cache because the old value {} "
