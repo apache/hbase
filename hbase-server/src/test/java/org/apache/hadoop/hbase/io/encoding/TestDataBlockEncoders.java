@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.io.encoding;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -27,6 +28,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
@@ -359,6 +361,41 @@ public class TestDataBlockEncoders {
         fail(String.format("Bug in '%s' commonPrefix %d", encoder.toString(), commonPrefix));
       }
     }
+  }
+
+  /**
+   * Verifies that corrupt blocks filled with continuation bytes fail with
+   * {@link IllegalStateException} when reading the first key or cell.
+   */
+  @TestTemplate
+  public void testOverlongCompressedIntInBlock() throws IOException {
+    byte[] data = new byte[64 * 1024];
+    Arrays.fill(data, (byte) 0xFF);
+    // Zero the family length byte after the leading int so DIFF advances to reading a 7-bit
+    // encoded length from the continuation bytes alongside PREFIX and FAST_DIFF.
+    data[Bytes.SIZEOF_INT] = 0;
+    HFileContext meta =
+      new HFileContextBuilder().withHBaseCheckSum(false).withIncludesMvcc(includesMemstoreTS)
+        .withIncludesTags(includesTags).withCompression(Compression.Algorithm.NONE).build();
+    for (DataBlockEncoding encoding : new DataBlockEncoding[] { DataBlockEncoding.PREFIX,
+      DataBlockEncoding.DIFF, DataBlockEncoding.FAST_DIFF }) {
+      DataBlockEncoder encoder = encoding.getEncoder();
+      assertThrows(IllegalStateException.class,
+        () -> encoder.getFirstKeyCellInBlock(new SingleByteBuff(wrapBlock(data))), encoding.name());
+      DataBlockEncoder.EncodedSeeker seeker =
+        encoder.createSeeker(encoder.newDataBlockDecodingContext(conf, meta));
+      assertThrows(IllegalStateException.class,
+        () -> seeker.setCurrentBuffer(new SingleByteBuff(wrapBlock(data))), encoding.name());
+    }
+  }
+
+  private ByteBuffer wrapBlock(byte[] data) {
+    if (!useOffheapData) {
+      return ByteBuffer.wrap(data);
+    }
+    ByteBuffer direct = ByteBuffer.allocateDirect(data.length);
+    direct.put(data).flip();
+    return direct;
   }
 
   @TestTemplate
