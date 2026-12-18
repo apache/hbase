@@ -148,24 +148,23 @@ public class HBaseFsckRepair {
    */
   public static void fixMetaHoleOnlineAndAddReplicas(Configuration conf, RegionInfo hri,
     Collection<ServerName> servers, int numReplicas) throws IOException {
-    Connection conn = ConnectionFactory.createConnection(conf);
-    Table meta = conn.getTable(TableName.META_TABLE_NAME);
     Put put = MetaTableAccessor.makePutFromRegionInfo(hri);
-    if (numReplicas > 1) {
-      Random rand = ThreadLocalRandom.current();
-      ServerName[] serversArr = servers.toArray(new ServerName[servers.size()]);
-      for (int i = 1; i < numReplicas; i++) {
-        ServerName sn = serversArr[rand.nextInt(serversArr.length)];
-        // the column added here is just to make sure the master is able to
-        // see the additional replicas when it is asked to assign. The
-        // final value of these columns will be different and will be updated
-        // by the actual regionservers that start hosting the respective replicas
-        MetaTableAccessor.addLocation(put, sn, sn.getStartcode(), i);
+    try (Connection conn = ConnectionFactory.createConnection(conf);
+      Table meta = conn.getTable(TableName.META_TABLE_NAME)) {
+      if (numReplicas > 1) {
+        Random rand = ThreadLocalRandom.current();
+        ServerName[] serversArr = servers.toArray(new ServerName[servers.size()]);
+        for (int i = 1; i < numReplicas; i++) {
+          ServerName sn = serversArr[rand.nextInt(serversArr.length)];
+          // the column added here is just to make sure the master is able to
+          // see the additional replicas when it is asked to assign. The
+          // final value of these columns will be different and will be updated
+          // by the actual regionservers that start hosting the respective replicas
+          MetaTableAccessor.addLocation(put, sn, sn.getStartcode(), i);
+        }
       }
+      meta.put(put);
     }
-    meta.put(put);
-    meta.close();
-    conn.close();
   }
 
   /**
@@ -189,3 +188,4 @@ public class HBaseFsckRepair {
     throw new UnsupportedOperationException("HBCK1 is read-only now, use HBCK2 instead");
   }
 }
+
