@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.io.compress;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
@@ -97,6 +98,22 @@ public class TestCodecPool {
     for (Compressor compressor : compressors) {
       CodecPool.returnCompressor(compressor);
     }
+  }
+
+  @Test
+  public void testCodecWithoutDecompressor() {
+    DefaultCodec codec = new DefaultCodec() {
+      @Override
+      public Class<? extends Decompressor> getDecompressorType() {
+        return null;
+      }
+
+      @Override
+      public Decompressor createDecompressor() {
+        return null;
+      }
+    };
+    assertNull(CodecPool.getDecompressor(codec));
   }
 
   @Test
