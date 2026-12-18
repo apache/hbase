@@ -336,10 +336,11 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
     int keyLength = ByteBuff.readCompressedInt(block);
     // TODO : See if we can avoid these reads as the read values are not getting used
     ByteBuff.readCompressedInt(block); // valueLength
-    ByteBuff.readCompressedInt(block); // commonLength
-    ByteBuffer key = block.asSubByteBuffer(keyLength).duplicate();
+    int commonLength = ByteBuff.readCompressedInt(block);
+    checkFirstKeyCommonPrefix(commonLength);
+    ExtendedCell key = readFirstKeyCell(block, keyLength);
     block.reset();
-    return createFirstKeyCell(key, keyLength);
+    return key;
   }
 
   @Override
