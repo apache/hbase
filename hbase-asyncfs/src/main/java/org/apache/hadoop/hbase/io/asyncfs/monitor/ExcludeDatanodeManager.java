@@ -17,20 +17,32 @@
  */
 package org.apache.hadoop.hbase.io.asyncfs.monitor;
 
+import static org.apache.hadoop.hdfs.client.HdfsClientConfigKeys.DFS_CLIENT_USE_DN_HOSTNAME;
+import static org.apache.hadoop.hdfs.client.HdfsClientConfigKeys.DFS_CLIENT_USE_DN_HOSTNAME_DEFAULT;
+
+import com.google.errorprone.annotations.RestrictedApi;
+import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.CommonConfigurationKeysPublic;
 import org.apache.hadoop.hbase.conf.ConfigurationObserver;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.Pair;
+import org.apache.hadoop.hdfs.DFSUtilClient;
+import org.apache.hadoop.hdfs.protocol.ClientDatanodeProtocol;
 import org.apache.hadoop.hdfs.protocol.DatanodeInfo;
+import org.apache.hadoop.ipc.RPC;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.com.google.common.cache.Cache;
 import org.apache.hbase.thirdparty.com.google.common.cache.CacheBuilder;
+import org.apache.hbase.thirdparty.com.google.common.util.concurrent.ThreadFactoryBuilder;
 
 /**
  * The class to manage the excluded datanodes of the WALs on the regionserver.
@@ -53,14 +65,55 @@ public class ExcludeDatanodeManager implements ConfigurationObserver {
     "hbase.regionserver.async.wal.exclude.datanode.info.ttl.hour";
   public static final int DEFAULT_WAL_EXCLUDE_DATANODE_TTL = 6; // 6 hours
 
+  /**
+   * Whether to probe the datanodes excluded by connect errors and remove them once they respond.
+   */
+  public static final String WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_ENABLED_KEY =
+    "hbase.regionserver.async.wal.exclude.datanode.recovery.check.enabled";
+  public static final boolean DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_ENABLED = true;
+
+  /**
+   * Configure for the interval between two probes of the excluded datanodes.
+   */
+  public static final String WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_INTERVAL_MS_KEY =
+    "hbase.regionserver.async.wal.exclude.datanode.recovery.check.interval.ms";
+  public static final long DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_INTERVAL_MS = 60000;
+
+  /**
+   * Configure for the connect and rpc timeout of one probe.
+   */
+  public static final String WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_TIMEOUT_MS_KEY =
+    "hbase.regionserver.async.wal.exclude.datanode.recovery.check.timeout.ms";
+  public static final int DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_TIMEOUT_MS = 10000;
+
+  /**
+   * Checks whether an excluded datanode is reachable again.
+   */
+  @FunctionalInterface
+  public interface DatanodeProber {
+    boolean isReachable(DatanodeInfo datanodeInfo) throws IOException;
+  }
+
   private volatile Cache<DatanodeInfo, Pair<String, Long>> excludeDNsCache;
   private final int maxExcludeDNCount;
   private final Configuration conf;
   // This is a map of providerId->StreamSlowMonitor
   private final Map<String, StreamSlowMonitor> streamSlowMonitors = new ConcurrentHashMap<>(1);
+  private volatile DatanodeProber prober;
+  private final boolean customProber;
+  private ScheduledExecutorService recoveryChecker;
+  private boolean closed;
 
   public ExcludeDatanodeManager(Configuration conf) {
+    this(conf, null);
+  }
+
+  @RestrictedApi(explanation = "Should only be called in tests", link = "",
+      allowedOnPath = ".*/src/test/.*|.*/ExcludeDatanodeManager.java")
+  public ExcludeDatanodeManager(Configuration conf, DatanodeProber prober) {
     this.conf = conf;
+    this.customProber = prober != null;
+    this.prober = prober != null ? prober : createDefaultProber(conf);
     this.maxExcludeDNCount = conf.getInt(WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY,
       DEFAULT_WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT);
     this.excludeDNsCache = CacheBuilder.newBuilder()
@@ -83,6 +136,9 @@ public class ExcludeDatanodeManager implements ConfigurationObserver {
       LOG.info(
         "Added datanode: {} to exclude cache by [{}] success, current excludeDNsCache size={}",
         datanodeInfo, cause, excludeDNsCache.size());
+      if (ExcludeCause.CONNECT_ERROR.getCause().equals(cause)) {
+        startRecoveryCheckerIfNeeded();
+      }
       return true;
     }
     LOG.debug(
@@ -136,5 +192,115 @@ public class ExcludeDatanodeManager implements ConfigurationObserver {
       .maximumSize(this.conf.getInt(WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY,
         DEFAULT_WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT))
       .build();
+    restartRecoveryChecker(conf);
+  }
+
+  /**
+   * Probe the datanodes excluded by connect errors and remove the reachable ones. Datanodes
+   * excluded by slow packet acks are left to the TTL, since a slow datanode usually still answers a
+   * probe.
+   */
+  @RestrictedApi(explanation = "Should only be called in tests", link = "",
+      allowedOnPath = ".*/src/test/.*|.*/ExcludeDatanodeManager.java")
+  public void checkRecoveredDatanodes() {
+    Map<DatanodeInfo, Pair<String, Long>> excludeDNs = getExcludeDNs();
+    for (Map.Entry<DatanodeInfo, Pair<String, Long>> entry : excludeDNs.entrySet()) {
+      Pair<String, Long> excluded = entry.getValue();
+      if (!ExcludeCause.CONNECT_ERROR.getCause().equals(excluded.getFirst())) {
+        continue;
+      }
+      DatanodeInfo datanodeInfo = entry.getKey();
+      boolean reachable;
+      try {
+        reachable = prober.isReachable(datanodeInfo);
+      } catch (Exception e) {
+        LOG.debug("Probe of excluded datanode {} failed", datanodeInfo, e);
+        reachable = false;
+      }
+      // only remove the entry we probed, not one added again while the probe was in flight
+      if (reachable && excludeDNs.remove(datanodeInfo, excluded)) {
+        LOG.info("Removed datanode: {} from exclude cache since it is reachable again, "
+          + "current excludeDNsCache size={}", datanodeInfo, excludeDNs.size());
+      }
+    }
+  }
+
+  @RestrictedApi(explanation = "Should only be called in tests", link = "",
+      allowedOnPath = ".*/src/test/.*")
+  public synchronized boolean isRecoveryCheckerRunning() {
+    return recoveryChecker != null;
+  }
+
+  /**
+   * Stop the background recovery check.
+   */
+  public synchronized void close() {
+    closed = true;
+    stopRecoveryChecker();
+  }
+
+  private synchronized void startRecoveryCheckerIfNeeded() {
+    if (
+      closed || recoveryChecker != null
+        || !conf.getBoolean(WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_ENABLED_KEY,
+          DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_ENABLED)
+    ) {
+      return;
+    }
+    long intervalMs = conf.getLong(WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_INTERVAL_MS_KEY,
+      DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_INTERVAL_MS);
+    recoveryChecker = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
+      .setDaemon(true).setNameFormat("ExcludeDatanodeRecoveryChecker-%d").build());
+    recoveryChecker.scheduleWithFixedDelay(this::checkRecoveredDatanodes, intervalMs, intervalMs,
+      TimeUnit.MILLISECONDS);
+  }
+
+  private synchronized void stopRecoveryChecker() {
+    if (recoveryChecker != null) {
+      recoveryChecker.shutdownNow();
+      recoveryChecker = null;
+    }
+  }
+
+  private synchronized void restartRecoveryChecker(Configuration newConf) {
+    if (!customProber) {
+      prober = createDefaultProber(newConf);
+    }
+    // the cache has just been rebuilt empty, the checker starts again with the next connect error
+    stopRecoveryChecker();
+  }
+
+  /**
+   * Create a prober which calls ClientDatanodeProtocol#getDatanodeInfo, like the dead node probe of
+   * the HDFS client. An rpc is used instead of a TCP connect because a hung datanode process still
+   * accepts TCP connections.
+   */
+  public static DatanodeProber createDefaultProber(Configuration conf) {
+    int timeoutMs = conf.getInt(WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_TIMEOUT_MS_KEY,
+      DEFAULT_WAL_EXCLUDE_DATANODE_RECOVERY_CHECK_TIMEOUT_MS);
+    boolean connectToDnViaHostname =
+      conf.getBoolean(DFS_CLIENT_USE_DN_HOSTNAME, DFS_CLIENT_USE_DN_HOSTNAME_DEFAULT);
+    // give up within the timeout instead of retrying the connection
+    Configuration probeConf = new Configuration(conf);
+    probeConf.setInt(CommonConfigurationKeysPublic.IPC_CLIENT_CONNECT_TIMEOUT_KEY, timeoutMs);
+    probeConf.setInt(CommonConfigurationKeysPublic.IPC_CLIENT_CONNECT_MAX_RETRIES_KEY, 0);
+    probeConf.setInt(
+      CommonConfigurationKeysPublic.IPC_CLIENT_CONNECT_MAX_RETRIES_ON_SOCKET_TIMEOUTS_KEY, 0);
+    return datanodeInfo -> {
+      ClientDatanodeProtocol proxy = null;
+      try {
+        proxy = DFSUtilClient.createClientDatanodeProtocolProxy(datanodeInfo, probeConf, timeoutMs,
+          connectToDnViaHostname);
+        proxy.getDatanodeInfo();
+        return true;
+      } catch (IOException e) {
+        LOG.debug("Excluded datanode {} is still unreachable", datanodeInfo, e);
+        return false;
+      } finally {
+        if (proxy != null) {
+          RPC.stopProxy(proxy);
+        }
+      }
+    };
   }
 }

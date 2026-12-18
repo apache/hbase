@@ -299,6 +299,7 @@ public class WALFactory {
    */
   public void close() throws IOException {
     List<IOException> ioes = new ArrayList<>();
+    excludeDatanodeManager.close();
     // these fields could be null if the WALFactory is created only for being used in the
     // getInstance method.
     if (metaProvider != null) {
@@ -338,6 +339,7 @@ public class WALFactory {
    */
   public void shutdown() throws IOException {
     List<IOException> ioes = new ArrayList<>();
+    excludeDatanodeManager.close();
     // these fields could be null if the WALFactory is created only for being used in the
     // getInstance method.
     if (metaProvider != null) {
