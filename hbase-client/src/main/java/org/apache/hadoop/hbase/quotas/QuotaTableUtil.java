@@ -811,7 +811,7 @@ public class QuotaTableUtil {
    * {@code QuotaTableUtil.QUOTA_TABLE_NAME} or null if the no quota information is available for
    * that tableName.
    * @param conn      connection to re-use
-   * @param tableName name of the table whose current snapshot is to be retreived
+   * @param tableName name of the table whose current snapshot is to be retrieved
    */
   public static SpaceQuotaSnapshot getCurrentSnapshotFromQuotaTable(Connection conn,
     TableName tableName) throws IOException {

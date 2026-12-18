@@ -90,7 +90,7 @@ public class Sleeper {
             slept, this.period);
         }
       } catch (InterruptedException iex) {
-        // We we interrupted because we're meant to stop? If not, just
+        // Were we interrupted because we're meant to stop? If not, just
         // continue ignoring the interruption
         if (this.stopper.isStopped()) {
           return;

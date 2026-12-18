@@ -33,7 +33,7 @@ public class DelayPacketsCommandAction extends TCCommandAction {
 
   /**
    * Adds latency to communication on a random region server
-   * @param delay    the latency wil be delay +/-50% in milliseconds
+   * @param delay    the latency will be delay +/-50% in milliseconds
    * @param duration the time this issue persists in milliseconds
    * @param timeout  the timeout for executing required commands on the region server in
    *                 milliseconds

@@ -59,7 +59,7 @@ public class TestByteBuffAllocatorLeakDetection {
       // cause some GC's, do more allocations, and then expect a leak to show up.
 
       // first allocate on-heap. we expect to not see a leak from this, because we
-      // dont count on-heap references
+      // don't count on-heap references
       alloc.allocate(minSize - 1);
       System.gc();
       Thread.sleep(1000);

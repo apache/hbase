@@ -293,7 +293,7 @@ module Hbase
       create_test_table(@test_name)
       @test_table = table(@test_name)
 
-      # Instert test data
+      # Insert test data
       @test_ts = 12345678
       @test_table.put(1, "x:a", 1)
       @test_table.put(1, "x:b", 2, @test_ts)

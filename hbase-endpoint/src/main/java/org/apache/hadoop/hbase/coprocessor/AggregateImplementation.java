@@ -652,7 +652,7 @@ public class AggregateImplementation<T, S, P extends Message, Q extends Message,
   }
 
   @SuppressWarnings("unchecked")
-  // Used server-side too by Aggregation Coprocesor Endpoint. Undo this interdependence. TODO.
+  // Used server-side too by Aggregation Coprocessor Endpoint. Undo this interdependence. TODO.
   ColumnInterpreter<T, S, P, Q, R> constructColumnInterpreterFromRequest(AggregateRequest request)
     throws IOException {
     String className = request.getInterpreterClassName();

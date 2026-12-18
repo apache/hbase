@@ -63,7 +63,7 @@ public interface MetricsRESTSource extends BaseSource, JvmPauseMonitorSource {
 
   /**
    * Increment the number of requests
-   * @param inc Ammount to increment by
+   * @param inc Amount to increment by
    */
   void incrementRequests(int inc);
 

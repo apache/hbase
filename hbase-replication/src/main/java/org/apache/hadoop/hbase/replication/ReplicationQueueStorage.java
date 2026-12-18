@@ -197,7 +197,7 @@ public interface ReplicationQueueStorage {
 
   // the below 3 methods are used for migrating
   /**
-   * Update the replication queue datas for a given region server.
+   * Update the replication queue data for a given region server.
    */
   void batchUpdateQueues(ServerName serverName, List<ReplicationQueueData> datas)
     throws ReplicationException;

@@ -55,7 +55,7 @@ public class TestStorageClusterStatusModel extends TestModelBase<StorageClusterS
       + "UAFYAWABaAEKSwoFdGVzdDIQ/pKx8J4kGAAggAQogAgyMwoZaGJhc2U6bWV0YSwsMTI0NjAwMDA0"
       + "MzcyNBABGAEgACgAMAA4AUACSAFQAVgBYAFoARgCIAApAAAAAAAA8D8=";
 
-    // Using jackson will break json backward compatibilty for this representation
+    // Using jackson will break json backward compatibility for this representation
     // but the original one was broken as it would only print one Node element
     // so the format itself was broken
     AS_JSON =

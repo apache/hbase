@@ -20,7 +20,7 @@ package org.apache.hadoop.hbase;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * Implementer can return a CellScanner over its Cell content. Class name is ugly but mimicing
+ * Implementer can return a CellScanner over its Cell content. Class name is ugly but mimicking
  * java.util.Iterable only we are about the dumber CellScanner rather than say Iterator&lt;Cell&gt;.
  * See CellScanner class comment for why we go dumber than java.util.Iterator.
  */

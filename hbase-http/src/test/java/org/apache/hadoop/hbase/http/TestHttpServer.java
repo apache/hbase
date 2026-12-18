@@ -551,7 +551,7 @@ public class TestHttpServer extends HttpServerFunctionalTest {
     Mockito.verify(response).sendError(Mockito.eq(HttpServletResponse.SC_FORBIDDEN),
       Mockito.anyString());
 
-    // authorization ON & user NOT NULL & ACLs NOT NULL & user in in ACLs
+    // authorization ON & user NOT NULL & ACLs NOT NULL & user in ACLs
     response = Mockito.mock(HttpServletResponse.class);
     Mockito.when(acls.isUserAllowed(Mockito.<UserGroupInformation> any())).thenReturn(true);
     Mockito.when(context.getAttribute(HttpServer.ADMINS_ACL)).thenReturn(acls);

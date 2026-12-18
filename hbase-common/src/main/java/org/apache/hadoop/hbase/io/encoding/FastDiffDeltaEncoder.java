@@ -73,8 +73,8 @@ public class FastDiffDeltaEncoder extends BufferedDataBlockEncoder {
     /**
      * Copies the first key/value from the given stream, and initializes decompression state based
      * on it. Assumes that we have already read key and value lengths. Does not set
-     * {@link #qualifierLength} (not used by decompression) or {@link #prevOffset} (set by the calle
-     * afterwards).
+     * {@link #qualifierLength} (not used by decompression) or {@link #prevOffset} (set by the
+     * caller afterwards).
      */
     private void decompressFirstKV(ByteBuffer out, DataInputStream in) throws IOException {
       int kvPos = out.position();

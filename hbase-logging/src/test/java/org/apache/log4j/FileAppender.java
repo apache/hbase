@@ -269,7 +269,7 @@ public class FileAppender extends WriterAppender {
   }
 
   /**
-   * Sets the quiet writer being used. This method is overriden by {@code RollingFileAppender}.
+   * Sets the quiet writer being used. This method is overridden by {@code RollingFileAppender}.
    */
   protected void setQWForFiles(Writer writer) {
     this.qw = new org.apache.log4j.helpers.QuietWriter(writer, errorHandler);

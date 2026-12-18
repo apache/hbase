@@ -31,7 +31,7 @@ enum ProcedureState {
   INITIALIZING = 1;         // Procedure in construction, not yet added to the executor
   RUNNABLE = 2;             // Procedure added to the executor, and ready to be executed
   WAITING = 3;              // The procedure is waiting on children to be completed
-  WAITING_TIMEOUT = 4;      // The procedure is waiting a timout or an external event
+  WAITING_TIMEOUT = 4;      // The procedure is waiting a timeout or an external event
   ROLLEDBACK = 5;           // The procedure failed and was rolledback
   SUCCESS = 6;              // The procedure execution is completed successfully.
   FAILED = 7;               // The procedure execution is failed, may need to rollback
@@ -57,7 +57,7 @@ message Procedure {
   // user state/results
   optional ForeignExceptionMessage exception = 10;
   optional bytes result = 11;           // opaque (user) result structure
-  optional bytes state_data = 12;       // opaque (user) procedure internal-state - OBSOLATE
+  optional bytes state_data = 12;       // opaque (user) procedure internal-state - OBSOLETE
   repeated google.protobuf.Any state_message = 15; // opaque (user) procedure internal-state
 
   // Nonce to prevent same procedure submit by multiple times

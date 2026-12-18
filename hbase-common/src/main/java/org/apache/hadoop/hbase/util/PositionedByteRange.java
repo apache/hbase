@@ -156,7 +156,7 @@ public interface PositionedByteRange extends ByteRange {
   public PositionedByteRange put(byte[] val, int offset, int length);
 
   /**
-   * Limits the byte range upto a specified value. Limit cannot be greater than capacity
+   * Limits the byte range up to a specified value. Limit cannot be greater than capacity
    */
   public PositionedByteRange setLimit(int limit);
 

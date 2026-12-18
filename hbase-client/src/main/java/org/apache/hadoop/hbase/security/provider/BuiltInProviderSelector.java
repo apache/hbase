@@ -114,7 +114,7 @@ public class BuiltInProviderSelector implements AuthenticationProviderSelector {
     for (Token<? extends TokenIdentifier> token : user.getTokens()) {
       // We need to check for two things:
       // 1. This token is for the HBase cluster we want to talk to
-      // 2. We have suppporting client implementation to handle the token (the "kind" of token)
+      // 2. We have supporting client implementation to handle the token (the "kind" of token)
       if (
         clusterIdAsText.equals(token.getService()) && digestAuthTokenKind.equals(token.getKind())
       ) {

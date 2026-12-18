@@ -129,7 +129,7 @@ public class ZstdDecompressor implements CanReinit, Decompressor {
   @Override
   public void setInput(final byte[] b, final int off, final int len) {
     if (inBuf.remaining() < len) {
-      // Get a new buffer that can accomodate the accumulated input plus the additional
+      // Get a new buffer that can accommodate the accumulated input plus the additional
       // input that would cause a buffer overflow without reallocation.
       // This condition should be fortunately rare, because it is expensive.
       final int needed = CompressionUtil.roundInt2(inBuf.capacity() + len);

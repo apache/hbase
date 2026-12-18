@@ -90,7 +90,7 @@ message GetLastFlushedSequenceIdResponse {
 message RegionStateTransition {
   required TransitionCode transition_code = 1;
 
-  /** Mutliple regions are involved during merging/splitting */
+  /** Multiple regions are involved during merging/splitting */
   repeated RegionInfo region_info = 2;
 
   /** For newly opened region, the open seq num is needed */

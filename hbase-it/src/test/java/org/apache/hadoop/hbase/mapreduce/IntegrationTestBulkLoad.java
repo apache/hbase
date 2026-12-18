@@ -428,8 +428,8 @@ public class IntegrationTestBulkLoad extends IntegrationTestBase {
   }
 
   /**
-   * Writable class used as the key to group links in the linked list. Used as the key emited from a
-   * pass over the table.
+   * Writable class used as the key to group links in the linked list. Used as the key emitted from
+   * a pass over the table.
    */
   public static class LinkKey implements WritableComparable<LinkKey> {
 

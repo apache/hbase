@@ -100,7 +100,7 @@ module Shell
 
     alias __exit__ exit
     # exit the interactive shell and save that this
-    # happend via a call to exit
+    # happened via a call to exit
     def exit(ret = 0)
       @exit_code = ret
       IRB.irb_exit(IRB.CurrentContext.irb, ret)

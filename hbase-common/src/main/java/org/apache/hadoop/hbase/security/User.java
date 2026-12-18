@@ -366,7 +366,7 @@ public abstract class User {
     }
 
     /**
-     * Login through configured keytab and pricipal.
+     * Login through configured keytab and principal.
      * @param keytabLocation location of keytab
      * @param principalName  principal in keytab
      * @throws IOException exception from UserGroupInformation.loginUserFromKeytab

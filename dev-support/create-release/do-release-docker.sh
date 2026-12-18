@@ -28,7 +28,7 @@
 # $ ./do-release-docker.sh  -d ~/Downloads/rm
 #
 # The scripts in this directory came originally from spark [1]. They were then
-# modified to suite the hbase context. These scripts supercedes the old
+# modified to suit the hbase context. These scripts supersede the old
 # ../make_rc.sh script for making release candidates because what is here is more
 # comprehensive doing more steps of the RM process as well as running in a
 # container so the RM build environment can be a constant.
@@ -271,7 +271,7 @@ if [ -n "${GIT_REPO}" ]; then
           # Given the substrings made by removing everything up to the first colon and slash
           # we can determine which comes first based on the longer substring length.
           # if the slash is first, then we assume the colon is part of a path name and if the colon
-          # is first then it is the seperator between a scp-style host name and the path.
+          # is first then it is the separator between a scp-style host name and the path.
           local_path="slash happened before a colon"
         fi
       fi

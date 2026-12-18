@@ -113,7 +113,7 @@ public class KeyValueUtil {
     appendKeyTo(cell, bytes, 0);
     KeyValue kv = new KeyValue.KeyOnlyKeyValue(bytes, 0, bytes.length);
     // Set the seq id. The new key cell could be used in comparisons so it
-    // is important that it uses the seqid also. If not the comparsion would fail
+    // is important that it uses the seqid also. If not the comparison would fail
     kv.setSequenceId(cell.getSequenceId());
     return kv;
   }

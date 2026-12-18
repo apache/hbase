@@ -92,7 +92,7 @@ public class TestClassLoading {
   static final String cpName6 = "TestCP6";
 
   private static Class<?> regionCoprocessor1 = ColumnAggregationEndpoint.class;
-  // TOOD: Fix the import of this handler. It is coming in from a package that is far away.
+  // TODO: Fix the import of this handler. It is coming in from a package that is far away.
   private static Class<?> regionCoprocessor2 = TestServerCustomProtocol.PingHandler.class;
   private static Class<?> regionServerCoprocessor = SampleRegionWALCoprocessor.class;
   private static Class<?> masterCoprocessor = TestMasterCoprocessor.class;

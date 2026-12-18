@@ -57,7 +57,7 @@ import org.apache.hbase.thirdparty.io.netty.channel.socket.nio.NioSocketChannel;
  * {@link TestFanOutOneBlockAsyncDFSOutput} because we will send heartbeat to DN when there is no
  * out going packet, the timeout is controlled by
  * {@link TestFanOutOneBlockAsyncDFSOutput#READ_TIMEOUT_MS},which is 2 seconds, it will keep sending
- * package out and DN will respond immedately and then mess up the testing handler added by us. So
+ * package out and DN will respond immediately and then mess up the testing handler added by us. So
  * in this test class we use the default value for timeout which is 60 seconds and it is enough for
  * this test.
  */

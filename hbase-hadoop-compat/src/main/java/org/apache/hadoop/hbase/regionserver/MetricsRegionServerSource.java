@@ -121,7 +121,7 @@ public interface MetricsRegionServerSource extends BaseSource, JvmPauseMonitorSo
   /**
    * Update the scan metrics.
    * @param time              response time of scan
-   * @param responseCellSize  size of the scan resposne
+   * @param responseCellSize  size of the scan response
    * @param blockBytesScanned size of block bytes scanned to retrieve the response
    */
   void updateScan(long time, long responseCellSize, long blockBytesScanned);

@@ -34,7 +34,7 @@ public class TestSendBufSizePredictor {
     assertEquals(8 * 1024, p.guess(5 * 1024));
     assertEquals(8 * 1024, p.guess(5 * 1024));
     assertEquals(16 * 1024, p.guess(10 * 1024));
-    // it wont reduce directly to 4KB
+    // it won't reduce directly to 4KB
     assertEquals(8 * 1024, p.guess(4 * 1024));
     // This time it will reduece
     assertEquals(4 * 1024, p.guess(4 * 1024));
