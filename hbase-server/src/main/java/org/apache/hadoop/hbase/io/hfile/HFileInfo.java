@@ -426,6 +426,7 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
   private void loadMetaInfo(HFileBlock.BlockIterator blockIter, HFileContext hfileContext)
     throws IOException {
     read(blockIter.nextBlockWithBlockType(BlockType.FILE_INFO).getByteStream());
+    checkRequiredEntries();
     byte[] creationTimeBytes = get(HFileInfo.CREATE_TIME_TS);
     hfileContext.setFileCreateTime(creationTimeBytes == null ? 0 : Bytes.toLong(creationTimeBytes));
     byte[] tmp = get(HFileInfo.MAX_TAGS_LEN);
@@ -453,6 +454,33 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
     hfileContext.setIncludesMvcc(includesMemstoreTS);
     if (includesMemstoreTS) {
       decodeMemstoreTS = Bytes.toLong(get(HFileWriterImpl.MAX_MEMSTORE_TS_KEY)) > 0;
+    }
+  }
+
+  /**
+   * Checks that the fileinfo entries required by the reader are present. A missing entry fails with
+   * an error indicating which entry is missing or corrupt.
+   */
+  private void checkRequiredEntries() throws CorruptHFileException {
+    checkRequiredEntry(HFileInfo.AVG_KEY_LEN);
+    checkRequiredEntry(HFileInfo.AVG_VALUE_LEN);
+    // Recorded together with the key of the biggest cell.
+    if (get(HFileInfo.KEY_OF_BIGGEST_CELL) != null) {
+      checkRequiredEntry(HFileInfo.LEN_OF_BIGGEST_CELL);
+    }
+    // Recorded together with a key/value format version that includes memstore timestamps.
+    byte[] keyValueFormatVersion = get(HFileWriterImpl.KEY_VALUE_VERSION);
+    if (
+      keyValueFormatVersion != null
+        && Bytes.toInt(keyValueFormatVersion) == HFileWriterImpl.KEY_VALUE_VER_WITH_MEMSTORE
+    ) {
+      checkRequiredEntry(HFileWriterImpl.MAX_MEMSTORE_TS_KEY);
+    }
+  }
+
+  private void checkRequiredEntry(byte[] key) throws CorruptHFileException {
+    if (get(key) == null) {
+      throw new CorruptHFileException("Missing required file info entry " + Bytes.toString(key));
     }
   }
 
