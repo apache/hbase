@@ -568,7 +568,9 @@ class RawAsyncTableImpl implements AsyncTable<AdvancedScanResultConsumer> {
                 future.complete(
                   respConverter.apply((RES) multiResp.getResults().get(regionName).result.get(0)));
               }
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+              // Fail this call's future instead of letting decoding errors escape into the RPC
+              // layer, which would tear down the shared connection and leave the future hung.
               future.completeExceptionally(e);
             }
           }
