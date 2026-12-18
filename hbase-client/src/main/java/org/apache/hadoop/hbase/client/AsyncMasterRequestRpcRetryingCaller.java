@@ -81,7 +81,9 @@ public class AsyncMasterRequestRpcRetryingCaller<T> extends AsyncRpcRetryingCall
         });
         return;
       }
-      resetCallTimeout();
+      if (!resetCallTimeout()) {
+        return;
+      }
       addListener(callable.call(controller, stub), (result, error2) -> {
         if (error2 != null) {
           onError(error2, () -> "Call to master failed",
