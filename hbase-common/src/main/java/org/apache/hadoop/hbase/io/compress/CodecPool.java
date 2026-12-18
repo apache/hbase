@@ -164,7 +164,9 @@ public class CodecPool {
     Decompressor decompressor = borrow(DECOMPRESSOR_POOL, codec.getDecompressorType());
     if (decompressor == null) {
       decompressor = codec.createDecompressor();
-      LOG.debug("Got brand-new Decompressor [{}]", decompressor.getClass().getName());
+      if (decompressor != null) {
+        LOG.debug("Got brand-new Decompressor [{}]", decompressor.getClass().getName());
+      }
     } else {
       LOG.debug("Got recycled Decompressor [{}]", decompressor.getClass().getName());
     }
