@@ -26,6 +26,7 @@ import static org.apache.hadoop.hbase.client.ConnectionUtils.resetController;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.translateException;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.updateResultsMetrics;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.updateServerSideMetrics;
+import static org.apache.hadoop.hbase.util.FutureUtils.addListener;
 
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
@@ -116,6 +117,8 @@ class AsyncScanSingleRegionRpcRetryingCaller {
   private final CompletableFuture<Boolean> future;
 
   private final HBaseRpcController controller;
+
+  private final Map<String, byte[]> requestAttributes;
 
   private byte[] nextStartRowWhenError;
 
@@ -252,6 +255,11 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     // renewal task.
     private Timeout leaseRenewer;
 
+    // Tracks the in-flight lease renewal RPC so scan resumption and termination serialize behind
+    // it, preserving call sequence ordering and avoiding concurrent access to the server side
+    // scanner lease.
+    private CompletableFuture<Void> pendingRenew;
+
     @Override
     public void resume() {
       doResume(false);
@@ -272,6 +280,7 @@ class AsyncScanSingleRegionRpcRetryingCaller {
       // numValidResults after the synchronized block as no one will change it anymore.
       ScanResponse localResp;
       int localNumberOfCompleteRows;
+      CompletableFuture<Void> localPendingRenew;
       synchronized (this) {
         if (state == ScanResumerState.INITIALIZED) {
           // user calls this method before we call prepare, so just set the state to
@@ -289,12 +298,22 @@ class AsyncScanSingleRegionRpcRetryingCaller {
         }
         localResp = this.resp;
         localNumberOfCompleteRows = this.numberOfCompleteRows;
+        localPendingRenew = this.pendingRenew;
       }
-      if (stopScan) {
-        stopScan(localResp);
-      } else {
-        completeOrNext(localResp, localNumberOfCompleteRows);
+      Runnable action = stopScan
+        ? () -> stopScan(localResp)
+        : () -> completeOrNext(localResp, localNumberOfCompleteRows);
+      if (localPendingRenew == null || localPendingRenew.isDone()) {
+        action.run();
+        return;
       }
+      // Defer resumption or termination until the in-flight lease renewal completes.
+      Context context = Context.current();
+      addListener(localPendingRenew, (r, e) -> {
+        try (Scope ignored = context.makeCurrent()) {
+          action.run();
+        }
+      });
     }
 
     private void scheduleRenewLeaseTask() {
@@ -307,7 +326,11 @@ class AsyncScanSingleRegionRpcRetryingCaller {
       if (state == ScanResumerState.RESUMED) {
         return;
       }
-      renewLease();
+      // Allow at most one in-flight renewal so call sequence numbers arrive in order on the
+      // server.
+      if (pendingRenew == null || pendingRenew.isDone()) {
+        pendingRenew = renewLease();
+      }
       // schedule the next renew lease task again as this is a one-time task.
       scheduleRenewLeaseTask();
     }
@@ -361,8 +384,8 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     }
     this.future = new CompletableFuture<>();
     this.priority = priority;
-    this.controller = conn.rpcControllerFactory.newController();
-    this.controller.setRequestAttributes(requestAttributes);
+    this.requestAttributes = requestAttributes;
+    this.controller = newController();
     this.exceptions = new ArrayList<>();
     this.pauseManager =
       new HBaseServerExceptionPauseManager(pauseNs, pauseNsForServerOverloaded, scanTimeoutNs);
@@ -376,8 +399,17 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - nextCallStartNanos);
   }
 
+  private HBaseRpcController newController() {
+    HBaseRpcController controller = conn.rpcControllerFactory.newController();
+    controller.setRequestAttributes(requestAttributes);
+    return controller;
+  }
+
   private void closeScanner() {
     incRPCCallsMetrics(scanMetrics, regionServerRemote);
+    // Use a dedicated controller for the fire-and-forget close RPC so its completion cannot
+    // interfere with active scan RPCs on this scanner.
+    HBaseRpcController controller = newController();
     resetController(controller, rpcTimeoutNs, HConstants.HIGH_QOS, loc.getRegion().getTable());
     ScanRequest req = RequestConverter.buildScanRequest(this.scannerId, 0, true, false);
     stub.scan(controller, req, resp -> {
@@ -624,14 +656,28 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     call();
   }
 
-  private void renewLease() {
+  /**
+   * Sends a lease renewal RPC for a suspended scanner on a dedicated controller so its completion
+   * cannot overwrite or fail the controller used by scan RPCs.
+   * @return a future that completes once the renewal RPC finishes, regardless of outcome
+   */
+  private CompletableFuture<Void> renewLease() {
     incRPCCallsMetrics(scanMetrics, regionServerRemote);
     nextCallSeq++;
+    HBaseRpcController controller = newController();
     resetController(controller, rpcTimeoutNs, priority, loc.getRegion().getTable());
     ScanRequest req =
       RequestConverter.buildScanRequest(scannerId, 0, false, nextCallSeq, false, true, -1);
+    CompletableFuture<Void> future = new CompletableFuture<>();
     stub.scan(controller, req, resp -> {
+      if (controller.failed()) {
+        LOG.debug("Call to {} for renewing lease of scanner id = {} for {} of {} failed",
+          loc.getServerName(), scannerId, loc.getRegion().getEncodedName(),
+          loc.getRegion().getTable(), controller.getFailed());
+      }
+      future.complete(null);
     });
+    return future;
   }
 
   /**
