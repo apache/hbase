@@ -225,6 +225,7 @@ public class NoOpIndexBlockEncoder implements HFileIndexBlockEncoder {
     }
 
     private void readRootIndex(DataInput in, final int numEntries) throws IOException {
+      HFileBlockIndex.checkRootIndexEntryCount(in, numEntries);
       blockOffsets = new long[numEntries];
       initialize(numEntries);
       blockDataSizes = new int[numEntries];
@@ -234,7 +235,7 @@ public class NoOpIndexBlockEncoder implements HFileIndexBlockEncoder {
         for (int i = 0; i < numEntries; ++i) {
           long offset = in.readLong();
           int dataSize = in.readInt();
-          byte[] key = Bytes.readByteArray(in);
+          byte[] key = HFileBlockIndex.readRootIndexKey(in);
           add(key, offset, dataSize);
         }
       }
@@ -244,7 +245,8 @@ public class NoOpIndexBlockEncoder implements HFileIndexBlockEncoder {
       blockKeys = new ExtendedCell[numEntries];
     }
 
-    private void add(final byte[] key, final long offset, final int dataSize) {
+    private void add(final byte[] key, final long offset, final int dataSize) throws IOException {
+      HFileBlockIndex.checkKeyStructure(key, 0, key.length, "root index block");
       blockOffsets[rootCount] = offset;
       // Create the blockKeys as Cells once when the reader is opened
       blockKeys[rootCount] = new KeyValue.KeyOnlyKeyValue(key, 0, key.length);
@@ -275,7 +277,10 @@ public class NoOpIndexBlockEncoder implements HFileIndexBlockEncoder {
         try {
           byte[] bytes = HFileBlockIndex.BlockIndexReader
             .getNonRootIndexedKey(midLeafBlock.getBufferWithoutHeader(), midKeyEntry);
-          assert bytes != null;
+          if (bytes == null) {
+            throw new CorruptHFileException("Mid-key entry " + midKeyEntry
+              + " is out of range for the leaf index block at offset " + midLeafBlockOffset);
+          }
           targetMidKey = new KeyValue.KeyOnlyKeyValue(bytes, 0, bytes.length);
         } finally {
           midLeafBlock.release();
