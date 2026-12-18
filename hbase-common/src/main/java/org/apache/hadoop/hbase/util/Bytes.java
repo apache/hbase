@@ -17,7 +17,6 @@
  */
 package org.apache.hadoop.hbase.util;
 
-import static org.apache.hadoop.hbase.util.ByteBufferUtils.UNSAFE_UNALIGNED;
 import static org.apache.hbase.thirdparty.com.google.common.base.Preconditions.checkArgument;
 import static org.apache.hbase.thirdparty.com.google.common.base.Preconditions.checkNotNull;
 import static org.apache.hbase.thirdparty.com.google.common.base.Preconditions.checkPositionIndex;

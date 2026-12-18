@@ -262,6 +262,11 @@ public class TestTinyLfuBlockCache {
     BlockCacheKey cacheKey;
     int size;
 
+    CachedItem(String blockName, int size, int offset) {
+      this.cacheKey = new BlockCacheKey(blockName, offset);
+      this.size = size;
+    }
+
     CachedItem(String blockName, int size) {
       this.cacheKey = new BlockCacheKey(blockName, 0);
       this.size = size;
@@ -293,4 +298,56 @@ public class TestTinyLfuBlockCache {
     }
   }
 
+  @Test
+  public void testEvictBlocksByHfileNameEvictsOnlyThatFile() {
+    long maxSize = 100000;
+    long blockSize = calculateBlockSizeDefault(maxSize, 10);
+    TinyLfuBlockCache cache = new TinyLfuBlockCache(maxSize, blockSize, blockSize, Runnable::run);
+    // "target-other" sorts right after "target", so it checks the end of the file's key range.
+    CachedItem[] target = new CachedItem[3];
+    CachedItem[] other = new CachedItem[3];
+    for (int i = 0; i < target.length; i++) {
+      target[i] = new CachedItem("target", 100, i * 100);
+      other[i] = new CachedItem("target-other", 100, i * 100);
+      cache.cacheBlock(target[i].cacheKey, target[i]);
+      cache.cacheBlock(other[i].cacheKey, other[i]);
+    }
+
+    assertEquals(target.length, cache.evictBlocksByHfileName("target"));
+
+    for (int i = 0; i < target.length; i++) {
+      assertNull(cache.getBlock(target[i].cacheKey, true, false, true));
+      assertNotNull(cache.getBlock(other[i].cacheKey, true, false, true));
+    }
+    assertEquals(other.length, cache.getIndexedKeyCount());
+  }
+
+  @Test
+  public void testEvictionForSpaceUnindexesEvictedBlocks() {
+    long maxSize = 100000;
+    long blockSize = calculateBlockSizeDefault(maxSize, 10);
+    TinyLfuBlockCache cache = new TinyLfuBlockCache(maxSize, blockSize, blockSize, Runnable::run);
+    CachedItem[] blocks = generateFixedBlocks(11, blockSize, "block");
+    for (CachedItem block : blocks) {
+      cache.cacheBlock(block.cacheKey, block);
+    }
+
+    assertTrue(cache.getStats().getEvictionCount() > 0);
+    assertTrue(cache.getBlockCount() < blocks.length);
+    assertEquals(cache.getBlockCount(), cache.getIndexedKeyCount());
+  }
+
+  @Test
+  public void testReplacedBlockStaysIndexed() {
+    long maxSize = 100000;
+    long blockSize = calculateBlockSizeDefault(maxSize, 10);
+    TinyLfuBlockCache cache = new TinyLfuBlockCache(maxSize, blockSize, blockSize, Runnable::run);
+    CachedItem block = new CachedItem("file", 100, 0);
+    cache.cacheBlock(block.cacheKey, block);
+    cache.cacheBlock(block.cacheKey, new CachedItem("file", 100, 0));
+
+    assertEquals(1, cache.evictBlocksByHfileName("file"));
+    assertNull(cache.getBlock(block.cacheKey, true, false, true));
+    assertEquals(0, cache.getIndexedKeyCount());
+  }
 }

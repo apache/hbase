@@ -17,6 +17,9 @@
  */
 package org.apache.hadoop.hbase.util;
 
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_AVAIL;
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_UNALIGNED;
+
 import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
 import java.io.DataInputStream;
@@ -49,8 +52,10 @@ public final class ByteBufferUtils {
   public final static int VALUE_MASK = 0x7f;
   public final static int NEXT_BIT_SHIFT = 7;
   public final static int NEXT_BIT_MASK = 1 << 7;
+
   /** Maximum encoded length in bytes of a 7-bit compressed int. */
   public final static int MAX_COMPRESSED_INT_LENGTH = Bytes.SIZEOF_INT + 1;
+
   final static boolean UNSAFE_AVAIL = HBasePlatformDependent.isUnsafeAvailable();
   public final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
 
