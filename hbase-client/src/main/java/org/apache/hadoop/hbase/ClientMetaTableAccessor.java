@@ -23,6 +23,7 @@ import static org.apache.hadoop.hbase.util.FutureUtils.addListener;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -172,24 +173,27 @@ public final class ClientMetaTableAccessor {
   }
 
   /**
-   * Used to get a single-RPC, paginated slice of region locations for the specific table, starting
-   * at the meta row derived from {@code startKey} and capped at {@code rowLimit} regions.
-   * {@code startKey} must be a region start-key boundary (e.g. the end key of the previously
-   * visited region), or {@code null}/empty to start at the first region.
-   * @param metaTable scanner over meta table
-   * @param tableName table we're looking for
-   * @param startKey  region start-key to begin scanning from (inclusive); {@code null} or empty
-   *                  starts from the first region
-   * @param rowLimit  maximum number of meta rows to return; if {@code <= 0}, the underlying scan is
-   *                  unbounded
+   * Used to get a paginated slice of region locations for the specific table, starting at the meta
+   * row derived from {@code startKey} and capped at {@code regionLimit} regions. {@code startKey}
+   * must be a region start-key boundary (e.g. the end key of the previously visited region), or
+   * {@code null}/empty to start at the first region.
+   * <p>
+   * Offlined split parents are excluded from {@code regionLimit} so fewer than {@code regionLimit}
+   * regions may be returned at the end of the table.
+   * @param metaTable   scanner over meta table
+   * @param tableName   table we're looking for
+   * @param startKey    region start-key to begin scanning from (inclusive); {@code null} or empty
+   *                    starts from the first region
+   * @param regionLimit maximum number of regions to return; if {@code <= 0}, the underlying scan is
+   *                    unbounded
    * @return the list of region locations. The return value will be wrapped by a
    *         {@link CompletableFuture}.
    */
   public static CompletableFuture<List<HRegionLocation>> getTableHRegionLocations(
     AsyncTable<AdvancedScanResultConsumer> metaTable, TableName tableName, byte[] startKey,
-    int rowLimit) {
+    int regionLimit) {
     return toHRegionLocations(
-      getTableRegionsAndLocations(metaTable, tableName, true, startKey, rowLimit));
+      getTableRegionsAndLocations(metaTable, tableName, true, startKey, regionLimit));
   }
 
   private static CompletableFuture<List<HRegionLocation>>
@@ -243,11 +247,11 @@ public final class ClientMetaTableAccessor {
 
   /**
    * Variant of {@link #getTableRegionsAndLocations} that scans a bounded slice of meta starting at
-   * the row derived from {@code startKey} and stopping after at most {@code rowLimit} rows.
+   * the row derived from {@code startKey} and stopping after at most {@code regionLimit} regions.
    */
   private static CompletableFuture<List<Pair<RegionInfo, ServerName>>> getTableRegionsAndLocations(
     final AsyncTable<AdvancedScanResultConsumer> metaTable, final TableName tableName,
-    final boolean excludeOfflinedSplitParents, final byte[] startKey, final int rowLimit) {
+    final boolean excludeOfflinedSplitParents, final byte[] startKey, final int regionLimit) {
     CompletableFuture<List<Pair<RegionInfo, ServerName>>> future = new CompletableFuture<>();
     if (TableName.META_TABLE_NAME.equals(tableName)) {
       future.completeExceptionally(new IOException(
@@ -263,15 +267,79 @@ public final class ClientMetaTableAccessor {
       : RegionInfo.createRegionName(tableName, startKey, HConstants.ZEROES, false);
     byte[] metaStop = getTableStopRowForMeta(tableName, QueryType.REGION);
 
-    addListener(scanMeta(metaTable, metaStart, metaStop, QueryType.REGION, rowLimit, true, visitor),
+    scanMetaPage(metaTable, metaStart, metaStop, regionLimit > 0 ? regionLimit : Integer.MAX_VALUE,
+      visitor, future);
+    return future;
+  }
+
+  /**
+   * Scans {@code hbase:meta} up to {@code metaStop} until {@code regionLimit} regions are
+   * collected, issuing follow up scans past the last visited row whenever filtered entries (such as
+   * split parents or rows missing region info) leave the page short of {@code regionLimit}. In the
+   * common case without skipped rows, a single scan satisfies the page.
+   */
+  private static void scanMetaPage(final AsyncTable<AdvancedScanResultConsumer> metaTable,
+    final byte[] metaStart, final byte[] metaStop, final int regionLimit,
+    final CollectRegionLocationsVisitor visitor,
+    final CompletableFuture<List<Pair<RegionInfo, ServerName>>> future) {
+    final int rowLimit = regionLimit - visitor.getRegionCount();
+    final RowTrackingVisitor rowTracker = new RowTrackingVisitor(visitor);
+    addListener(
+      scanMeta(metaTable, metaStart, metaStop, QueryType.REGION, rowLimit, true, rowTracker),
       (v, error) -> {
         if (error != null) {
           future.completeExceptionally(error);
           return;
         }
-        future.complete(visitor.getResults());
+        if (
+          rowTracker.getRowCount() < rowLimit || visitor.getRegionCount() >= regionLimit
+            || rowTracker.getLastRow() == null
+        ) {
+          future.complete(visitor.getResults());
+          return;
+        }
+        // Advance past lastRow using the lexicographically next row key.
+        byte[] lastRow = rowTracker.getLastRow();
+        scanMetaPage(metaTable, Arrays.copyOf(lastRow, lastRow.length + 1), metaStop, regionLimit,
+          visitor, future);
       });
-    return future;
+  }
+
+  /**
+   * Tracks visited meta row count and the last visited row key so paged scans can resume past rows
+   * filtered out by the delegate visitor.
+   */
+  private static final class RowTrackingVisitor implements Visitor {
+
+    private final Visitor delegate;
+
+    private int rowCount;
+
+    private byte[] lastRow;
+
+    RowTrackingVisitor(Visitor delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public boolean visit(Result r) throws IOException {
+      boolean proceed = delegate.visit(r);
+      if (proceed) {
+        rowCount++;
+        if (r != null && r.getRow() != null) {
+          lastRow = r.getRow();
+        }
+      }
+      return proceed;
+    }
+
+    int getRowCount() {
+      return rowCount;
+    }
+
+    byte[] getLastRow() {
+      return lastRow;
+    }
   }
 
   /**
@@ -457,6 +525,8 @@ public final class ClientMetaTableAccessor {
 
     private RegionLocations current = null;
 
+    private int regionCount = 0;
+
     CollectRegionLocationsVisitor(boolean excludeOfflinedSplitParents) {
       this.excludeOfflinedSplitParents = excludeOfflinedSplitParents;
     }
@@ -482,11 +552,17 @@ public final class ClientMetaTableAccessor {
       if (current == null) {
         return;
       }
+      regionCount++;
       for (HRegionLocation loc : current.getRegionLocations()) {
         if (loc != null) {
           this.results.add(new Pair<RegionInfo, ServerName>(loc.getRegion(), loc.getServerName()));
         }
       }
+    }
+
+    /** Returns the number of distinct regions collected so far, excluding replicas. */
+    int getRegionCount() {
+      return regionCount;
     }
   }
 
