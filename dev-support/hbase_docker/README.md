@@ -331,7 +331,7 @@ The Dockerfile supports three input modes via `INPUT_MODE`:
 After build:
 - HBase source code at `/root/hbase/`
 - Built HBase binaries at `/root/hbase-bin/`
-- Maven 3.8.6 at `/opt/maven/`
+- Maven 3.9.8 at `/opt/maven/`
 - Temurin JDK 8, 17 or 21 (selected with `--jdk`; default set per branch)
 - All Maven dependencies cached
 
