@@ -123,6 +123,20 @@ class AsyncNonMetaRegionLocator {
       LocateRequest that = (LocateRequest) obj;
       return locateType.equals(that.locateType) && Bytes.equals(row, that.row);
     }
+
+    /** Returns whether {@code region} covers the target key for this locate request. */
+    boolean isSatisfiedBy(RegionInfo region) {
+      if (locateType.equals(RegionLocateType.BEFORE)) {
+        // For BEFORE lookups we require startKey < row <= endKey (treating empty endKey as
+        // unbounded). Check endKey first since reverse scans typically hit the preceding region.
+        byte[] endKey = region.getEndKey();
+        int c = Bytes.compareTo(endKey, row);
+        return c == 0 || ((c > 0 || Bytes.equals(EMPTY_END_ROW, endKey))
+          && Bytes.compareTo(region.getStartKey(), row) < 0);
+      } else {
+        return region.containsRow(row);
+      }
+    }
   }
 
   private static final class RegionLocationsFutureResult {
@@ -197,21 +211,7 @@ class AsyncNonMetaRegionLocator {
       // we should at least have one location available, otherwise the request should fail and
       // should not arrive here
       assert loc != null;
-      boolean completed;
-      if (req.locateType.equals(RegionLocateType.BEFORE)) {
-        // for locating the row before current row, the common case is to find the previous region
-        // in reverse scan, so we check the endKey first. In general, the condition should be
-        // startKey < req.row and endKey >= req.row. Here we split it to endKey == req.row ||
-        // (endKey > req.row && startKey < req.row). The two conditions are equal since startKey <
-        // endKey.
-        byte[] endKey = loc.getRegion().getEndKey();
-        int c = Bytes.compareTo(endKey, req.row);
-        completed = c == 0 || ((c > 0 || Bytes.equals(EMPTY_END_ROW, endKey))
-          && Bytes.compareTo(loc.getRegion().getStartKey(), req.row) < 0);
-      } else {
-        completed = loc.getRegion().containsRow(req.row);
-      }
-      if (completed) {
+      if (req.isSatisfiedBy(loc.getRegion())) {
         futureResultList.add(new RegionLocationsFutureResult(future, locations, null));
         return true;
       } else {
@@ -281,6 +281,11 @@ class AsyncNonMetaRegionLocator {
     return computeIfAbsent(cache, tableName, () -> new TableCache(tableName));
   }
 
+  /**
+   * Completes a meta scan for {@code req}, caching {@code locs} (if present) to satisfy any
+   * matching pending requests and failing {@code req} with {@code error} (if present). Both may be
+   * supplied when a scan returns a valid region that does not cover {@code req}.
+   */
   private void complete(TableName tableName, LocateRequest req, RegionLocations locs,
     Throwable error) {
     if (error != null) {
@@ -295,6 +300,12 @@ class AsyncNonMetaRegionLocator {
       synchronized (tableCache) {
         tableCache.pendingRequests.remove(req);
         futureResultList.addAll(tableCache.clearCompletedRequests(addedLocs));
+        if (error != null) {
+          CompletableFuture<RegionLocations> future = tableCache.allRequests.remove(req);
+          if (future != null) {
+            futureResultList.add(new RegionLocationsFutureResult(future, null, error));
+          }
+        }
         // Remove a complete locate request in a synchronized block, so the table cache must have
         // quota to send a candidate request.
         toSend = tableCache.getCandidate();
@@ -355,6 +366,16 @@ class AsyncNonMetaRegionLocator {
     }
     if (info.isSplitParent()) {
       return false;
+    }
+    if (!req.isSatisfiedBy(info)) {
+      // The returned region does not cover the requested row, likely indicating a hole in meta.
+      // Cache it and fail the lookup with a retryable error.
+      complete(tableName, req, locs,
+        new HBaseIOException(String.format(
+          "Region %s does not contain row '%s' of '%s', locateType=%s. %s can have a hole.",
+          info.getRegionNameAsString(), Bytes.toStringBinary(req.row), tableName, req.locateType,
+          META_TABLE_NAME)));
+      return true;
     }
     complete(tableName, req, locs, null);
     return true;
