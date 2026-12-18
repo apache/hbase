@@ -19,8 +19,14 @@ package org.apache.hadoop.hbase.backup;
 
 import static org.apache.hadoop.hbase.IntegrationTestingUtility.createPreSplitLoadTestTable;
 import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONF_CONTINUOUS_BACKUP_WAL_DIR;
+import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONTINUOUS_BACKUP_OFFSET_UPDATE_INTERVAL_MS;
+import static org.apache.hadoop.hbase.backup.BackupRestoreConstants.CONTINUOUS_BACKUP_OFFSET_UPDATE_SIZE_THRESHOLD;
+import static org.apache.hadoop.hbase.mapreduce.WALPlayer.IGNORE_EMPTY_FILES;
+import static org.apache.hadoop.hbase.mapreduce.WALPlayer.IGNORE_MISSING_FILES;
+import static org.apache.hadoop.hbase.replication.regionserver.ReplicationMarkerChore.REPLICATION_MARKER_ENABLED_KEY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -164,20 +170,17 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     startMonkey();
   }
 
-  private void deleteTablesIfAny() throws IOException {
-    for (TableName table : tableNames) {
-      util.deleteTableIfAny(table);
-    }
-  }
-
-  protected void createTables(String tableBaseName) throws Exception {
-    tableNames = new TableName[numTables];
-    for (int i = 0; i < numTables; i++) {
-      tableNames[i] = TableName.valueOf(tableBaseName + ".table." + i);
-    }
-    for (TableName table : tableNames) {
-      createTable(table);
-    }
+  /**
+   * Enables backup and sets the configuration properties needed to run continuous backup
+   * integration tests.
+   */
+  protected void setUpContinuousBackupConfig() {
+    BackupTestUtil.enableBackup(conf);
+    conf.setBoolean(REPLICATION_MARKER_ENABLED_KEY, true);
+    conf.setBoolean(IGNORE_EMPTY_FILES, true);
+    conf.setBoolean(IGNORE_MISSING_FILES, true);
+    conf.setLong(CONTINUOUS_BACKUP_OFFSET_UPDATE_INTERVAL_MS, 2000L); // 2 seconds
+    conf.setLong(CONTINUOUS_BACKUP_OFFSET_UPDATE_SIZE_THRESHOLD, 1024L); // 1 KB
   }
 
   /**
@@ -193,6 +196,24 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     LOG.info(
       "The continuous backup WAL directory has been created and set in the configuration to: {}",
       backupWalDir);
+  }
+
+  /**
+   * Sets up a cluster for continuous backup integration tests: applies the continuous backup
+   * configuration, initializes the cluster, and sets up the backup root and backup WAL directories.
+   * {@link #initializeTestParameters()} must be called first.
+   */
+  protected void setUpContinuousBackupCluster() throws Exception {
+    setUpContinuousBackupConfig();
+
+    LOG.info("Initializing cluster with {} region server(s)", regionServerCount);
+    util.initializeCluster(regionServerCount);
+    LOG.info("Cluster initialized and ready");
+
+    backupRootDir = util.getDataTestDirOnTestFS() + Path.SEPARATOR + DEFAULT_BACKUP_ROOT_DIR;
+    LOG.info("The backup root directory is: {}", backupRootDir);
+    createAndSetBackupWalDir();
+    fs = FileSystem.get(conf);
   }
 
   private void cleanUpBackupDir() throws IOException {
@@ -254,16 +275,13 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
 
     try (Connection conn = util.getConnection(); BackupAdmin client = new BackupAdminImpl(conn);
       Table tableConn = conn.getTable(tableName)) {
-      loadData(tableName, rowsInIteration);
+      loadRandomData(tableName, rowsInIteration);
 
       // First create a full backup for the table
       LOG.info("Creating full backup image for {} with continuous backup {}", tableName,
         enabledOrDisabled);
       List<TableName> tables = Lists.newArrayList(tableName);
-      BackupRequest.Builder builder = new BackupRequest.Builder();
-      BackupRequest request = builder.withBackupType(BackupType.FULL).withTableList(tables)
-        .withTargetRootDir(backupRootDir).withContinuousBackupEnabled(isContinuousBackupEnabled)
-        .build();
+      BackupRequest request = createFullBackupRequest(tables, isContinuousBackupEnabled);
 
       String fullBackupId = backup(request, client, backupIds);
       LOG.info("Created full backup with ID: {}", fullBackupId);
@@ -283,19 +301,16 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
       for (int count = 1; count <= numIterations; count++) {
         LOG.info("{} - Starting incremental backup iteration {} of {} for {}",
           Thread.currentThread().getName(), count, numIterations, tableName);
-        loadData(tableName, rowsInIteration);
+        loadRandomData(tableName, rowsInIteration);
         if (isContinuousBackupEnabled) {
-          long latestPutTimestamp = getLatestPutTimestamp(tableConn);
-          waitForCheckpointTimestampsToUpdate(conn, latestPutTimestamp, tableName);
+          long latestMutationTimestamp = getLatestMutationTimestamp(tableConn);
+          waitForCheckpointTimestampsToUpdate(conn, latestMutationTimestamp, tableName);
         }
 
         // Do incremental backup
         LOG.info("Creating incremental backup number {} with continuous backup {} for {}", count,
           enabledOrDisabled, tableName);
-        builder = new BackupRequest.Builder();
-        request = builder.withBackupType(BackupType.INCREMENTAL).withTableList(tables)
-          .withTargetRootDir(backupRootDir).withContinuousBackupEnabled(isContinuousBackupEnabled)
-          .build();
+        request = createIncrementalBackupRequest(tables, isContinuousBackupEnabled);
         incrementalBackupId = backup(request, client, backupIds);
         LOG.info("Created incremental backup with ID: {}", incrementalBackupId);
 
@@ -342,7 +357,7 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
       deleteMostRecentIncrementalBackup(backupIds, client);
       // The full backup and the second most recent incremental backup should still exist
       assertEquals(2, backupIds.size());
-      verifyAllBackupsExist(backupIds);
+      verifyAllBackupsAreValid(backupIds);
       // Delete the full backup, which should also automatically delete any incremental backups that
       // depend on it
       LOG.info("Deleting full backup: {}. This will also delete any remaining incremental backups",
@@ -352,7 +367,17 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     }
   }
 
-  private void createTable(TableName tableName) throws Exception {
+  protected void createTables(String tableBaseName) throws Exception {
+    tableNames = new TableName[numTables];
+    for (int i = 0; i < numTables; i++) {
+      tableNames[i] = TableName.valueOf(tableBaseName + ".table." + i);
+    }
+    for (TableName table : tableNames) {
+      createTable(table);
+    }
+  }
+
+  protected void createTable(TableName tableName) throws Exception {
     long startTime, endTime;
 
     TableDescriptorBuilder builder = TableDescriptorBuilder.newBuilder(tableName);
@@ -370,7 +395,13 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     LOG.info("Pre-split table created successfully in {}ms.", (endTime - startTime));
   }
 
-  private void loadData(TableName table, int numRows) throws IOException {
+  private void deleteTablesIfAny() throws IOException {
+    for (TableName table : tableNames) {
+      util.deleteTableIfAny(table);
+    }
+  }
+
+  protected void loadRandomData(TableName table, int numRows) throws IOException {
     Connection conn = util.getConnection();
     // #0- insert some data to a table
     Table t1 = conn.getTable(table);
@@ -379,12 +410,14 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     conn.getAdmin().flush(TableName.valueOf(table.getName()));
   }
 
-  private String backup(BackupRequest request, BackupAdmin client, List<String> backupIds)
+  protected String backup(BackupRequest request, BackupAdmin client, List<String> backupIds)
     throws IOException {
     String backupId = client.backupTables(request);
     assertTrue(checkSucceeded(backupId));
     verifyBackupExists(backupId);
-    backupIds.add(backupId);
+    if (backupIds != null) {
+      backupIds.add(backupId);
+    }
     return backupId;
   }
 
@@ -396,8 +429,13 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     client.mergeBackups(backupIds);
   }
 
-  private void delete(String[] backupIds, BackupAdmin client) throws IOException {
+  protected void delete(String[] backupIds, BackupAdmin client) throws IOException {
     client.deleteBackups(backupIds);
+  }
+
+  protected void pointInTimeRestore(PointInTimeRestoreRequest request, BackupAdmin client)
+    throws IOException {
+    client.pointInTimeRestore(request);
   }
 
   /**
@@ -491,16 +529,16 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
    * provided timestamp threshold.
    * @param timestamps Map with ServerName and timestamp key-value pairs
    * @param threshold  Timestamp to check all timestamp values in the map against
-   * @return True if all timestamps values in the map have met or are path the timestamp threshold;
+   * @return True if all timestamps values in the map have met or are past the timestamp threshold;
    *         False otherwise
    */
   private boolean areAllTimestampsPastThreshold(Map<ServerName, Long> timestamps, long threshold,
     TableName tableName) {
     boolean haveAllTimestampsReachedThreshold = true;
     LOG.info("Checking if each region server in the replication check point "
-      + "has caught up to the latest Put on {}", tableName.getNameAsString());
+      + "has caught up to the latest mutation on {}", tableName.getNameAsString());
     for (Map.Entry<ServerName, Long> entry : timestamps.entrySet()) {
-      LOG.debug("host={}, checkpoint timestamp={}, latest put timestamp={}, caught up={}",
+      LOG.debug("host={}, checkpoint timestamp={}, latest mutation timestamp={}, caught up={}",
         entry.getKey(), entry.getValue(), threshold, entry.getValue() >= threshold);
       if (entry.getValue() < threshold) {
         // Not returning right away so all hosts and timestamps are logged
@@ -512,43 +550,48 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
 
   /**
    * Waits for the replication checkpoint timestamp of each region server to meet or pass the
-   * timestamp of the latest Put operation on the backed-up table.
-   * @param conn               Minicluster connection
-   * @param latestPutTimestamp Timestamp of the latest Put operation on the backed-up table
+   * timestamp of the latest mutation (Put or Delete) on the backed-up table.
+   * @param conn                    Minicluster connection
+   * @param latestMutationTimestamp Timestamp of the latest mutation on the backed-up table
+   * @param tableName               The backed-up table
    */
-  private void waitForCheckpointTimestampsToUpdate(Connection conn, long latestPutTimestamp,
+  protected void waitForCheckpointTimestampsToUpdate(Connection conn, long latestMutationTimestamp,
     TableName tableName) throws IOException, InterruptedException {
     BackupSystemTable backupSystemTable = new BackupSystemTable(conn);
     Map<ServerName, Long> checkpointTimestamps = backupSystemTable.getBackupCheckpointTimestamps();
-    int i = 0;
     int sleepTimeSec = 10;
     int waitThresholdMs = 15 * 60 * 1000;
     long waitStartTime = System.currentTimeMillis();
-    while (!areAllTimestampsPastThreshold(checkpointTimestamps, latestPutTimestamp, tableName)) {
+    while (
+      !areAllTimestampsPastThreshold(checkpointTimestamps, latestMutationTimestamp, tableName)
+    ) {
       if ((System.currentTimeMillis() - waitStartTime) >= waitThresholdMs) {
         throw new RuntimeException("Timed out waiting for the replication checkpoint timestamp of "
-          + "each region server to catch up with timestamp of the latest Put on "
+          + "each region server to catch up with the timestamp of the latest mutation on "
           + tableName.getNameAsString());
       }
       LOG.info(
         "Waiting {} seconds for the replication checkpoint timestamp for each region server "
-          + "to catch up with the timestamp of the latest Put on {}",
+          + "to catch up with the timestamp of the latest mutation on table {}",
         sleepTimeSec, tableName.getNameAsString());
       Thread.sleep(sleepTimeSec * 1000);
       checkpointTimestamps = backupSystemTable.getBackupCheckpointTimestamps();
-      i++;
     }
-    LOG.info("Done waiting. Total wait time: {} seconds", i * sleepTimeSec);
+    LOG.info("Done waiting for replication timestamps to update. Total wait time: {} seconds",
+      (System.currentTimeMillis() - waitStartTime) / 1000);
   }
 
   /**
-   * Scans the backed-up table and returns the timestamp (ms) of the latest Put operation on the
-   * table.
+   * Scans the backed-up table and returns the timestamp (ms) of the latest mutation (Put or Delete)
+   * on the table. Uses a raw scan to include Delete markers, which are not returned by a default
+   * scan.
    * @param table The backed-up table to scan
-   * @return Timestamp of the most recent Put on the backed-up table
+   * @return Timestamp of the most recent mutation on the backed-up table
    */
-  private long getLatestPutTimestamp(Table table) throws IOException {
+  protected long getLatestMutationTimestamp(Table table) throws IOException {
     Scan scan = new Scan();
+    scan.setRaw(true);
+    scan.readAllVersions();
     ResultScanner resultScanner = table.getScanner(scan);
     long timestamp = 0;
     for (Result result : resultScanner) {
@@ -603,6 +646,22 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     }
   }
 
+  protected BackupRequest createFullBackupRequest(List<TableName> tables,
+    boolean isContinuousBackupEnabled) {
+    BackupRequest.Builder builder = new BackupRequest.Builder();
+    return builder.withBackupType(BackupType.FULL).withTableList(tables)
+      .withTargetRootDir(backupRootDir).withContinuousBackupEnabled(isContinuousBackupEnabled)
+      .build();
+  }
+
+  protected BackupRequest createIncrementalBackupRequest(List<TableName> tables,
+    boolean isContinuousBackupEnabled) {
+    BackupRequest.Builder builder = new BackupRequest.Builder();
+    return builder.withBackupType(BackupType.INCREMENTAL).withTableList(tables)
+      .withTargetRootDir(backupRootDir).withContinuousBackupEnabled(isContinuousBackupEnabled)
+      .build();
+  }
+
   /**
    * Get restore request.
    * @param backupId    backup ID
@@ -653,7 +712,7 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
    * Performs the delete command for the most recently taken incremental backup, and also removes
    * this backup from the list of backup IDs.
    */
-  private void deleteMostRecentIncrementalBackup(List<String> backupIds, BackupAdmin client)
+  protected void deleteMostRecentIncrementalBackup(List<String> backupIds, BackupAdmin client)
     throws IOException {
     String incrementalBackupId = backupIds.get(backupIds.size() - 1);
     LOG.info("Deleting the most recently created incremental backup: {}", incrementalBackupId);
@@ -661,32 +720,49 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     delete(new String[] { incrementalBackupId }, client);
     backupIds.remove(backupIds.size() - 1);
     verifyBackupDoesNotExist(incrementalBackupId);
+    assertNull(getBackupInfo(incrementalBackupId),
+      "Backup " + incrementalBackupId + " should not be in the backup system table");
   }
 
   /**
-   * Verifies all backups in the list of backup IDs actually exist on the filesystem.
+   * Verifies all backups in the list of backup IDs are still valid. See
+   * {@link #verifyBackupIsValid(String)}.
    */
-  private void verifyAllBackupsExist(List<String> backupIds) throws IOException {
+  protected void verifyAllBackupsAreValid(List<String> backupIds) throws IOException {
     for (String backupId : backupIds) {
-      verifyBackupExists(backupId);
+      verifyBackupIsValid(backupId);
     }
+  }
+
+  /**
+   * Verifies a backup is still valid by checking the following: 1. The backup directory exists on
+   * the filesystem 2. {@link HBackupFileSystem#BACKUP_COMPLETE_FILE_NAME} is in the backup
+   * directory 3. Its entry in the backup system table exists with a state of COMPLETE
+   */
+  protected void verifyBackupIsValid(String backupId) throws IOException {
+    verifyBackupExists(backupId);
+    assertTrue(HBackupFileSystem.isBackupComplete(conf, backupRootDir, backupId),
+      "Backup " + backupId + " should have a " + HBackupFileSystem.BACKUP_COMPLETE_FILE_NAME
+        + " marker file");
+    assertTrue(checkSucceeded(backupId),
+      "Backup " + backupId + " should exist in the backup system table with a COMPLETE state");
   }
 
   /**
    * Verifies zero backups in the list of backup IDs exist on the filesystem.
    */
-  private void verifyNoBackupsExist(List<String> backupIds) throws IOException {
+  protected void verifyNoBackupsExist(List<String> backupIds) throws IOException {
     for (String backupId : backupIds) {
       verifyBackupDoesNotExist(backupId);
     }
   }
 
-  private void verifyBackupExists(String backupId) throws IOException {
+  protected void verifyBackupExists(String backupId) throws IOException {
     assertTrue(fs.exists(new Path(backupRootDir, backupId)),
       "Backup " + backupId + " should exist inside of " + backupRootDir);
   }
 
-  private void verifyBackupDoesNotExist(String backupId) throws IOException {
+  protected void verifyBackupDoesNotExist(String backupId) throws IOException {
     assertFalse(fs.exists(new Path(backupRootDir, backupId)),
       "Backup " + backupId + " should not exist inside of " + backupRootDir);
   }
@@ -714,6 +790,28 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
   }
 
   /**
+   * Returns the number of tables to use when none is specified. Subclasses may override.
+   */
+  protected int getDefaultNumberOfTables() {
+    return DEFAULT_NUMBER_OF_TABLES;
+  }
+
+  /**
+   * Returns the number of rows to load per iteration when none is specified. Subclasses may
+   * override.
+   */
+  protected int getDefaultRowsInIteration() {
+    return DEFAULT_ROWS_IN_ITERATION;
+  }
+
+  /**
+   * Returns the number of iterations to run when none is specified. Subclasses may override.
+   */
+  protected int getDefaultNumIterations() {
+    return DEFAULT_NUM_ITERATIONS;
+  }
+
+  /**
    * This method is useful for ensuring important test parameters are initialized when running
    * integration tests in IntelliJ or in the command line with Maven. Tests executed in the command
    * line via the bin/hbase command have their parameters set in
@@ -732,15 +830,15 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     LOG.debug("regionServerCount is set to {}", regionServerCount);
 
     rowsInIteration = conf.getInt(ROWS_PER_ITERATION_KEY,
-      rowsInIteration > 0 ? rowsInIteration : DEFAULT_ROWS_IN_ITERATION);
+      rowsInIteration > 0 ? rowsInIteration : getDefaultRowsInIteration());
     LOG.debug("rowsInIteration is set to {}", rowsInIteration);
 
-    numIterations =
-      conf.getInt(NUM_ITERATIONS_KEY, numIterations > 0 ? numIterations : DEFAULT_NUM_ITERATIONS);
+    numIterations = conf.getInt(NUM_ITERATIONS_KEY,
+      numIterations > 0 ? numIterations : getDefaultNumIterations());
     LOG.debug("numIterations is set to {}", numIterations);
 
     numTables =
-      conf.getInt(NUMBER_OF_TABLES_KEY, numTables > 0 ? numTables : DEFAULT_NUMBER_OF_TABLES);
+      conf.getInt(NUMBER_OF_TABLES_KEY, numTables > 0 ? numTables : getDefaultNumberOfTables());
     LOG.debug("numTables is set to {}", numTables);
 
     sleepTime = conf.getLong(SLEEP_TIME_KEY, sleepTime > 0 ? sleepTime : SLEEP_TIME_DEFAULT);
@@ -750,15 +848,15 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
   @Override
   protected void addOptions() {
     addOptWithArg(REGIONSERVER_COUNT_KEY,
-      "Total number of region servers. Default: '" + DEFAULT_REGIONSERVER_COUNT + "'");
+      "Total number of region servers. Default: " + DEFAULT_REGIONSERVER_COUNT);
     addOptWithArg(REGION_COUNT_KEY, "Total number of regions. Default: " + DEFAULT_REGION_COUNT);
     addOptWithArg(ROWS_PER_ITERATION_KEY,
-      "Total number of data rows to be loaded during one iteration." + " Default: "
-        + DEFAULT_ROWS_IN_ITERATION);
+      "Total number of data rows to be loaded during one iteration. Default: "
+        + getDefaultRowsInIteration());
     addOptWithArg(NUM_ITERATIONS_KEY,
-      "Total number iterations." + " Default: " + DEFAULT_NUM_ITERATIONS);
+      "Total number iterations. Default: " + getDefaultNumIterations());
     addOptWithArg(NUMBER_OF_TABLES_KEY,
-      "Total number of tables in the test." + " Default: " + DEFAULT_NUMBER_OF_TABLES);
+      "Total number of tables in the test. Default: " + getDefaultNumberOfTables());
     addOptWithArg(SLEEP_TIME_KEY, "Sleep time of chaos monkey in ms "
       + "to restart random region server. Default: " + SLEEP_TIME_DEFAULT);
   }
@@ -771,11 +869,11 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
     regionServerCount = Integer.parseInt(
       cmd.getOptionValue(REGIONSERVER_COUNT_KEY, Integer.toString(DEFAULT_REGIONSERVER_COUNT)));
     rowsInIteration = Integer.parseInt(
-      cmd.getOptionValue(ROWS_PER_ITERATION_KEY, Integer.toString(DEFAULT_ROWS_IN_ITERATION)));
-    numIterations = Integer
-      .parseInt(cmd.getOptionValue(NUM_ITERATIONS_KEY, Integer.toString(DEFAULT_NUM_ITERATIONS)));
+      cmd.getOptionValue(ROWS_PER_ITERATION_KEY, Integer.toString(getDefaultRowsInIteration())));
+    numIterations = Integer.parseInt(
+      cmd.getOptionValue(NUM_ITERATIONS_KEY, Integer.toString(getDefaultNumIterations())));
     numTables = Integer.parseInt(
-      cmd.getOptionValue(NUMBER_OF_TABLES_KEY, Integer.toString(DEFAULT_NUMBER_OF_TABLES)));
+      cmd.getOptionValue(NUMBER_OF_TABLES_KEY, Integer.toString(getDefaultNumberOfTables())));
     sleepTime =
       Long.parseLong(cmd.getOptionValue(SLEEP_TIME_KEY, Long.toString(SLEEP_TIME_DEFAULT)));
 
@@ -784,5 +882,4 @@ public abstract class IntegrationTestBackupRestoreBase extends IntegrationTestBa
       .add(ROWS_PER_ITERATION_KEY, rowsInIteration).add(NUM_ITERATIONS_KEY, numIterations)
       .add(NUMBER_OF_TABLES_KEY, numTables).add(SLEEP_TIME_KEY, sleepTime).toString());
   }
-
 }
