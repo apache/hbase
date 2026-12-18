@@ -568,7 +568,7 @@ public class CompactingMemStore extends AbstractMemStore {
       VersionedSegmentsList segments = getImmutableSegments();
       pushToSnapshot(segments.getStoreSegments());
       // swap can return false in case the pipeline was updated by ongoing compaction
-      // and the version increase, the chance of it happenning is very low
+      // and the version increase, the chance of it happening is very low
       // In Swap: don't close segments (they are in snapshot now) and don't update the region size
       done = swapPipelineWithNull(segments);
       if (iterationsCnt > 2) {

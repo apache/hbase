@@ -69,7 +69,7 @@ public class CellChunkImmutableSegment extends ImmutableSegment {
    */
   protected CellChunkImmutableSegment(CSLMImmutableSegment segment, MemStoreSizing memstoreSizing,
     MemStoreCompactionStrategy.Action action) {
-    super(segment); // initiailize the upper class
+    super(segment); // initialize the upper class
     long indexOverhead = -CSLMImmutableSegment.DEEP_OVERHEAD_CSLM + DEEP_OVERHEAD_CCM;
     // memStoreLAB cannot be null in this class
     boolean onHeap = getMemStoreLAB().isOnHeap();

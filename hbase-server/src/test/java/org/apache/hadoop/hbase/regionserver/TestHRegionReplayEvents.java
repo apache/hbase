@@ -1283,7 +1283,7 @@ public class TestHRegionReplayEvents {
     putData(primaryRegion, Durability.SYNC_WAL, 0, 100, cq, families);
     primaryRegion.flush(true);
     // I seem to need to push more edits through so the WAL flushes on local fs. This was not
-    // needed before HBASE-15028. Not sure whats up. I can see that we have not flushed if I
+    // needed before HBASE-15028. Not sure what's up. I can see that we have not flushed if I
     // look at the WAL if I pause the test here and then use WALPrettyPrinter to look at content..
     // Doing same check before HBASE-15028 I can see all edits flushed to the WAL. Somethings up
     // but can't figure it... and this is only test that seems to suffer this flush issue.

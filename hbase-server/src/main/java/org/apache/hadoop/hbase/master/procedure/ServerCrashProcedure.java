@@ -258,7 +258,7 @@ public class ServerCrashProcedure extends
           // 1. For adding replication peer, if the peer storage has not been updated yet, the crash
           // region server will not have any replication queues for this peer, so it is safe to skip
           // claiming.
-          // 2. For removing replication peer, it it has already updated the peer storage, then
+          // 2. For removing replication peer, if it has already updated the peer storage, then
           // there is no way to rollback and region servers are already started to close and delete
           // replication queues, so it is also safe to skip claiming.
           if (env.getReplicationPeerManager().listPeers(null).isEmpty()) {
@@ -358,7 +358,7 @@ public class ServerCrashProcedure extends
   }
 
   /**
-   * Split hbase:meta logs using 'classic' zk-based coordination. Superceded by procedure-based WAL
+   * Split hbase:meta logs using 'classic' zk-based coordination. Superseded by procedure-based WAL
    * splitting.
    * @see #createSplittingWalProcedures(MasterProcedureEnv, boolean)
    */
@@ -373,7 +373,7 @@ public class ServerCrashProcedure extends
   }
 
   /**
-   * Split logs using 'classic' zk-based coordination. Superceded by procedure-based WAL splitting.
+   * Split logs using 'classic' zk-based coordination. Superseded by procedure-based WAL splitting.
    * @see #createSplittingWalProcedures(MasterProcedureEnv, boolean)
    */
   private void zkCoordinatedSplitLogs(final MasterProcedureEnv env) throws IOException {

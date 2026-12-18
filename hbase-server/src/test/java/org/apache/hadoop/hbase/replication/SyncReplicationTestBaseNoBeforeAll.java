@@ -204,7 +204,7 @@ public class SyncReplicationTestBaseNoBeforeAll {
 
       @Override
       public String explainFailure() throws Exception {
-        return "Replication has not been catched up yet";
+        return "Replication has not been caught up yet";
       }
     });
   }

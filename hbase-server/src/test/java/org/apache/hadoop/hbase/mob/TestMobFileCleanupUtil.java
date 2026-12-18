@@ -170,7 +170,7 @@ public class TestMobFileCleanupUtil {
     long scanned = scanTable();
     assertEquals(30, scanned);
 
-    // add a MOB file to with a name refering to a non-existing region
+    // add a MOB file to with a name referring to a non-existing region
     Path extraMOBFile = MobTestUtil.generateMOBFileForRegion(conf, table.getName(),
       familyDescriptor, "nonExistentRegion");
     num = getNumberOfMobFiles(conf, table.getName(), new String(fam));

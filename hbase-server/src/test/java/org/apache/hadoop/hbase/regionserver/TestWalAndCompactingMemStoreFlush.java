@@ -139,7 +139,7 @@ public class TestWalAndCompactingMemStoreFlush {
     conf.set(CompactingMemStore.COMPACTING_MEMSTORE_TYPE_KEY,
       String.valueOf(MemoryCompactionPolicy.EAGER));
 
-    // Intialize the region
+    // Initialize the region
     HRegion region = initHRegion("testSelectiveFlushWithEager", conf);
     verifyInMemoryFlushSize(region);
     // Add 1200 entries for CF1, 100 for CF2 and 50 for CF3
@@ -627,7 +627,7 @@ public class TestWalAndCompactingMemStoreFlush {
     conf.set(CompactingMemStore.COMPACTING_MEMSTORE_TYPE_KEY,
       String.valueOf(MemoryCompactionPolicy.EAGER));
 
-    // Intialize the HRegion
+    // Initialize the HRegion
     HRegion region = initHRegion("testSelectiveFlushAndWALinDataCompaction", conf);
     verifyInMemoryFlushSize(region);
     // Add 1200 entries for CF1, 100 for CF2 and 50 for CF3
@@ -759,7 +759,7 @@ public class TestWalAndCompactingMemStoreFlush {
     // length of pipeline that requires merge
     conf.setInt(MemStoreCompactionStrategy.COMPACTING_MEMSTORE_THRESHOLD_KEY, 1);
 
-    // Intialize the HRegion
+    // Initialize the HRegion
     HRegion region = initHRegion("testSelectiveFlushWithBasicAndMerge", conf);
     verifyInMemoryFlushSize(region);
     // Add 1200 entries for CF1 (CompactingMemStore), 100 for CF2 (DefaultMemStore) and 50 for CF3

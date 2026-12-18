@@ -42,8 +42,8 @@ import org.apache.yetus.audience.InterfaceAudience;
  * 5. Ship the response cell to HBase client. <br>
  * 6. Release both normal cell's block and mob cell's block. <br>
  * <p>
- * For mob cell, the block releasing just means closing the the mob scanner, so here we need to keep
- * the {@link StoreFileScanner} inside and close only when we're ensure that the MobCell has been
+ * For mob cell, the block releasing just means closing the mob scanner, so here we need to keep the
+ * {@link StoreFileScanner} inside and close only when we're ensure that the MobCell has been
  * shipped to RPC client.
  */
 @InterfaceAudience.Private

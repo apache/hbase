@@ -1318,7 +1318,7 @@ public class StoreScanner extends NonReversedNonLazyKeyValueScanner
       prevCell = KeyValueUtil.toNewKeyCell(this.prevCell);
     }
     matcher.beforeShipped();
-    // There wont be further fetch of Cells from these scanners. Just close.
+    // There won't be further fetch of Cells from these scanners. Just close.
     clearAndClose(scannersForDelayedClose);
     if (this.heap != null) {
       this.heap.shipped();

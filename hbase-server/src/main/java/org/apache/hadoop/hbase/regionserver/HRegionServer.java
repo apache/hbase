@@ -452,7 +452,7 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
    * recovery is optimized, and under high load we won't read nearly nonce-timeout worth of past
    * records. If we don't read the records, we don't read and recover the nonces. Some WALs within
    * nonce-timeout at recovery may not even be present due to rolling/cleanup. - There's no WAL
-   * recovery during normal region move, so nonces will not be transfered. We can have separate
+   * recovery during normal region move, so nonces will not be transferred. We can have separate
    * additional "Nonce WAL". It will just contain bunch of numbers and won't be flushed on main path
    * - because WAL itself also contains nonces, if we only flush it before memstore flush, for a
    * given nonce we will either see it in the WAL (if it was never flushed to disk, it will be part
@@ -778,7 +778,7 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
   }
 
   /**
-   * Utilty method to wait indefinitely on a znode availability while checking if the region server
+   * Utility method to wait indefinitely on a znode availability while checking if the region server
    * is shut down
    * @param tracker znode tracker to use
    * @throws IOException          any IO exception, plus if the RS is stopped
@@ -1877,7 +1877,7 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
    * cannot set the handler on all threads. Server's internal Listener thread is off limits. For
    * Server, if an OOME, it waits a while then retries. Meantime, a flush or a compaction that tries
    * to run should trigger same critical condition and the shutdown will run. On its way out, this
-   * server will shut down Server. Leases are sort of inbetween. It has an internal thread that
+   * server will shut down Server. Leases are sort of in between. It has an internal thread that
    * while it inherits from Chore, it keeps its own internal stop mechanism so needs to be stopped
    * by this hosting server. Worker logs the exception and exits.
    */

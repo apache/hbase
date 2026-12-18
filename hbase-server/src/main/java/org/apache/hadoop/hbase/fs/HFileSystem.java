@@ -71,7 +71,7 @@ public class HFileSystem extends FilterFileSystem {
   /**
    * Create a FileSystem object for HBase regionservers.
    * @param conf             The configuration to be used for the filesystem
-   * @param useHBaseChecksum if true, then use checksum verfication in hbase, otherwise delegate
+   * @param useHBaseChecksum if true, then use checksum verification in hbase, otherwise delegate
    *                         checksum verification to the FileSystem.
    */
   public HFileSystem(Configuration conf, boolean useHBaseChecksum) throws IOException {

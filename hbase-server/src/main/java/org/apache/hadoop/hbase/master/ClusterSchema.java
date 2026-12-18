@@ -36,7 +36,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 // coalescing common code. In particular, we'd contain filesystem modification. Other
 // benefits are to make all schema modification work the same way (one way to do an operation only
 // rather than the current approach where how an operation is done varies with context) and to make
-// it so clusterschema modification can stand apart from Master to faciliate standalone
+// it so clusterschema modification can stand apart from Master to facilitate standalone
 // testing. It is part of the filesystem refactor project that undoes the dependency on a
 // layout in HDFS that mimics our model of tables have regions have column families have files.
 // With this Interface in place, with all modifications going via this route where no filesystem

@@ -46,7 +46,7 @@ import org.apache.hbase.thirdparty.com.google.gson.stream.JsonReader;
 import org.apache.hbase.thirdparty.com.google.gson.stream.JsonWriter;
 
 /**
- * Utilty for aggregating counts in CachedBlocks and toString/toJSON CachedBlocks and BlockCaches.
+ * Utility for aggregating counts in CachedBlocks and toString/toJSON CachedBlocks and BlockCaches.
  * No attempt has been made at making this thread safe.
  */
 @InterfaceAudience.Private
@@ -164,7 +164,7 @@ public class BlockCacheUtil {
    * {@link BlockCache}.
    * @param conf Used to read configurations
    * @param bc   Block Cache to iterate.
-   * @return Laoded up instance of CachedBlocksByFile
+   * @return Loaded up instance of CachedBlocksByFile
    */
   public static CachedBlocksByFile getLoadedCachedBlocksByFile(final Configuration conf,
     final BlockCache bc) {
@@ -332,7 +332,7 @@ public class BlockCacheUtil {
     }
 
     /**
-     * Map by filename. use concurent utils because we want our Map and contained blocks sorted.
+     * Map by filename. use concurrent utils because we want our Map and contained blocks sorted.
      */
     private transient NavigableMap<String, NavigableSet<CachedBlock>> cachedBlockByFile =
       new ConcurrentSkipListMap<>();

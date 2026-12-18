@@ -154,7 +154,7 @@ public class TestReplicationEmptyWALRecovery extends TestReplicationBase {
   /**
    * Test empty WAL along with non empty WALs in the same batch. This test is to make sure when we
    * see the empty and handle the EOF exception, we are able to ship the previous batch of entries
-   * without loosing it. This test also tests the number of batches shipped
+   * without losing it. This test also tests the number of batches shipped
    * @throws Exception throws any exception
    */
   @Test
@@ -342,7 +342,7 @@ public class TestReplicationEmptyWALRecovery extends TestReplicationBase {
     return new WALKeyImpl(info.getEncodedNameAsBytes(), tableName, 0, mvcc, scopes);
   }
 
-  // Roll the WAL and wait for it to get deque from the log queue
+  // Roll the WAL and wait for it to get dequeued from the log queue
   private void rollWalsAndWaitForDeque(int numRs) throws IOException {
     RegionInfo regionInfo =
       UTIL1.getHBaseCluster().getRegions(tableName.getName()).get(0).getRegionInfo();

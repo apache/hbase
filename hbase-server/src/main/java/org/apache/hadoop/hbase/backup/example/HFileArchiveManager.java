@@ -71,7 +71,7 @@ class HFileArchiveManager {
    * retained by another cleaner.
    * @param table name of the table for which to disable hfile retention.
    * @return <tt>this</tt> for chaining.
-   * @throws KeeperException if if we can't reach zookeeper to update the hfile cleaner.
+   * @throws KeeperException if we can't reach zookeeper to update the hfile cleaner.
    */
   public HFileArchiveManager disableHFileBackup(byte[] table) throws KeeperException {
     disable(this.zooKeeper, table);

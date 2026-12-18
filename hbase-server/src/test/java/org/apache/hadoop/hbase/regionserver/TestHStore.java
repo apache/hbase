@@ -1504,7 +1504,7 @@ public class TestHStore {
     MemStoreSizing memStoreSizing = new NonThreadSafeMemStoreSizing();
     long ts = EnvironmentEdgeManager.currentTime();
     long seqId = 100;
-    // older data whihc shouldn't be "seen" by client
+    // older data which shouldn't be "seen" by client
     store.add(createCell(qf1, ts, seqId, value), memStoreSizing);
     store.add(createCell(qf2, ts, seqId, value), memStoreSizing);
     store.add(createCell(qf3, ts, seqId, value), memStoreSizing);
@@ -1581,7 +1581,7 @@ public class TestHStore {
     MemStoreSizing memStoreSizing = new NonThreadSafeMemStoreSizing();
     long ts = EnvironmentEdgeManager.currentTime();
     long seqId = 100;
-    // older data whihc shouldn't be "seen" by client
+    // older data which shouldn't be "seen" by client
     myStore.add(createCell(qf1, ts, seqId, oldValue), memStoreSizing);
     myStore.add(createCell(qf2, ts, seqId, oldValue), memStoreSizing);
     myStore.add(createCell(qf3, ts, seqId, oldValue), memStoreSizing);
@@ -1668,7 +1668,7 @@ public class TestHStore {
     long ts = EnvironmentEdgeManager.currentTime();
     long seqId = 100;
     byte[] value = Bytes.toBytes("value");
-    // older data whihc shouldn't be "seen" by client
+    // older data which shouldn't be "seen" by client
     myStore.add(createCell(r0, qf1, ts, seqId, value), null);
     flushStore(myStore, id++);
     myStore.add(createCell(r0, qf2, ts, seqId, value), null);
@@ -1722,7 +1722,7 @@ public class TestHStore {
     long ts = EnvironmentEdgeManager.currentTime();
     long seqId = 100;
     byte[] value = Bytes.toBytes("value");
-    // older data whihc shouldn't be "seen" by client
+    // older data which shouldn't be "seen" by client
     store.add(createCell(qf1, ts, seqId, value), null);
     store.add(createCell(qf2, ts, seqId, value), null);
     store.add(createCell(qf3, ts, seqId, value), null);
@@ -1736,7 +1736,7 @@ public class TestHStore {
         switch (size) {
           // 1) we get the first cell (qf1)
           // 2) flush the data to have StoreScanner update inner scanners
-          // 3) the chunk will be reclaimed after updaing
+          // 3) the chunk will be reclaimed after updating
           case 1:
             try {
               flushStore(store, id++);
@@ -1749,7 +1749,7 @@ public class TestHStore {
           case 2:
             try {
               byte[] newValue = Bytes.toBytes("newValue");
-              // older data whihc shouldn't be "seen" by client
+              // older data which shouldn't be "seen" by client
               store.add(createCell(qf1, ts + 1, seqId + 1, newValue), null);
               store.add(createCell(qf2, ts + 1, seqId + 1, newValue), null);
               store.add(createCell(qf3, ts + 1, seqId + 1, newValue), null);
@@ -1773,8 +1773,8 @@ public class TestHStore {
 
   /**
    * If there are two running InMemoryFlushRunnable, the later InMemoryFlushRunnable may change the
-   * versionedList. And the first InMemoryFlushRunnable will use the chagned versionedList to remove
-   * the corresponding segments. In short, there will be some segements which isn't in merge are
+   * versionedList. And the first InMemoryFlushRunnable will use the changed versionedList to remove
+   * the corresponding segments. In short, there will be some segments which isn't in merge are
    * removed.
    */
   @Test
@@ -1793,7 +1793,7 @@ public class TestHStore {
     MemStoreSizing memStoreSizing = new NonThreadSafeMemStoreSizing();
     long ts = EnvironmentEdgeManager.currentTime();
     long seqId = 100;
-    // older data whihc shouldn't be "seen" by client
+    // older data which shouldn't be "seen" by client
     store.add(createCell(qf1, ts, seqId, value), memStoreSizing);
     store.add(createCell(qf2, ts, seqId, value), memStoreSizing);
     store.add(createCell(qf3, ts, seqId, value), memStoreSizing);

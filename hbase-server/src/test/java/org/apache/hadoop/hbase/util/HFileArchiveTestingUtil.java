@@ -85,7 +85,7 @@ public class HFileArchiveTestingUtil {
    * Compare the archived files to the files in the original directory
    * @param expected original files that should have been archived
    * @param actual   files that were archived
-   * @param fs       filessystem on which the archiving took place
+   * @param fs       filesystem on which the archiving took place
    */
   public static void assertArchiveEqualToOriginal(FileStatus[] expected, FileStatus[] actual,
     FileSystem fs) throws IOException {

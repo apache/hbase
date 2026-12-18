@@ -99,7 +99,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.AuthenticationProtos;
 // This test does a fancy trick where it uses RpcServer and plugs in the Token Service for RpcServer
 // to offer up. It worked find pre-hbase-2.0.0 but post the shading project, it fails because
 // RpcServer is all about shaded protobuf whereas the Token Service is a CPEP which does non-shaded
-// protobufs. Since hbase-2.0.0, we added convertion from shaded to non-shaded so this test keeps
+// protobufs. Since hbase-2.0.0, we added conversion from shaded to non-shaded so this test keeps
 // working.
 @Tag(SecurityTests.TAG)
 @Tag(SmallTests.TAG)

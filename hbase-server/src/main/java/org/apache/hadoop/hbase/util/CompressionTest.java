@@ -87,7 +87,7 @@ public class CompressionTest {
   public static void testCompression(Compression.Algorithm algo) throws IOException {
     if (compressionTestResults[algo.ordinal()] != null) {
       if (compressionTestResults[algo.ordinal()]) {
-        return; // already passed test, dont do it again.
+        return; // already passed test, don't do it again.
       } else {
         // failed.
         throw new DoNotRetryIOException(

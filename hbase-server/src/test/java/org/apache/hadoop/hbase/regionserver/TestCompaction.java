@@ -639,7 +639,7 @@ public class TestCompaction {
       createStoreFile(r, store.getColumnFamilyName());
       createStoreFile(r, store.getColumnFamilyName());
       createStoreFile(r, store.getColumnFamilyName());
-      thread.requestCompaction(r, store, "test mulitple custom comapctions", PRIORITY_USER, tracker,
+      thread.requestCompaction(r, store, "test multiple custom compactions", PRIORITY_USER, tracker,
         null);
     }
     // wait for the latch to complete.

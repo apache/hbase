@@ -98,7 +98,7 @@ public class TestMultiRespectsLimits {
     Table t = TEST_UTIL.createTable(tableName, FAMILY);
     TEST_UTIL.loadTable(t, FAMILY, false);
 
-    // Split the table to make sure that the chunking happens accross regions.
+    // Split the table to make sure that the chunking happens across regions.
     try (final Admin admin = TEST_UTIL.getAdmin()) {
       admin.split(tableName);
       TEST_UTIL.waitFor(60000, new Waiter.Predicate<Exception>() {

@@ -250,9 +250,9 @@ public class TestDefaultMemStore {
         if (count == snapshotIndex) {
           MemStoreSnapshot snapshot = this.memstore.snapshot();
           this.memstore.clearSnapshot(snapshot.getId());
-          // Added more rows into kvset. But the scanner wont see these rows.
+          // Added more rows into kvset. But the scanner won't see these rows.
           addRows(this.memstore, ts);
-          LOG.info("Snapshotted, cleared it and then added values (which wont be seen)");
+          LOG.info("Snapshotted, cleared it and then added values (which won't be seen)");
         }
         result.clear();
       }
@@ -566,8 +566,8 @@ public class TestDefaultMemStore {
         s.seek(kv);
 
         Cell ret = s.next();
-        assertNotNull(ret, "Didnt find own write at all");
-        assertEquals(kv.getTimestamp(), ret.getTimestamp(), "Didnt read own writes");
+        assertNotNull(ret, "Didn't find own write at all");
+        assertEquals(kv.getTimestamp(), ret.getTimestamp(), "Didn't read own writes");
       }
     }
   }

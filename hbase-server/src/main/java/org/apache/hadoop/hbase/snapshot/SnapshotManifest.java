@@ -525,7 +525,7 @@ public final class SnapshotManifest {
       // Write the v2 Data Manifest.
       // Once the data-manifest is written, the snapshot can be considered complete.
       // Currently snapshots are written in a "temporary" directory and later
-      // moved to the "complated" snapshot directory.
+      // moved to the "completed" snapshot directory.
       setStatusMsg("Writing data manifest for " + this.desc.getName());
       SnapshotDataManifest dataManifest = dataManifestBuilder.build();
       writeDataManifest(dataManifest);

@@ -25,7 +25,7 @@ import org.apache.yetus.audience.InterfaceStability;
 /**
  * This interface is used to perform whatever task is necessary for reloading coprocessors on
  * HMaster, HRegionServer, and HRegion. Since the steps required to reload coprocessors varies for
- * each of these types, this interface helps with code flexibility by allowing a lamda function to
+ * each of these types, this interface helps with code flexibility by allowing a lambda function to
  * be provided for the {@link #reload(Configuration) reload()} method. <br>
  * <br>
  * See {@link org.apache.hadoop.hbase.util.CoprocessorConfigurationUtil#maybeUpdateCoprocessors

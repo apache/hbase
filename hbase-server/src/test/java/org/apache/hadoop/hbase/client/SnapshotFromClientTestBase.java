@@ -252,12 +252,12 @@ public abstract class SnapshotFromClientTestBase {
       }
     } while (fail);
 
-    // snapshot the non-existant table
+    // snapshot the non-existent table
     try {
       admin.snapshot("fail", TableName.valueOf(tableName));
       fail("Snapshot succeeded even though there is not table.");
     } catch (SnapshotCreationException e) {
-      LOG.info("Correctly failed to snapshot a non-existant table:" + e.getMessage());
+      LOG.info("Correctly failed to snapshot a non-existent table:" + e.getMessage());
     }
   }
 

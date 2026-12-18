@@ -257,7 +257,7 @@ public class ReplicationEndpointTestBase extends TestReplicationBaseNoBeforeAll 
     ReplicationPeerConfig rpc =
       ReplicationPeerConfig.newBuilder().setClusterKey(ZKConfig.getZooKeeperClusterKey(CONF1))
         .setReplicationEndpointImpl(ReplicationEndpointWithWALEntryFilter.class.getName())
-        // test that we can create mutliple WALFilters reflectively
+        // test that we can create multiple WALFilters reflectively
         .putConfiguration(BaseReplicationEndpoint.REPLICATION_WALENTRYFILTER_CONFIG_KEY,
           EverythingPassesWALEntryFilter.class.getName() + ","
             + EverythingPassesWALEntryFilterSubclass.class.getName())
@@ -289,7 +289,7 @@ public class ReplicationEndpointTestBase extends TestReplicationBaseNoBeforeAll 
     ReplicationPeerConfig rpc =
       ReplicationPeerConfig.newBuilder().setClusterKey(ZKConfig.getZooKeeperClusterKey(CONF1))
         .setReplicationEndpointImpl(ReplicationEndpointWithWALEntryFilter.class.getName())
-        // test that we can create mutliple WALFilters reflectively
+        // test that we can create multiple WALFilters reflectively
         .putConfiguration(BaseReplicationEndpoint.REPLICATION_WALENTRYFILTER_CONFIG_KEY,
           "IAmNotARealWalEntryFilter")
         .build();
@@ -302,7 +302,7 @@ public class ReplicationEndpointTestBase extends TestReplicationBaseNoBeforeAll 
     ReplicationPeerConfig rpc =
       ReplicationPeerConfig.newBuilder().setClusterKey(ZKConfig.getZooKeeperClusterKey(CONF1))
         .setReplicationEndpointImpl(ReplicationEndpointWithWALEntryFilter.class.getName())
-        // test that we can create mutliple WALFilters reflectively
+        // test that we can create multiple WALFilters reflectively
         .putConfiguration(BaseReplicationEndpoint.REPLICATION_WALENTRYFILTER_CONFIG_KEY,
           "IAmNotARealWalEntryFilter")
         .build();

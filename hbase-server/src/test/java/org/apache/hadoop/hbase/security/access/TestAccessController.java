@@ -2973,7 +2973,7 @@ public class TestAccessController extends SecureTestUtil {
   /**
    * List all user permissions match the given regular expression for namespace and verify each of
    * them.
-   * @param namespaceRegexWithoutPrefix the regualar expression for namespace, without
+   * @param namespaceRegexWithoutPrefix the regular expression for namespace, without
    *                                    NAMESPACE_PREFIX
    * @param expectedAmount              the expected amount of user permissions returned
    * @param expectedNamespace           the expected namespace of each user permission returned

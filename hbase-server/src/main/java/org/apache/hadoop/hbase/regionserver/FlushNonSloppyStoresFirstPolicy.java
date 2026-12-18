@@ -25,7 +25,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 /**
  * A {@link FlushPolicy} that only flushes store larger than a given threshold. If no store is large
  * enough, then all stores will be flushed. Gives priority to selecting regular stores first, and
- * only if no other option, selects sloppy stores which normaly require more memory.
+ * only if no other option, selects sloppy stores which normally require more memory.
  */
 @InterfaceAudience.LimitedPrivate(HBaseInterfaceAudience.CONFIG)
 public class FlushNonSloppyStoresFirstPolicy extends FlushLargeStoresPolicy {

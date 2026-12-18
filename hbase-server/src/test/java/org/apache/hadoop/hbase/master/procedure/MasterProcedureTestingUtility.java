@@ -420,9 +420,9 @@ public class MasterProcedureTestingUtility {
     // instances of a procedures which skip (don't use) intermediate states/ steps. In future,
     // intermediate states/ steps can be added with ordinal greater than lastStep. If and when
     // that happens the states can not be treated as sequential steps and the condition in
-    // following while loop needs to be changed. We can use euqals/ not equals operator to check
+    // following while loop needs to be changed. We can use equals/ not equals operator to check
     // if the procedure has reached the user specified state. But there is a possibility that
-    // while loop may not get the control back exaclty when the procedure is in lastStep. Proper
+    // while loop may not get the control back exactly when the procedure is in lastStep. Proper
     // fix would be get all visited states by the procedure and then check if user speccified
     // state is in that list. Current assumption of sequential proregression of steps/ states is
     // made at multiple places so we can keep while condition below for simplicity.
@@ -579,7 +579,7 @@ public class MasterProcedureTestingUtility {
   /**
    * Restart the ProcedureExecutor and inject an abort to the specified procedure. If the procedure
    * implement abort() this should result in rollback being triggered. At the end of this call the
-   * procedure should be finished and rolledback, if abort is implemnted
+   * procedure should be finished and rolledback, if abort is implemented
    */
   public static void testRestartWithAbort(ProcedureExecutor<MasterProcedureEnv> procExec,
     long procId) throws Exception {

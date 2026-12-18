@@ -163,7 +163,7 @@ public class TestSplitOrMergeAtTableLevel {
       fail("Should not get here.");
     } catch (ExecutionException ee) {
       // expected to reach here
-      // check and ensure that table does not get splitted
+      // check and ensure that table does not get split
       assertTrue(admin.getRegions(tableName).size() == originalCount);
       assertTrue(ee.getCause() instanceof DoNotRetryIOException, "Expected DoNotRetryIOException!");
     }

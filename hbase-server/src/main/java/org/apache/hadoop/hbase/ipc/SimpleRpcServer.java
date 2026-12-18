@@ -107,7 +107,7 @@ public class SimpleRpcServer extends RpcServer {
       acceptChannel = ServerSocketChannel.open();
       acceptChannel.configureBlocking(false);
 
-      // Bind the server socket to the binding addrees (can be different from the default interface)
+      // Bind the server socket to the binding address (can be different from the default interface)
       bind(acceptChannel.socket(), bindAddress, backlogLength);
       port = acceptChannel.socket().getLocalPort(); // Could be an ephemeral port
       address = (InetSocketAddress) acceptChannel.socket().getLocalSocketAddress();
@@ -507,7 +507,7 @@ public class SimpleRpcServer extends RpcServer {
   }
 
   /**
-   * The number of open RPC conections
+   * The number of open RPC connections
    * @return the number of open rpc connections
    */
   @Override

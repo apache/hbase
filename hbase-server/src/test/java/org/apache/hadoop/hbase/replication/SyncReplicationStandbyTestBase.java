@@ -98,7 +98,7 @@ public class SyncReplicationStandbyTestBase extends SyncReplicationTestBaseNoBef
     verifyRemovedPeer(PEER_ID, REMOTE_WAL_DIR1, UTIL1);
 
     // Peer remoteWAL dir will be renamed to replay WAL dir when transit from S to DA, and the
-    // replay WAL dir will be removed after replaying all WALs, so create a emtpy dir here to test
+    // replay WAL dir will be removed after replaying all WALs, so create a empty dir here to test
     // whether the removeReplicationPeer would remove the remoteWAL dir.
     fs2.create(getRemoteWALDir(REMOTE_WAL_DIR2, PEER_ID));
     fs2.create(getReplayRemoteWALs(REMOTE_WAL_DIR2, PEER_ID));

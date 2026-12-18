@@ -385,7 +385,7 @@ public class TestServerSideScanMetricsFromClientSide {
   }
 
   /**
-   * Run the scan to completetion and check the metric against the specified value
+   * Run the scan to completion and check the metric against the specified value
    * @param scan          The scan instance to use to record metrics
    * @param metricKey     The metric key name
    * @param expectedValue The expected value of metric

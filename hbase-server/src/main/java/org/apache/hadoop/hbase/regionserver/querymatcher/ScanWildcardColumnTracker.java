@@ -129,7 +129,7 @@ public class ScanWildcardColumnTracker implements ColumnTracker {
   /**
    * Check whether this version should be retained. There are 4 variables considered: If this
    * version is past max versions -> skip it If this kv has expired or was deleted, check min
-   * versions to decide whther to skip it or not. Increase the version counter unless this is a
+   * versions to decide whether to skip it or not. Increase the version counter unless this is a
    * delete
    */
   private MatchCode checkVersion(byte type, long timestamp) {

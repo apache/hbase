@@ -72,7 +72,7 @@ public class TestAppendTimeRange {
     util.getConfiguration().set(CoprocessorHost.REGION_COPROCESSOR_CONF_KEY,
       MyObserver.class.getName());
     // Make general delay zero rather than default. Timing is off in this
-    // test that depends on an evironment edge that is manually moved forward.
+    // test that depends on an environment edge that is manually moved forward.
     util.getConfiguration().setInt(RemoteProcedureDispatcher.DISPATCH_DELAY_CONF_KEY, 0);
     util.startMiniCluster();
     EnvironmentEdgeManager.injectEdge(mee);

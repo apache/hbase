@@ -75,7 +75,7 @@ public interface TableIntegrityErrorHandler {
   void handleSplit(HbckRegionInfo hi1, HbckRegionInfo hi2) throws IOException;
 
   /**
-   * Callback for handling two reigons that overlap in some arbitrary way. This is a specific case
+   * Callback for handling two regions that overlap in some arbitrary way. This is a specific case
    * of region overlap, and called for each possible pair. If two regions have the same start key,
    * the handleDuplicateStartKeys method is called.
    * @param hi1 one of the overlapping HbckRegionInfo

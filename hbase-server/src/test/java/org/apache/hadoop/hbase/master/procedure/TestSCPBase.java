@@ -104,7 +104,7 @@ public class TestSCPBase {
       if (doubleExecution) {
         // For SCP, if you enable this then we will enter an infinite loop, as we will crash between
         // queue and open for TRSP, and then going back to queue, as we will use the crash rs as the
-        // target server since it is recored in hbase:meta.
+        // target server since it is recorded in hbase:meta.
         ProcedureTestingUtility.setKillIfHasParent(procExec, false);
         ProcedureTestingUtility.setKillAndToggleBeforeStoreUpdate(procExec, true);
         // kill the RS

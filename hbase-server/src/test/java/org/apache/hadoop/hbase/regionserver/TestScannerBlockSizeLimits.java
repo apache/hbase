@@ -248,7 +248,7 @@ public class TestScannerBlockSizeLimits {
         .setReadType(Scan.ReadType.STREAM).setFilter(new SingleColumnValueExcludeFilter(FAMILY1,
           COLUMN1, CompareOperator.EQUAL, new BinaryComparator(DATA))));
 
-    // Since we use SingleColumnValueExcludeFilter and dont include any other columns, the column
+    // Since we use SingleColumnValueExcludeFilter and don't include any other columns, the column
     // we load to test ends up being excluded from the result. So we only expect cursors here.
     for (Result result : scanner) {
       assertTrue(result.isCursor());
@@ -264,7 +264,7 @@ public class TestScannerBlockSizeLimits {
   }
 
   /**
-   * Tests that when we seek over blocks we dont include them in the block size of the request
+   * Tests that when we seek over blocks we don't include them in the block size of the request
    */
   @Test
   public void testSeekNextUsingHint() throws IOException {

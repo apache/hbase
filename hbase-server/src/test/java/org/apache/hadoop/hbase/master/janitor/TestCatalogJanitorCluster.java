@@ -157,7 +157,7 @@ public class TestCatalogJanitorCluster {
     janitor.scan();
     report = janitor.getLastReport();
     assertEquals(0, report.getUnknownServers().size());
-    // Mke an empty regioninfo in t1.
+    // Make an empty regioninfo in t1.
     RegionInfo t1Ri2 = t1Ris.get(2);
     Put pEmptyRI = new Put(t1Ri2.getRegionName());
     pEmptyRI.addColumn(HConstants.CATALOG_FAMILY, HConstants.REGIONINFO_QUALIFIER,

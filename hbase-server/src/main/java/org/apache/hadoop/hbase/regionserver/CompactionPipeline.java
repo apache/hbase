@@ -203,8 +203,8 @@ public class CompactionPipeline {
   }
 
   /**
-   * If the caller holds the current version, go over the the pipeline and try to flatten each
-   * segment. Flattening is replacing the ConcurrentSkipListMap based CellSet to CellArrayMap based.
+   * If the caller holds the current version, go over the pipeline and try to flatten each segment.
+   * Flattening is replacing the ConcurrentSkipListMap based CellSet to CellArrayMap based.
    * Flattening of the segment that initially is not based on ConcurrentSkipListMap has no effect.
    * Return after one segment is successfully flatten.
    * @return true iff a segment was successfully flattened
@@ -300,7 +300,8 @@ public class CompactionPipeline {
       pipeline.addLast(segment);
     }
     // During index merge we won't be closing the segments undergoing the merge. Segment#close()
-    // will release the MSLAB chunks to pool. But in case of index merge there wont be any data copy
+    // will release the MSLAB chunks to pool. But in case of index merge there won't be any data
+    // copy
     // from old MSLABs. So the new cells in new segment also refers to same chunks. In case of data
     // compaction, we would have copied the cells data from old MSLAB chunks into a new chunk
     // created for the result segment. So we can release the chunks associated with the compacted

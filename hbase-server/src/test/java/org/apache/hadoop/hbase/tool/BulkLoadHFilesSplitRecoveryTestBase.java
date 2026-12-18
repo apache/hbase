@@ -485,7 +485,7 @@ public class BulkLoadHFilesSplitRecoveryTestBase {
     // TMP_DIR under family path
     tmpPath = new Path(tmpPath, BulkLoadHFilesTool.TMP_DIR);
     FileSystem fs = dir.getFileSystem(util.getConfiguration());
-    // HFiles have been splitted, there is TMP_DIR
+    // HFiles have been split, there is TMP_DIR
     assertTrue(fs.exists(tmpPath));
     // TMP_DIR should have been cleaned-up
     assertNull(CommonFSUtils.listStatus(fs, tmpPath),
