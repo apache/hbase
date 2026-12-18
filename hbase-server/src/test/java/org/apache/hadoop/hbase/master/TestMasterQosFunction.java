@@ -17,6 +17,8 @@
  */
 package org.apache.hadoop.hbase.master;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -26,7 +28,10 @@ import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.RegionInfoBuilder;
+import org.apache.hadoop.hbase.ipc.CallRunner;
 import org.apache.hadoop.hbase.ipc.QosTestBase;
+import org.apache.hadoop.hbase.ipc.ServerCall;
+import org.apache.hadoop.hbase.ipc.SimpleRpcScheduler;
 import org.apache.hadoop.hbase.testclassification.MasterTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -36,9 +41,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import org.apache.hbase.thirdparty.com.google.protobuf.ByteString;
+import org.apache.hbase.thirdparty.com.google.protobuf.Message;
 
 import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.RequestHeader;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProtos;
 
 @Tag(MasterTests.TAG)
@@ -122,5 +130,65 @@ public class TestMasterQosFunction extends QosTestBase {
       lastFlushedSequenceIdRequest);
     checkMethod(conf, "RegionServerReport", HConstants.HIGH_QOS, qosFunction,
       regionServerReportRequest);
+  }
+
+  private static RequestHeader header(String methodName, int priority) {
+    return RequestHeader.newBuilder().setMethodName(methodName).setPriority(priority).build();
+  }
+
+  private static RegionServerStatusProtos.ReportRegionStateTransitionRequest
+    metaTransitionRequest() {
+    HBaseProtos.RegionInfo metaRi =
+      ProtobufUtil.toRegionInfo(RegionInfoBuilder.FIRST_META_REGIONINFO);
+    return RegionServerStatusProtos.ReportRegionStateTransitionRequest.newBuilder()
+      .setServer(ProtobufUtil.toServerName(ServerName.valueOf("localhost:60020", 100)))
+      .addTransition(
+        RegionServerStatusProtos.RegionStateTransition.newBuilder().addRegionInfo(metaRi)
+          .setTransitionCode(RegionServerStatusProtos.RegionStateTransition.TransitionCode.OPENED))
+      .build();
+  }
+
+  private static CallRunner mockTask(RequestHeader header, Message param) {
+    ServerCall<?> call = mock(ServerCall.class);
+    CallRunner task = mock(CallRunner.class);
+    when(task.getRpcCall()).thenReturn(call);
+    when(call.getHeader()).thenReturn(header);
+    when(call.getParam()).thenReturn(param);
+    return task;
+  }
+
+  @Test
+  public void testClientPriorityIsCappedBelowMetaTransition() {
+    Message param = MasterProtos.ListNamespacesRequest.getDefaultInstance();
+    String method = "ListNamespaces";
+    int meta = MasterAnnotationReadingPriorityFunction.META_TRANSITION_QOS;
+    assertEquals(meta - 1, qosFunction.getPriority(header(method, meta), param, null));
+    assertEquals(meta - 1, qosFunction.getPriority(header(method, meta + 100), param, null));
+    assertEquals(meta - 1, qosFunction.getPriority(header(method, meta - 1), param, null));
+    assertEquals(HConstants.HIGH_QOS,
+      qosFunction.getPriority(header(method, HConstants.HIGH_QOS), param, null));
+    assertEquals(HConstants.ADMIN_QOS,
+      qosFunction.getPriority(header(method, HConstants.ADMIN_QOS), param, null));
+    assertEquals(HConstants.NORMAL_QOS,
+      qosFunction.getPriority(header(method, HConstants.NORMAL_QOS), param, null));
+    // Client header priorities must not override META_TRANSITION_QOS for meta transition reports.
+    assertEquals(meta, qosFunction.getPriority(header("ReportRegionStateTransition", 0),
+      metaTransitionRequest(), null));
+  }
+
+  @Test
+  public void testClientPriorityDoesNotReachMetaTransitionExecutor() {
+    SimpleRpcScheduler scheduler =
+      new SimpleRpcScheduler(conf, 1, 1, 0, 1, qosFunction, null, HConstants.HIGH_QOS);
+    int meta = MasterAnnotationReadingPriorityFunction.META_TRANSITION_QOS;
+    scheduler.dispatch(mockTask(header("ListNamespaces", meta),
+      MasterProtos.ListNamespacesRequest.getDefaultInstance()));
+    assertEquals(0, scheduler.getMetaPriorityQueueLength());
+    assertEquals(1, scheduler.getPriorityQueueLength());
+    scheduler.dispatch(
+      mockTask(RequestHeader.newBuilder().setMethodName("ReportRegionStateTransition").build(),
+        metaTransitionRequest()));
+    assertEquals(1, scheduler.getMetaPriorityQueueLength());
+    assertEquals(1, scheduler.getPriorityQueueLength());
   }
 }
