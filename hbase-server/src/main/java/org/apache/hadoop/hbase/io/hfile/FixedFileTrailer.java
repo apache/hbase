@@ -285,6 +285,21 @@ public class FixedFileTrailer {
   }
 
   /**
+   * Validates that a trailer compression codec ordinal maps to a supported
+   * {@link Compression.Algorithm}.
+   * @return the validated ordinal
+   * @throws IOException if the ordinal is out of range
+   */
+  private static int checkCompressionCodecOrdinal(int ordinal) throws IOException {
+    int count = Compression.Algorithm.values().length;
+    if (ordinal < 0 || ordinal >= count) {
+      throw new IOException("Unknown compression codec ordinal " + ordinal
+        + " in HFile trailer; this version supports ordinals 0 to " + (count - 1));
+    }
+    return ordinal;
+  }
+
+  /**
    * Deserialize the file trailer as protobuf
    */
   void deserializeFromPB(DataInputStream inputStream) throws IOException {
@@ -294,6 +309,10 @@ public class FixedFileTrailer {
       HFileProtos.FileTrailerProto.parser().parseDelimitedFrom(inputStream);
     int size = start - inputStream.available();
     inputStream.skip(getTrailerSize() - NOT_PB_SIZE - size);
+    if (trailerProto.hasCompressionCodec()) {
+      // Validate the codec ordinal before indexing Compression.Algorithm.values().
+      checkCompressionCodecOrdinal(trailerProto.getCompressionCodec());
+    }
 
     // process the PB
     if (trailerProto.hasFileInfoOffset()) {
@@ -360,7 +379,8 @@ public class FixedFileTrailer {
 
     totalUncompressedBytes = input.readLong();
     entryCount = input.readLong();
-    compressionCodec = Compression.Algorithm.values()[input.readInt()];
+    compressionCodec =
+      Compression.Algorithm.values()[checkCompressionCodecOrdinal(input.readInt())];
     numDataIndexLevels = input.readInt();
     firstDataBlockOffset = input.readLong();
     lastDataBlockOffset = input.readLong();
