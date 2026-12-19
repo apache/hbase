@@ -217,10 +217,10 @@ public final class MobFileCleanupUtil {
         LOG.trace("Keeping MOB file with existing region or active reference: {}", p);
       }
     }
-    LOG.info(" MOB Cleaner found {} files to archive for table={} family={}", toArchive.size(),
+    LOG.info("MOB Cleaner found {} files to archive for table={} family={}", toArchive.size(),
       table, family);
     archiveMobFiles(conf, table, admin, family.getBytes(), toArchive);
-    LOG.info(" MOB Cleaner archived {} files, table={} family={}", toArchive.size(), table, family);
+    LOG.info("MOB Cleaner archived {} files, table={} family={}", toArchive.size(), table, family);
   }
 
   private static String getReferencedMobFileName(String fileName) {
