@@ -133,6 +133,8 @@ import org.apache.hadoop.hbase.replication.ReplicationUtils;
 import org.apache.hadoop.hbase.replication.regionserver.RejectReplicationRequestStateChecker;
 import org.apache.hadoop.hbase.replication.regionserver.RejectRequestsFromClientStateChecker;
 import org.apache.hadoop.hbase.security.Superusers;
+import org.apache.hadoop.hbase.security.User;
+import org.apache.hadoop.hbase.security.access.AccessChecker;
 import org.apache.hadoop.hbase.security.access.Permission;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.DNS;
@@ -1571,6 +1573,7 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
       checkOpen();
       requestCount.increment();
       HRegion region = getRegion(request.getRegion());
+      checkCompactPermission(region);
       // Quota support is enabled, the requesting user is not system/super user
       // and a quota policy is enforced that disables compactions.
       if (
@@ -1603,6 +1606,25 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
     } catch (IOException ie) {
       throw new ServiceException(ie);
     }
+  }
+
+  /**
+   * Authorizes a client compaction request at the RPC boundary before file selection or queuing.
+   * Applies the smae table level ADMIN or CREATE requirement enforced by AccessController while
+   * leaving internal compactions unaffected.
+   */
+  private void checkCompactPermission(HRegion region) throws IOException {
+    AccessChecker accessChecker = getAccessChecker();
+    if (accessChecker == null) {
+      return;
+    }
+    // Fall back to the process user when invoked outside an active RPC context.
+    User user = RpcServer.getRequestUser().orElse(null);
+    if (user == null) {
+      user = User.getCurrent();
+    }
+    accessChecker.requirePermission(user, "compact", region.getTableDescriptor().getTableName(),
+      null, null, null, Permission.Action.ADMIN, Permission.Action.CREATE);
   }
 
   @Override
