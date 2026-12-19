@@ -818,7 +818,7 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
         + (requestingUser != null ? requestingUser.getShortName() : "UNKNOWN") + "; reason: "
         + reason + "; remote address: "
         + RpcServer.getRemoteAddress().map(InetAddress::toString).orElse("") + "; request: "
-        + request + "; user: " + (user != null ? Bytes.toShort(user) : "null") + "; labels: "
+        + request + "; user: " + (user != null ? Bytes.toString(user) : "null") + "; labels: "
         + labelAuthsStr + "; regex: " + regex);
     }
   }
