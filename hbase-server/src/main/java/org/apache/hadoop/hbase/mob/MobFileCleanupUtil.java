@@ -34,6 +34,7 @@ import org.apache.hadoop.hbase.backup.HFileArchiver;
 import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptor;
+import org.apache.hadoop.hbase.io.HFileLink;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.regionserver.BloomType;
 import org.apache.hadoop.hbase.regionserver.HRegionFileSystem;
@@ -194,10 +195,14 @@ public final class MobFileCleanupUtil {
     while (rit.hasNext()) {
       LocatedFileStatus lfs = rit.next();
       Path p = lfs.getPath();
-      String[] mobParts = p.getName().split("_");
+      String fileName = p.getName();
+      String[] mobParts = fileName.split("_");
       String regionName = mobParts[mobParts.length - 1];
 
-      if (!regionNames.contains(regionName) && !allActiveMobFileName.contains(p.getName())) {
+      if (
+        !regionNames.contains(regionName)
+          && !allActiveMobFileName.contains(getReferencedMobFileName(fileName))
+      ) {
         // MOB belonged to a region no longer hosted and is not referenced by any store file.
         // After a split or merge, the children keep referencing the MOB files of the parent
         // regions until the MOB cells are rewritten by a MOB compaction.
@@ -212,10 +217,17 @@ public final class MobFileCleanupUtil {
         LOG.trace("Keeping MOB file with existing region or active reference: {}", p);
       }
     }
-    LOG.info(" MOB Cleaner found {} files to archive for table={} family={}", toArchive.size(),
+    LOG.info("MOB Cleaner found {} files to archive for table={} family={}", toArchive.size(),
       table, family);
     archiveMobFiles(conf, table, admin, family.getBytes(), toArchive);
-    LOG.info(" MOB Cleaner archived {} files, table={} family={}", toArchive.size(), table, family);
+    LOG.info("MOB Cleaner archived {} files, table={} family={}", toArchive.size(), table, family);
+  }
+
+  private static String getReferencedMobFileName(String fileName) {
+    // A snapshot clone stores HFileLinks, but MOB_FILE_REFS contains the original MOB file names.
+    return StoreFileInfo.isMobFileLink(fileName)
+      ? HFileLink.getReferencedHFileName(fileName)
+      : fileName;
   }
 
   /**
