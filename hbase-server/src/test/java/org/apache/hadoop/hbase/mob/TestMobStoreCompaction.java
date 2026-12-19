@@ -23,7 +23,6 @@ import static org.apache.hadoop.hbase.regionserver.HStoreFile.BULKLOAD_TIME_KEY;
 import static org.apache.hadoop.hbase.regionserver.HStoreFile.MOB_CELLS_COUNT;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -275,26 +274,80 @@ public class TestMobStoreCompaction {
   }
 
   @TestTemplate
-  public void testMobCompactionWithMissingTimeRange() throws Exception {
+  public void testSmallValuesWithMissingTimeRange() throws Exception {
     init(new Configuration(UTIL.getConfiguration()), 300);
-    byte[] dummyData = makeDummyData(600);
+    byte[] value = makeDummyData(200);
     Path basedir = new Path(CommonFSUtils.getRootDir(conf),
       tableDescriptor.getTableName().getNameAsString());
     List<Pair<byte[], String>> hfiles = new ArrayList<>();
     for (int i = 0; i < compactionThreshold; i++) {
       Path path = new Path(basedir, UUID.randomUUID().toString().replace("-", ""));
       hfiles.add(Pair.newPair(COLUMN_FAMILY, path.toString()));
-      createHFile(path, i, dummyData, i != 0);
+      createHFile(path, i, value, i != 0);
+    }
+
+    region.bulkLoadHFiles(hfiles, true, null);
+    region.compactStores();
+    assertEquals(1, countStoreFiles());
+    assertEquals(0, countMobFiles());
+    assertEquals(0, countReferencedMobFiles());
+    assertEquals(compactionThreshold, UTIL.countRows(region));
+  }
+
+  @TestTemplate
+  public void testMobCompactionWithMissingTimeRange() throws Exception {
+    verifyMobCompactionWithMissingTimeRange(false);
+  }
+
+  @TestTemplate
+  public void testMobCompactionWithLatestKnownTimeRange() throws Exception {
+    verifyMobCompactionWithMissingTimeRange(true);
+  }
+
+  private void verifyMobCompactionWithMissingTimeRange(boolean latestTimeRangePresent)
+    throws Exception {
+    init(new Configuration(UTIL.getConfiguration()), 300);
+    byte[] dummyData = makeDummyData(600);
+    long now = EnvironmentEdgeManager.currentTime();
+    long futureTimestamp = now + 2 * 24 * 60 * 60 * 1000L;
+    int rowsPerFile = 129;
+    Path basedir = new Path(CommonFSUtils.getRootDir(conf),
+      tableDescriptor.getTableName().getNameAsString());
+    List<Pair<byte[], String>> hfiles = new ArrayList<>();
+    for (int i = 0; i < compactionThreshold; i++) {
+      Path path = new Path(basedir, UUID.randomUUID().toString().replace("-", ""));
+      hfiles.add(Pair.newPair(COLUMN_FAMILY, path.toString()));
+      createHFile(path, i, dummyData, i != (latestTimeRangePresent ? 0 : 1),
+        i == 1 ? futureTimestamp : now, rowsPerFile);
     }
 
     region.bulkLoadHFiles(hfiles, true, null);
     assertEquals(compactionThreshold, countStoreFiles());
-    IOException error = assertThrows(IOException.class, () -> region.compactStores());
-    assertTrue(error.getCause() instanceof IOException);
-    assertTrue(error.getCause().getMessage().contains("unknown latest timestamp"));
-    assertEquals(compactionThreshold, countStoreFiles());
-    assertEquals(0, countMobFiles());
-    assertEquals(compactionThreshold, UTIL.countRows(region));
+    region.compactStores();
+    assertEquals(1, countStoreFiles());
+    assertEquals(1, countMobFiles());
+    assertEquals(1, countReferencedMobFiles());
+    assertEquals(compactionThreshold * rowsPerFile, UTIL.countRows(region));
+    byte[] row = Bytes.add(STARTROW, Bytes.toBytes(1));
+    Scan scan = new Scan().withStartRow(row).withStopRow(row, true);
+    scan.setAttribute(MobConstants.MOB_SCAN_RAW, Bytes.toBytes(true));
+    List<ExtendedCell> cells = new ArrayList<>();
+    try (InternalScanner scanner = region.getScanner(scan)) {
+      scanner.next(cells);
+    }
+    assertEquals(1, cells.size());
+    String mobFileName = MobUtils.getMobFileName(cells.get(0));
+    assertEquals(MobUtils.formatDate(new Date(futureTimestamp)),
+      MobFileName.getDateFromName(mobFileName));
+    ColumnFamilyDescriptor ttlFamily =
+      ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor).setTimeToLive(24 * 60 * 60).build();
+    MobUtils.cleanExpiredMobFiles(fs, conf, tableDescriptor, ttlFamily,
+      futureTimestamp + 12 * 60 * 60 * 1000L);
+    Path mobFile = new Path(MobUtils.getMobFamilyPath(conf, tableDescriptor.getTableName(),
+      familyDescriptor.getNameAsString()), mobFileName);
+    assertTrue(fs.exists(mobFile));
+    assertArrayEquals(dummyData,
+      region.get(new Get(row)).getValue(COLUMN_FAMILY, Bytes.toBytes("colX")));
   }
 
   @TestTemplate
@@ -434,14 +487,26 @@ public class TestMobStoreCompaction {
 
   private void createHFile(Path path, int rowIdx, byte[] dummyData, boolean includeTimeRange)
     throws IOException {
+    createHFile(path, rowIdx, dummyData, includeTimeRange, EnvironmentEdgeManager.currentTime());
+  }
+
+  private void createHFile(Path path, int rowIdx, byte[] dummyData, boolean includeTimeRange,
+    long timestamp) throws IOException {
+    createHFile(path, rowIdx, dummyData, includeTimeRange, timestamp, 1);
+  }
+
+  private void createHFile(Path path, int rowIdx, byte[] dummyData, boolean includeTimeRange,
+    long timestamp, int rows) throws IOException {
     HFileContext meta = new HFileContextBuilder().build();
     HFile.Writer writer = HFile.getWriterFactory(conf, new CacheConfig(conf)).withPath(fs, path)
       .withFileContext(meta).create();
-    long now = EnvironmentEdgeManager.currentTime();
     try {
-      KeyValue kv = new KeyValue(Bytes.add(STARTROW, Bytes.toBytes(rowIdx)), COLUMN_FAMILY,
-        Bytes.toBytes("colX"), now, dummyData);
-      writer.append(kv);
+      for (int i = 0; i < rows; i++) {
+        KeyValue kv = new KeyValue(
+          Bytes.add(STARTROW, Bytes.toBytes(rowIdx + i * compactionThreshold)), COLUMN_FAMILY,
+          Bytes.toBytes("colX"), timestamp, dummyData);
+        writer.append(kv);
+      }
     } finally {
       writer.appendFileInfo(BULKLOAD_TIME_KEY, Bytes.toBytes(EnvironmentEdgeManager.currentTime()));
       if (includeTimeRange) {
