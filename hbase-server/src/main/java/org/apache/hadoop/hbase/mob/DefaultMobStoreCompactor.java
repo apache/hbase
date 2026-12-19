@@ -564,8 +564,8 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
             // If the value size of a cell is larger than the threshold, it's regarded as a mob,
             // write this cell to a mob file, and write the path to the store file.
             if (mobFileWriter == null) {
-              mobFileWriter =
-                newMobWriter(fd, major, request, throughputController, compactionName, closeChecker);
+              mobFileWriter = newMobWriter(fd, major, request, throughputController, compactionName,
+                closeChecker);
               fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
             }
             mobCells++;
@@ -721,8 +721,8 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
   private StoreFileWriter newMobWriter(FileDetails fd, boolean major,
     Consumer<Path> writerCreationTracker) throws IOException {
     if (fd.latestPutTs == HConstants.LATEST_TIMESTAMP) {
-      throw new IOException("Cannot create MOB file with an unknown latest timestamp for "
-        + getStoreInfo());
+      throw new IOException(
+        "Cannot create MOB file with an unknown latest timestamp for " + getStoreInfo());
     }
     try {
       StoreFileWriter mobFileWriter = mobStore.getStoreEngine().requireWritingToTmpDirFirst()

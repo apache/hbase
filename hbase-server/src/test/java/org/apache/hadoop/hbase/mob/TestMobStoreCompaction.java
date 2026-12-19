@@ -277,8 +277,8 @@ public class TestMobStoreCompaction {
   public void testSmallValuesWithMissingTimeRange() throws Exception {
     init(new Configuration(UTIL.getConfiguration()), 300);
     byte[] value = makeDummyData(200);
-    Path basedir = new Path(CommonFSUtils.getRootDir(conf),
-      tableDescriptor.getTableName().getNameAsString());
+    Path basedir =
+      new Path(CommonFSUtils.getRootDir(conf), tableDescriptor.getTableName().getNameAsString());
     List<Pair<byte[], String>> hfiles = new ArrayList<>();
     for (int i = 0; i < compactionThreshold; i++) {
       Path path = new Path(basedir, UUID.randomUUID().toString().replace("-", ""));
@@ -311,8 +311,8 @@ public class TestMobStoreCompaction {
     long now = EnvironmentEdgeManager.currentTime();
     long futureTimestamp = now + 2 * 24 * 60 * 60 * 1000L;
     int rowsPerFile = 129;
-    Path basedir = new Path(CommonFSUtils.getRootDir(conf),
-      tableDescriptor.getTableName().getNameAsString());
+    Path basedir =
+      new Path(CommonFSUtils.getRootDir(conf), tableDescriptor.getTableName().getNameAsString());
     List<Pair<byte[], String>> hfiles = new ArrayList<>();
     for (int i = 0; i < compactionThreshold; i++) {
       Path path = new Path(basedir, UUID.randomUUID().toString().replace("-", ""));
@@ -339,8 +339,8 @@ public class TestMobStoreCompaction {
     String mobFileName = MobUtils.getMobFileName(cells.get(0));
     assertEquals(MobUtils.formatDate(new Date(futureTimestamp)),
       MobFileName.getDateFromName(mobFileName));
-    ColumnFamilyDescriptor ttlFamily =
-      ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor).setTimeToLive(24 * 60 * 60).build();
+    ColumnFamilyDescriptor ttlFamily = ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor)
+      .setTimeToLive(24 * 60 * 60).build();
     MobUtils.cleanExpiredMobFiles(fs, conf, tableDescriptor, ttlFamily,
       futureTimestamp + 12 * 60 * 60 * 1000L);
     Path mobFile = new Path(MobUtils.getMobFamilyPath(conf, tableDescriptor.getTableName(),
@@ -392,8 +392,8 @@ public class TestMobStoreCompaction {
 
     region.put(new Put(newestRow).addColumn(COLUMN_FAMILY, qualifier, newestTimestamp, value));
     region.flush(true);
-    region.put(new Put(Bytes.add(STARTROW, Bytes.toBytes(1)))
-      .addColumn(COLUMN_FAMILY, qualifier, olderTimestamp, value));
+    region.put(new Put(Bytes.add(STARTROW, Bytes.toBytes(1))).addColumn(COLUMN_FAMILY, qualifier,
+      olderTimestamp, value));
     region.flush(true);
 
     HStore store = region.getStore(COLUMN_FAMILY);
@@ -416,8 +416,8 @@ public class TestMobStoreCompaction {
     assertEquals(MobUtils.formatDate(new Date(newestTimestamp)),
       MobFileName.getDateFromName(mobFileName));
 
-    ColumnFamilyDescriptor ttlFamily =
-      ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor).setTimeToLive(24 * 60 * 60).build();
+    ColumnFamilyDescriptor ttlFamily = ColumnFamilyDescriptorBuilder.newBuilder(familyDescriptor)
+      .setTimeToLive(24 * 60 * 60).build();
     MobUtils.cleanExpiredMobFiles(fs, conf, tableDescriptor, ttlFamily,
       newestTimestamp + 12 * 60 * 60 * 1000L);
     Path mobFile = new Path(MobUtils.getMobFamilyPath(conf, tableDescriptor.getTableName(),
@@ -502,9 +502,9 @@ public class TestMobStoreCompaction {
       .withFileContext(meta).create();
     try {
       for (int i = 0; i < rows; i++) {
-        KeyValue kv = new KeyValue(
-          Bytes.add(STARTROW, Bytes.toBytes(rowIdx + i * compactionThreshold)), COLUMN_FAMILY,
-          Bytes.toBytes("colX"), timestamp, dummyData);
+        KeyValue kv =
+          new KeyValue(Bytes.add(STARTROW, Bytes.toBytes(rowIdx + i * compactionThreshold)),
+            COLUMN_FAMILY, Bytes.toBytes("colX"), timestamp, dummyData);
         writer.append(kv);
       }
     } finally {
