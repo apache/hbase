@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.procedure2.store.ProcedureStore;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
@@ -61,17 +62,19 @@ class CompletedProcedureCleaner<TEnvironment> extends ProcedureInMemoryChore<TEn
 
   private final Map<Long, CompletedProcedureRetainer<TEnvironment>> completed;
   private final Map<NonceKey, Long> nonceKeysToProcIdsMap;
+  private final AtomicInteger failedNonceResults;
   private final ProcedureStore store;
   private final IdLock procExecutionLock;
   private Configuration conf;
 
   public CompletedProcedureCleaner(Configuration conf, ProcedureStore store,
     IdLock procExecutionLock, Map<Long, CompletedProcedureRetainer<TEnvironment>> completedMap,
-    Map<NonceKey, Long> nonceKeysToProcIdsMap) {
+    Map<NonceKey, Long> nonceKeysToProcIdsMap, AtomicInteger failedNonceResults) {
     // set the timeout interval that triggers the periodic-procedure
     super(conf.getInt(CLEANER_INTERVAL_CONF_KEY, DEFAULT_CLEANER_INTERVAL));
     this.completed = completedMap;
     this.nonceKeysToProcIdsMap = nonceKeysToProcIdsMap;
+    this.failedNonceResults = failedNonceResults;
     this.store = store;
     this.procExecutionLock = procExecutionLock;
     this.conf = conf;
@@ -119,6 +122,8 @@ class CompletedProcedureCleaner<TEnvironment> extends ProcedureInMemoryChore<TEn
               store.delete(batchIds, 0, batchCount);
               batchCount = 0;
             }
+          } else {
+            failedNonceResults.decrementAndGet();
           }
           final NonceKey nonceKey = proc.getNonceKey();
           if (nonceKey != null) {
