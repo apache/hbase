@@ -356,10 +356,49 @@ public class AccessChecker {
         "Access {} for user {}; reason: {}; remote address: {}; request: {}; context: {};"
           + "auth method: {}",
         (result.isAllowed() ? "allowed" : "denied"),
-        (user != null ? user.getShortName() : "UNKNOWN"), result.getReason(),
-        RpcServer.getRemoteAddress().map(InetAddress::toString).orElse(""), result.getRequest(),
-        result.toContextString(), ugi != null ? ugi.getAuthenticationMethod() : "UNKNOWN");
+        (user != null ? user.getShortName() : "UNKNOWN"), escapeControlChars(result.getReason()),
+        RpcServer.getRemoteAddress().map(InetAddress::toString).orElse(""),
+        escapeControlChars(result.getRequest()), escapeControlChars(result.toContextString()),
+        ugi != null ? ugi.getAuthenticationMethod() : "UNKNOWN");
     }
+  }
+
+  /**
+   * Escapes control characters in audit log fields so each audit record remains on one line. Common
+   * whitespace controls use standard escape sequences and remaining control characters use
+   * hexadecimal Unicode escapes. Inputs without control characters are returned unchanged.
+   * @param s the input string, or null
+   * @return the escaped string, or null if the input is null
+   */
+  public static String escapeControlChars(String s) {
+    if (s == null) {
+      return null;
+    }
+    int i = 0;
+    int len = s.length();
+    while (i < len && !Character.isISOControl(s.charAt(i))) {
+      i++;
+    }
+    if (i == len) {
+      return s;
+    }
+    StringBuilder sb = new StringBuilder(len + 16);
+    sb.append(s, 0, i);
+    for (; i < len; i++) {
+      char c = s.charAt(i);
+      if (!Character.isISOControl(c)) {
+        sb.append(c);
+      } else if (c == '\n') {
+        sb.append("\\n");
+      } else if (c == '\r') {
+        sb.append("\\r");
+      } else if (c == '\t') {
+        sb.append("\\t");
+      } else {
+        sb.append(String.format("\\u%04x", (int) c));
+      }
+    }
+    return sb.toString();
   }
 
   /*
