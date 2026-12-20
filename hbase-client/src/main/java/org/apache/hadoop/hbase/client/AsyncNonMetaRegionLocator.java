@@ -575,7 +575,10 @@ class AsyncNonMetaRegionLocator {
   }
 
   void addLocationToCache(HRegionLocation loc) {
-    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(createRegionLocations(loc));
+    // A single location says nothing about how many replicas the region has, so keep the other
+    // cached replicas of the region.
+    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(createRegionLocations(loc),
+      false);
   }
 
   RegionLocations getCachedLocation(TableName tableName, byte[] startKey) {
