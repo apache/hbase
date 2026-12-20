@@ -34,6 +34,8 @@ import org.apache.hadoop.hbase.MultiActionResultTooLarge;
 import org.apache.hadoop.hbase.NotServingRegionException;
 import org.apache.hadoop.hbase.RegionTooBusyException;
 import org.apache.hadoop.hbase.RetryImmediatelyException;
+import org.apache.hadoop.hbase.client.RetriesExhaustedException;
+import org.apache.hadoop.hbase.client.RetriesExhaustedWithDetailsException;
 import org.apache.hadoop.hbase.ipc.CallTimeoutException;
 import org.apache.hadoop.hbase.ipc.FailedServerException;
 import org.apache.hadoop.hbase.quotas.RpcThrottlingException;
@@ -105,6 +107,25 @@ public final class ClientExceptionsUtil {
     }
 
     return null;
+  }
+
+  /**
+   * Returns the cause a {@link RetriesExhaustedException} was raised for, which is the last error
+   * seen from the server when the retrying callers gave up. Anything else is returned as is,
+   * including a {@link RetriesExhaustedWithDetailsException}, which describes many failures, and a
+   * {@link RetriesExhaustedException} that has no cause.
+   * <p>
+   * Unlike {@link #findException(Object)} this removes one wrapper only and does not walk further
+   * down the chain of causes.
+   */
+  public static Throwable unwrapRetriesExhausted(Throwable error) {
+    if (
+      error instanceof RetriesExhaustedException
+        && !(error instanceof RetriesExhaustedWithDetailsException) && error.getCause() != null
+    ) {
+      return error.getCause();
+    }
+    return error;
   }
 
   // This list covers most connectivity exceptions but not all.
