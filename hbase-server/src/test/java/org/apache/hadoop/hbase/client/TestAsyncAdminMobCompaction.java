@@ -20,25 +20,40 @@ package org.apache.hadoop.hbase.client;
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.InvalidFamilyOperationException;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.TableNotFoundException;
+import org.apache.hadoop.hbase.coprocessor.ObserverContext;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
+import org.apache.hadoop.hbase.coprocessor.RegionObserver;
 import org.apache.hadoop.hbase.mob.MobUtils;
+import org.apache.hadoop.hbase.regionserver.CompactSplit;
 import org.apache.hadoop.hbase.regionserver.HRegion;
+import org.apache.hadoop.hbase.regionserver.InternalScanner;
 import org.apache.hadoop.hbase.regionserver.NoSuchColumnFamilyException;
+import org.apache.hadoop.hbase.regionserver.ScanType;
+import org.apache.hadoop.hbase.regionserver.Store;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionConfiguration;
+import org.apache.hadoop.hbase.regionserver.compactions.CompactionLifeCycleTracker;
+import org.apache.hadoop.hbase.regionserver.compactions.CompactionRequest;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -50,8 +65,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 /**
- * Verifies {@link CompactType#MOB} compactions target only MOB-enabled column families on region
- * servers rather than routing compaction requests to the master.
+ * Verifies that {@link CompactType#MOB} compaction requests target only MOB-enabled stores on
+ * RegionServers and that Admin and AsyncAdmin report their combined state across regions.
  */
 @Tag(MediumTests.TAG)
 @Tag(ClientTests.TAG)
@@ -73,10 +88,11 @@ public class TestAsyncAdminMobCompaction {
 
   @BeforeAll
   public static void setUpBeforeClass() throws Exception {
-    // Suppress automatic minor compactions so store file counts only change on explicit major
-    // compactions.
+    // Suppress automatic minor compactions while loading data.
     TEST_UTIL.getConfiguration().setInt(CompactionConfiguration.HBASE_HSTORE_COMPACTION_MIN_KEY,
       100);
+    // Both compactions must be able to reach preCompact before either is released.
+    TEST_UTIL.getConfiguration().setInt(CompactSplit.SMALL_COMPACTION_THREADS, 2);
     TEST_UTIL.startMiniCluster(1);
     ASYNC_CONN = ConnectionFactory.createAsyncConnection(TEST_UTIL.getConfiguration()).get();
   }
@@ -94,14 +110,25 @@ public class TestAsyncAdminMobCompaction {
     tableName = TableName.valueOf(testInfo.getTestMethod().get().getName());
   }
 
-  private void createTable(boolean withMobFamily) throws Exception {
+  private TableDescriptorBuilder tableBuilder(boolean withMobFamily) {
     TableDescriptorBuilder builder = TableDescriptorBuilder.newBuilder(tableName)
       .setColumnFamily(ColumnFamilyDescriptorBuilder.of(NORMAL_FAMILY));
     if (withMobFamily) {
       builder.setColumnFamily(ColumnFamilyDescriptorBuilder.newBuilder(MOB_FAMILY)
         .setMobEnabled(true).setMobThreshold(0).build());
     }
-    ASYNC_CONN.getAdmin().createTable(builder.build()).get();
+    return builder;
+  }
+
+  private void createTable(boolean withMobFamily) throws Exception {
+    ASYNC_CONN.getAdmin().createTable(tableBuilder(withMobFamily).build()).get();
+  }
+
+  private void createTableWithObserver(byte[]... splitKeys) throws Exception {
+    TableDescriptor desc =
+      tableBuilder(true).setCoprocessor(BlockingObserver.class.getName()).build();
+    ASYNC_CONN.getAdmin().createTable(desc, splitKeys).get();
+    loadAndFlush(MOB_FAMILY, NORMAL_FAMILY);
   }
 
   private void loadAndFlush(byte[]... families) throws Exception {
@@ -109,7 +136,8 @@ public class TestAsyncAdminMobCompaction {
     for (int i = 0; i < FLUSHES; i++) {
       List<CompletableFuture<Void>> futures = new ArrayList<>();
       for (int k = 0; k < 10; k++) {
-        Put put = new Put(Bytes.toBytes("row-" + i + "-" + k));
+        // Each flush must write to both sides of the row-5 split.
+        Put put = new Put(Bytes.toBytes("row-" + k + "-" + i));
         for (byte[] family : families) {
           put.addColumn(family, QUALIFIER, Bytes.toBytes("value-" + i + "-" + k));
         }
@@ -132,6 +160,137 @@ public class TestAsyncAdminMobCompaction {
     request.get();
     TEST_UTIL.waitFor(60000, () -> countStoreFiles(MOB_FAMILY) == 1);
     assertEquals(FLUSHES, countStoreFiles(NORMAL_FAMILY));
+  }
+
+  // Hold the compaction open while both Admin APIs query its state.
+  public static class BlockingObserver implements RegionCoprocessor, RegionObserver {
+    private final CountDownLatch started = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public InternalScanner preCompact(ObserverContext<? extends RegionCoprocessorEnvironment> c,
+      Store store, InternalScanner scanner, ScanType scanType, CompactionLifeCycleTracker tracker,
+      CompactionRequest request) throws IOException {
+      started.countDown();
+      try {
+        if (!release.await(60, TimeUnit.SECONDS)) {
+          throw new IOException("Timed out waiting for the compaction state check");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException(e);
+      }
+      return scanner;
+    }
+  }
+
+  private static void allowMinorCompaction(HRegion region, byte[] family) {
+    // Allow a minor compaction only after the test has finished flushing.
+    region.getStore(family).getStoreEngine().getCompactionPolicy().getConf()
+      .setMinFilesToCompact(FLUSHES);
+  }
+
+  private void assertCompactionState(CompactionState expectedState,
+    CompactionState expectedMobState) throws Exception {
+    AsyncAdmin admin = ASYNC_CONN.getAdmin();
+    assertEquals(expectedState, admin.getCompactionState(tableName).get());
+    assertEquals(expectedMobState, admin.getCompactionState(tableName, CompactType.MOB).get());
+    assertEquals(expectedMobState,
+      TEST_UTIL.getAdmin().getCompactionState(tableName, CompactType.MOB));
+  }
+
+  private void checkCompactionState(CompactType type, CompactionState expectedState,
+    CompactionState expectedMobState) throws Exception {
+    AsyncAdmin admin = ASYNC_CONN.getAdmin();
+    createTableWithObserver();
+    Set<String> mobFiles = listMobFiles();
+    HRegion region = TEST_UTIL.getHBaseCluster().getRegions(tableName).get(0);
+    BlockingObserver observer = region.getCoprocessorHost().findCoprocessor(BlockingObserver.class);
+    byte[] family = type == CompactType.MOB ? MOB_FAMILY : NORMAL_FAMILY;
+    try {
+      if (expectedState == CompactionState.MINOR) {
+        allowMinorCompaction(region, family);
+        admin.compact(tableName, family, type).get();
+      } else {
+        admin.majorCompact(tableName, family, type).get();
+      }
+      assertTrue(observer.started.await(30, TimeUnit.SECONDS), "Compaction did not start");
+      assertCompactionState(expectedState, expectedMobState);
+    } finally {
+      observer.release.countDown();
+    }
+    waitForNoCompaction();
+    assertEquals(CompactionState.NONE, admin.getCompactionState(tableName, CompactType.MOB).get());
+    if (type == CompactType.MOB) {
+      // Both requests select all store files here, even when the reported state is MINOR.
+      assertFalse(mobFiles.containsAll(listMobFiles()));
+    } else {
+      assertEquals(mobFiles, listMobFiles());
+    }
+  }
+
+  @Test
+  public void testMobCompactionState() throws Exception {
+    checkCompactionState(CompactType.MOB, CompactionState.MAJOR, CompactionState.MAJOR);
+  }
+
+  @Test
+  public void testMobCompactionStateMinor() throws Exception {
+    checkCompactionState(CompactType.MOB, CompactionState.MINOR, CompactionState.MINOR);
+  }
+
+  @Test
+  public void testMobCompactionStateIgnoresNormalFamily() throws Exception {
+    checkCompactionState(CompactType.NORMAL, CompactionState.MAJOR, CompactionState.NONE);
+  }
+
+  private void checkConcurrentCompactions(byte[] majorFamily, CompactionState expectedMobState)
+    throws Exception {
+    createTableWithObserver(Bytes.toBytes("row-5"));
+    List<HRegion> regions = TEST_UTIL.getHBaseCluster().getRegions(tableName);
+    assertEquals(2, regions.size());
+    HRegion majorRegion = regions.get(0);
+    HRegion minorRegion = regions.get(1);
+    allowMinorCompaction(minorRegion, MOB_FAMILY);
+    // Each region has its own observer. Wait for both before checking the table state.
+    BlockingObserver majorObserver =
+      majorRegion.getCoprocessorHost().findCoprocessor(BlockingObserver.class);
+    BlockingObserver minorObserver =
+      minorRegion.getCoprocessorHost().findCoprocessor(BlockingObserver.class);
+    AsyncAdmin admin = ASYNC_CONN.getAdmin();
+    byte[] majorRegionName = majorRegion.getRegionInfo().getRegionName();
+    byte[] minorRegionName = minorRegion.getRegionInfo().getRegionName();
+    try {
+      admin.majorCompactRegion(majorRegionName, majorFamily).get();
+      admin.compactRegion(minorRegionName, MOB_FAMILY).get();
+      assertTrue(majorObserver.started.await(30, TimeUnit.SECONDS),
+        "Major compaction did not start");
+      assertTrue(minorObserver.started.await(30, TimeUnit.SECONDS),
+        "Minor compaction did not start");
+      assertEquals(CompactionState.MAJOR, admin.getCompactionStateForRegion(majorRegionName).get());
+      assertEquals(CompactionState.MINOR, admin.getCompactionStateForRegion(minorRegionName).get());
+      assertCompactionState(CompactionState.MAJOR_AND_MINOR, expectedMobState);
+    } finally {
+      majorObserver.release.countDown();
+      minorObserver.release.countDown();
+    }
+    waitForNoCompaction();
+    assertCompactionState(CompactionState.NONE, CompactionState.NONE);
+  }
+
+  @Test
+  public void testMobCompactionStateAcrossRegions() throws Exception {
+    checkConcurrentCompactions(MOB_FAMILY, CompactionState.MAJOR_AND_MINOR);
+  }
+
+  @Test
+  public void testConcurrentMobAndNormalCompactions() throws Exception {
+    checkConcurrentCompactions(NORMAL_FAMILY, CompactionState.MINOR);
   }
 
   @Test
@@ -179,9 +338,9 @@ public class TestAsyncAdminMobCompaction {
   }
 
   /**
-   * A minor compaction requested with {@link CompactType#MOB} is accepted, and is an ordinary minor
-   * compaction of the MOB-enabled families. It does not rewrite MOB files. Only a major compaction
-   * does that.
+   * The minimum file count exceeds the number of store files in this test, so neither minor
+   * compaction request selects any files. An explicit major compaction still rewrites the MOB
+   * files.
    */
   @Test
   public void testMinorCompact() throws Exception {
