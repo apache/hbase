@@ -40,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -3432,27 +3433,38 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
   @Override
   public CompletableFuture<CompactionState> getCompactionState(TableName tableName,
     CompactType compactType) {
+    switch (compactType) {
+      case MOB:
+        // Older RegionServers omit MOB state during rolling upgrades. For those regions, share
+        // one lookup of the master's MobFileCompactionChore state (NONE or MAJOR_AND_MINOR).
+        Supplier<CompletableFuture<CompactionState>> legacyMobState =
+          Suppliers.memoize(() -> connection.registry.getActiveMaster().thenCompose(
+            master -> getCompactionState(master, RegionInfo.createMobRegionInfo(tableName))));
+        return getTableCompactionState(tableName,
+          (server, region) -> getMobCompactionState(server, region, legacyMobState));
+      case NORMAL:
+        return getTableCompactionState(tableName, this::getCompactionState);
+      default:
+        throw new IllegalArgumentException("Unknown compactType: " + compactType);
+    }
+  }
+
+  private CompletableFuture<CompactionState> getTableCompactionState(TableName tableName,
+    BiFunction<ServerName, RegionInfo, CompletableFuture<CompactionState>> getRegionState) {
     CompletableFuture<CompactionState> future = new CompletableFuture<>();
     addListener(getTableHRegionLocations(tableName), (locations, err) -> {
       if (err != null) {
         future.completeExceptionally(err);
         return;
       }
-      // Older RegionServers do not report MOB state. Query the master at most once for them.
-      Supplier<CompletableFuture<CompactionState>> legacyMobState =
-        Suppliers.memoize(() -> connection.registry.getActiveMaster().thenCompose(
-          master -> getCompactionState(master, RegionInfo.createMobRegionInfo(tableName))));
-      List<CompletableFuture<CompactionState>> futures = new ArrayList<>();
+      List<CompletableFuture<CompactionState>> futures = new ArrayList<>(locations.size());
       for (HRegionLocation location : locations) {
         RegionInfo region = location.getRegion();
         ServerName server = location.getServerName();
         if (server == null || region == null || region.isOffline()) {
           continue;
         }
-        CompletableFuture<CompactionState> regionState = compactType == CompactType.MOB
-          ? getMobCompactionState(server, region, legacyMobState)
-          : getCompactionState(server, region);
-        futures.add(regionState.whenComplete((result, error) -> {
+        futures.add(getRegionState.apply(server, region).whenComplete((result, error) -> {
           // As with a failure, a region running both types determines the result immediately.
           if (error != null) {
             future.completeExceptionally(unwrapCompletionException(error));
