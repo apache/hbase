@@ -47,6 +47,8 @@ message GetRegionInfoResponse {
   optional bool mergeable = 5;
   // Get bestSplitRow
   optional bytes best_split_row = 6;
+  // Subset of compaction_state for MOB-enabled stores.
+  optional CompactionState mob_compaction_state = 7;
 
   enum CompactionState {
     NONE = 0;

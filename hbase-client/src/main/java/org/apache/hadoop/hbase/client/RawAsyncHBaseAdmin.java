@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.client;
 import static org.apache.hadoop.hbase.HConstants.HIGH_QOS;
 import static org.apache.hadoop.hbase.TableName.META_TABLE_NAME;
 import static org.apache.hadoop.hbase.util.FutureUtils.addListener;
+import static org.apache.hadoop.hbase.util.FutureUtils.allOf;
 import static org.apache.hadoop.hbase.util.FutureUtils.unwrapCompletionException;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
@@ -36,7 +37,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -106,6 +106,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
+import org.apache.hbase.thirdparty.com.google.common.base.Suppliers;
 import org.apache.hbase.thirdparty.com.google.protobuf.ByteString;
 import org.apache.hbase.thirdparty.com.google.protobuf.Message;
 import org.apache.hbase.thirdparty.com.google.protobuf.RpcCallback;
@@ -3432,132 +3433,91 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
   public CompletableFuture<CompactionState> getCompactionState(TableName tableName,
     CompactType compactType) {
     CompletableFuture<CompactionState> future = new CompletableFuture<>();
-
-    switch (compactType) {
-      case MOB:
-        addListener(connection.registry.getActiveMaster(), (serverName, err) -> {
-          if (err != null) {
-            future.completeExceptionally(err);
-            return;
-          }
-          RegionInfo regionInfo = RegionInfo.createMobRegionInfo(tableName);
-
-          addListener(this.<GetRegionInfoResponse> newAdminCaller().serverName(serverName)
-            .action((controller, stub) -> this.<GetRegionInfoRequest, GetRegionInfoResponse,
-              GetRegionInfoResponse> adminCall(controller, stub,
-                RequestConverter.buildGetRegionInfoRequest(regionInfo.getRegionName(), true),
-                (s, c, req, done) -> s.getRegionInfo(controller, req, done), resp -> resp))
-            .call(), (resp2, err2) -> {
-              if (err2 != null) {
-                future.completeExceptionally(err2);
-              } else {
-                if (resp2.hasCompactionState()) {
-                  future.complete(ProtobufUtil.createCompactionState(resp2.getCompactionState()));
-                } else {
-                  future.complete(CompactionState.NONE);
-                }
-              }
-            });
-        });
-        break;
-      case NORMAL:
-        addListener(getTableHRegionLocations(tableName), (locations, err) -> {
-          if (err != null) {
-            future.completeExceptionally(err);
-            return;
-          }
-          ConcurrentLinkedQueue<CompactionState> regionStates = new ConcurrentLinkedQueue<>();
-          List<CompletableFuture<CompactionState>> futures = new ArrayList<>();
-          locations.stream().filter(loc -> loc.getServerName() != null)
-            .filter(loc -> loc.getRegion() != null).filter(loc -> !loc.getRegion().isOffline())
-            .map(loc -> loc.getRegion().getRegionName()).forEach(region -> {
-              futures.add(getCompactionStateForRegion(region).whenComplete((regionState, err2) -> {
-                // If any region compaction state is MAJOR_AND_MINOR
-                // the table compaction state is MAJOR_AND_MINOR, too.
-                if (err2 != null) {
-                  future.completeExceptionally(unwrapCompletionException(err2));
-                } else if (regionState == CompactionState.MAJOR_AND_MINOR) {
-                  future.complete(regionState);
-                } else {
-                  regionStates.add(regionState);
-                }
-              }));
-            });
-          addListener(
-            CompletableFuture.allOf(futures.toArray(new CompletableFuture<?>[futures.size()])),
-            (ret, err3) -> {
-              // If future not completed, check all regions's compaction state
-              if (!future.isCompletedExceptionally() && !future.isDone()) {
-                CompactionState state = CompactionState.NONE;
-                for (CompactionState regionState : regionStates) {
-                  switch (regionState) {
-                    case MAJOR:
-                      if (state == CompactionState.MINOR) {
-                        future.complete(CompactionState.MAJOR_AND_MINOR);
-                      } else {
-                        state = CompactionState.MAJOR;
-                      }
-                      break;
-                    case MINOR:
-                      if (state == CompactionState.MAJOR) {
-                        future.complete(CompactionState.MAJOR_AND_MINOR);
-                      } else {
-                        state = CompactionState.MINOR;
-                      }
-                      break;
-                    case NONE:
-                    default:
-                  }
-                }
-                if (!future.isDone()) {
-                  future.complete(state);
-                }
-              }
-            });
-        });
-        break;
-      default:
-        throw new IllegalArgumentException("Unknown compactType: " + compactType);
-    }
-
-    return future;
-  }
-
-  @Override
-  public CompletableFuture<CompactionState> getCompactionStateForRegion(byte[] regionName) {
-    CompletableFuture<CompactionState> future = new CompletableFuture<>();
-    addListener(getRegionLocation(regionName), (location, err) -> {
+    addListener(getTableHRegionLocations(tableName), (locations, err) -> {
       if (err != null) {
         future.completeExceptionally(err);
         return;
       }
-      ServerName serverName = location.getServerName();
-      if (serverName == null) {
-        future
-          .completeExceptionally(new NoServerForRegionException(Bytes.toStringBinary(regionName)));
-        return;
-      }
-      addListener(
-        this.<GetRegionInfoResponse> newAdminCaller()
-          .action((controller, stub) -> this.<GetRegionInfoRequest, GetRegionInfoResponse,
-            GetRegionInfoResponse> adminCall(controller, stub,
-              RequestConverter.buildGetRegionInfoRequest(location.getRegion().getRegionName(),
-                true),
-              (s, c, req, done) -> s.getRegionInfo(controller, req, done), resp -> resp))
-          .serverName(serverName).call(),
-        (resp2, err2) -> {
-          if (err2 != null) {
-            future.completeExceptionally(err2);
-          } else {
-            if (resp2.hasCompactionState()) {
-              future.complete(ProtobufUtil.createCompactionState(resp2.getCompactionState()));
-            } else {
-              future.complete(CompactionState.NONE);
-            }
+      // Older RegionServers do not report MOB state. Query the master at most once for them.
+      Supplier<CompletableFuture<CompactionState>> legacyMobState =
+        Suppliers.memoize(() -> connection.registry.getActiveMaster().thenCompose(
+          master -> getCompactionState(master, RegionInfo.createMobRegionInfo(tableName))));
+      List<CompletableFuture<CompactionState>> futures = new ArrayList<>();
+      for (HRegionLocation location : locations) {
+        RegionInfo region = location.getRegion();
+        ServerName server = location.getServerName();
+        if (server == null || region == null || region.isOffline()) {
+          continue;
+        }
+        CompletableFuture<CompactionState> regionState = compactType == CompactType.MOB
+          ? getMobCompactionState(server, region, legacyMobState)
+          : getCompactionState(server, region);
+        futures.add(regionState.whenComplete((result, error) -> {
+          // As with a failure, a region running both types determines the result immediately.
+          if (error != null) {
+            future.completeExceptionally(unwrapCompletionException(error));
+          } else if (result == CompactionState.MAJOR_AND_MINOR) {
+            future.complete(result);
           }
-        });
+        }));
+      }
+      addListener(allOf(futures), (states, error) -> {
+        if (error != null) {
+          future.completeExceptionally(error);
+        } else if (!future.isDone()) {
+          future.complete(states.stream().reduce(CompactionState.NONE,
+            RawAsyncHBaseAdmin::mergeCompactionStates));
+        }
+      });
     });
     return future;
+  }
+
+  private CompletableFuture<CompactionState> getMobCompactionState(ServerName server,
+    RegionInfo region, Supplier<CompletableFuture<CompactionState>> legacyMobState) {
+    return getRegionInfoWithCompactionState(server, region).thenCompose(resp -> {
+      if (!resp.hasMobCompactionState()) {
+        return legacyMobState.get();
+      }
+      return CompletableFuture
+        .completedFuture(ProtobufUtil.createCompactionState(resp.getMobCompactionState()));
+    });
+  }
+
+  private static CompactionState mergeCompactionStates(CompactionState current,
+    CompactionState other) {
+    if (current == CompactionState.NONE) {
+      return other;
+    }
+    return other == CompactionState.NONE || current == other
+      ? current
+      : CompactionState.MAJOR_AND_MINOR;
+  }
+
+  private CompletableFuture<GetRegionInfoResponse>
+    getRegionInfoWithCompactionState(ServerName server, RegionInfo region) {
+    return this.<GetRegionInfoResponse> newAdminCaller().serverName(server)
+      .action((controller, stub) -> this.<GetRegionInfoRequest, GetRegionInfoResponse,
+        GetRegionInfoResponse> adminCall(controller, stub,
+          RequestConverter.buildGetRegionInfoRequest(region.getRegionName(), true),
+          (s, c, req, done) -> s.getRegionInfo(c, req, done), resp -> resp))
+      .call();
+  }
+
+  private CompletableFuture<CompactionState> getCompactionState(ServerName server,
+    RegionInfo region) {
+    return getRegionInfoWithCompactionState(server, region)
+      .thenApply(resp -> ProtobufUtil.createCompactionState(resp.getCompactionState()));
+  }
+
+  @Override
+  public CompletableFuture<CompactionState> getCompactionStateForRegion(byte[] regionName) {
+    return getRegionLocation(regionName).thenCompose(location -> {
+      if (location.getServerName() == null) {
+        return failedFuture(new NoServerForRegionException(Bytes.toStringBinary(regionName)));
+      }
+      return getCompactionState(location.getServerName(), location.getRegion());
+    });
   }
 
   @Override

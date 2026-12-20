@@ -1338,7 +1338,8 @@ public interface AsyncAdmin {
    * Get the current compaction state of a table. It could be in a major compaction, a minor
    * compaction, both, or none.
    * @param tableName   table to examine
-   * @param compactType {@link org.apache.hadoop.hbase.client.CompactType}
+   * @param compactType {@link CompactType#NORMAL} includes all column families, while
+   *                    {@link CompactType#MOB} includes only MOB-enabled column families
    * @return the current compaction state wrapped by a {@link CompletableFuture}
    */
   CompletableFuture<CompactionState> getCompactionState(TableName tableName,
