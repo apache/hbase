@@ -26,6 +26,7 @@ import static org.apache.hadoop.hbase.client.ConnectionUtils.incRPCCallsMetrics;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.incRPCRetriesMetrics;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.incRegionCountMetrics;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.isRemote;
+import static org.apache.hadoop.hbase.client.ConnectionUtils.resetController;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.timelineConsistentRead;
 import static org.apache.hadoop.hbase.util.FutureUtils.addListener;
 
@@ -33,10 +34,14 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Scope;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionLocation;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.metrics.ScanMetrics;
@@ -44,6 +49,8 @@ import org.apache.hadoop.hbase.client.trace.TableOperationSpanBuilder;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
 import org.apache.hadoop.hbase.trace.TraceUtil;
 import org.apache.yetus.audience.InterfaceAudience;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.apache.hbase.thirdparty.io.netty.util.Timer;
 
@@ -63,6 +70,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos.ScanRespon
  */
 @InterfaceAudience.Private
 class AsyncClientScanner {
+
+  private static final Logger LOG = LoggerFactory.getLogger(AsyncClientScanner.class);
 
   // We will use this scan object during the whole scan operation. The
   // AsyncScanSingleRegionRpcRetryingCaller will modify this scan object directly.
@@ -168,10 +177,95 @@ class AsyncClientScanner {
     }
   }
 
+  /**
+   * Coordinates cleanup of server side scanners opened across region replicas during a hedged
+   * TIMELINE scan. Only one open response wins. Any other scanner, whether recorded before or
+   * arriving after {@link #complete(Object)} is handed to the supplied closer so server side
+   * scanner resources are released promptly instead of waiting for lease expiration.
+   */
+  static final class OpenedScanners<T> {
+
+    private final Consumer<T> closer;
+
+    // Guarded by 'this'. Null after the combined open request completes.
+    private List<T> opened = new ArrayList<>();
+
+    OpenedScanners(Consumer<T> closer) {
+      this.closer = closer;
+    }
+
+    /**
+     * Registers an opened scanner before its future can complete the combined open request so
+     * {@link #complete(Object)} can distinguish the winner. Late arrivals after completion are
+     * closed immediately.
+     */
+    void add(T scanner) {
+      synchronized (this) {
+        if (opened != null) {
+          opened.add(scanner);
+          return;
+        }
+      }
+      closer.accept(scanner);
+    }
+
+    /**
+     * Marks the combined open complete and closes every recorded scanner other than {@code winner}
+     * (or all recorded scanners when {@code winner} is {@code null} on failure).
+     */
+    void complete(T winner) {
+      List<T> scanners;
+      synchronized (this) {
+        scanners = opened;
+        opened = null;
+      }
+      for (T scanner : scanners) {
+        if (scanner != winner) {
+          closer.accept(scanner);
+        }
+      }
+    }
+  }
+
+  /**
+   * Bes effort close of a server side scanner that lost a hedged open race. If the close fails, the
+   * server reclaims the scanner on lease expiration. Propagates the scan's request attributes for
+   * consistent coprocessor and quota accounting, excludes this internal cleanup RPC from user scan
+   * metrics, and suppresses runtime exceptions so completion callbacks are not disrupted.
+   */
+  private void closeLosingScanner(OpenScannerResponse resp) {
+    ScanResponse scanResp = resp.resp;
+    if (
+      !scanResp.hasScannerId() || (scanResp.hasMoreResults() && !scanResp.getMoreResults())
+        || (scanResp.hasMoreResultsInRegion() && !scanResp.getMoreResultsInRegion())
+    ) {
+      // The region server has already closed this scanner.
+      return;
+    }
+    long scannerId = scanResp.getScannerId();
+    try {
+      HBaseRpcController controller = conn.rpcControllerFactory.newController();
+      resetController(controller, rpcTimeoutNs, HConstants.HIGH_QOS, tableName);
+      controller.setRequestAttributes(requestAttributes);
+      ScanRequest req = RequestConverter.buildScanRequest(scannerId, 0, true, false);
+      resp.stub.scan(controller, req, r -> {
+        if (controller.failed()) {
+          LOG.warn("Call to {} for closing scanner id = {} for {} of {} failed, ignore",
+            resp.loc.getServerName(), scannerId, resp.loc.getRegion().getEncodedName(), tableName,
+            controller.getFailed());
+        }
+      });
+    } catch (RuntimeException e) {
+      LOG.warn("Failed to close scanner id = {} on {} for {} of {}, ignore", scannerId,
+        resp.loc.getServerName(), resp.loc.getRegion().getEncodedName(), tableName, e);
+    }
+  }
+
   private final AtomicInteger openScannerTries = new AtomicInteger();
 
   private CompletableFuture<OpenScannerResponse> callOpenScanner(HBaseRpcController controller,
-    HRegionLocation loc, ClientService.Interface stub) {
+    HRegionLocation loc, ClientService.Interface stub,
+    OpenedScanners<OpenScannerResponse> openedScanners) {
     try (Scope ignored = span.makeCurrent()) {
       boolean isRegionServerRemote = isRemote(loc.getHostname());
       incRPCCallsMetrics(scanMetrics, isRegionServerRemote);
@@ -191,8 +285,10 @@ class AsyncClientScanner {
               span.end();
               return;
             }
-            future
-              .complete(new OpenScannerResponse(loc, isRegionServerRemote, stub, controller, resp));
+            OpenScannerResponse openResp =
+              new OpenScannerResponse(loc, isRegionServerRemote, stub, controller, resp);
+            openedScanners.add(openResp);
+            future.complete(openResp);
           }
         });
       } catch (IOException e) {
@@ -241,7 +337,8 @@ class AsyncClientScanner {
     });
   }
 
-  private CompletableFuture<OpenScannerResponse> openScanner(int replicaId) {
+  private CompletableFuture<OpenScannerResponse> openScanner(int replicaId,
+    OpenedScanners<OpenScannerResponse> openedScanners) {
     try (Scope ignored = span.makeCurrent()) {
       return conn.callerFactory.<OpenScannerResponse> single().table(tableName)
         .row(scan.getStartRow()).replicaId(replicaId).locateType(getLocateType(scan))
@@ -249,7 +346,9 @@ class AsyncClientScanner {
         .operationTimeout(scanTimeoutNs, TimeUnit.NANOSECONDS).pause(pauseNs, TimeUnit.NANOSECONDS)
         .pauseForServerOverloaded(pauseNsForServerOverloaded, TimeUnit.NANOSECONDS)
         .maxAttempts(maxAttempts).startLogErrorsCnt(startLogErrorsCnt)
-        .setRequestAttributes(requestAttributes).action(this::callOpenScanner).call();
+        .setRequestAttributes(requestAttributes)
+        .action((controller, loc, stub) -> callOpenScanner(controller, loc, stub, openedScanners))
+        .call();
     }
   }
 
@@ -271,9 +370,12 @@ class AsyncClientScanner {
         .toMillis(openScannerStartNanos - previousScanSingleRegionCaller.getLastNextCallNanos()));
     }
     openScannerTries.set(1);
+    OpenedScanners<OpenScannerResponse> openedScanners =
+      new OpenedScanners<>(this::closeLosingScanner);
     addListener(timelineConsistentRead(conn.getLocator(), tableName, scan, scan.getStartRow(),
-      getLocateType(scan), this::openScanner, rpcTimeoutNs, getPrimaryTimeoutNs(), retryTimer,
-      conn.getConnectionMetrics()), (resp, error) -> {
+      getLocateType(scan), replicaId -> openScanner(replicaId, openedScanners), rpcTimeoutNs,
+      getPrimaryTimeoutNs(), retryTimer, conn.getConnectionMetrics()), (resp, error) -> {
+        openedScanners.complete(error == null ? resp : null);
         try (Scope ignored = span.makeCurrent()) {
           if (error != null) {
             try {
