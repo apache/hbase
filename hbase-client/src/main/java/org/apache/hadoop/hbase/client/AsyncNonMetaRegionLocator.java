@@ -650,12 +650,20 @@ class AsyncNonMetaRegionLocator {
     return new TimerTask() {
       @Override
       public void run(Timeout timeout) throws Exception {
+        if (conn.isClosed()) {
+          // The connection has been closed, stop the periodic invalidation.
+          return;
+        }
         FutureUtils.addListener(invalidateTableCache(), (res, err) -> {
           if (err != null) {
             LOG.warn("InvalidateTableCache failed.", err);
           }
-          AsyncConnectionImpl.RETRY_TIMER.newTimeout(this, metaCacheInvalidateInterval,
-            TimeUnit.MILLISECONDS);
+          if (conn.isClosed()) {
+            // Do not schedule another pass for a closed connection, so the timer does not keep
+            // a reference to it.
+            return;
+          }
+          retryTimer.newTimeout(this, metaCacheInvalidateInterval, TimeUnit.MILLISECONDS);
         });
       }
     };
@@ -680,9 +688,9 @@ class AsyncNonMetaRegionLocator {
             LOG.info("Table {} was not exist, will invalidate its cache.", tableName);
             shouldInvalidateCache = true;
           } else {
-            // If other exception occurred, just skip to invalidate it cache.
+            // If other exception occurred, keep the cache of this table and go on with the
+            // remaining tables.
             LOG.warn("Get table state of {} failed, skip to invalidate its cache.", tableName, err);
-            return;
           }
         } else if (tableDisabled) {
           LOG.info("Table {} was disabled, will invalidate its cache.", tableName);
@@ -691,7 +699,7 @@ class AsyncNonMetaRegionLocator {
         if (shouldInvalidateCache) {
           clearCache(tableName);
           LOG.info("Invalidate cache for {} succeed.", tableName);
-        } else {
+        } else if (err == null) {
           LOG.debug("Table {} is normal, no need to invalidate its cache.", tableName);
         }
         invalidateCache(future, tbnIter, admin);
