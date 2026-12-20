@@ -363,6 +363,52 @@ public abstract class AbstractTestIPC {
     }
   }
 
+  /**
+   * Verifies that a late response for a timed-out call is fully drained from the connection so
+   * subsequent calls on the same connection continue to succeed.
+   */
+  @TestTemplate
+  public void testLateResponseAfterTimeout() throws IOException, ServiceException {
+    Configuration clientConf = new Configuration(CONF);
+    List<ExtendedCell> cells = new ArrayList<>();
+    int count = 3;
+    for (int i = 0; i < count; i++) {
+      cells.add(CELL);
+    }
+    // Use a single handler thread so the timed out pause finishes and writes its response before
+    // the server processes the subsequent echo request.
+    RpcServer rpcServer = createRpcServer("testRpcServer",
+      Lists.newArrayList(new RpcServer.BlockingServiceAndInterface(SERVICE, null)),
+      new InetSocketAddress("localhost", 0), CONF, new FifoRpcScheduler(CONF, 1));
+    try (AbstractRpcClient<?> client = createRpcClient(clientConf)) {
+      rpcServer.start();
+      BlockingInterface stub = newBlockingStub(client, rpcServer.getListenerAddress());
+      HBaseRpcController pcrc = new HBaseRpcControllerImpl();
+      pcrc.setCallTimeout(100);
+      ServiceException se = assertThrows(ServiceException.class,
+        () -> stub.pause(pcrc, PauseRequestProto.newBuilder().setMs(1000).build()));
+      assertThat(ProtobufUtil.handleRemoteException(se).getCause(),
+        instanceOf(CallTimeoutException.class));
+
+      HBaseRpcController echoPcrc =
+        new HBaseRpcControllerImpl(PrivateCellUtil.createExtendedCellScanner(cells));
+      echoPcrc.setCallTimeout(10000);
+      String message = "hello";
+      assertEquals(message, stub
+        .echo(echoPcrc, EchoRequestProto.newBuilder().setMessage(message).build()).getMessage());
+      int index = 0;
+      CellScanner cellScanner = echoPcrc.cellScanner();
+      assertNotNull(cellScanner);
+      while (cellScanner.advance()) {
+        assertEquals(CELL, cellScanner.current());
+        index++;
+      }
+      assertEquals(count, index);
+    } finally {
+      rpcServer.stop();
+    }
+  }
+
   @SuppressWarnings("deprecation")
   private static class FailingSimpleRpcServer extends SimpleRpcServer {
 
