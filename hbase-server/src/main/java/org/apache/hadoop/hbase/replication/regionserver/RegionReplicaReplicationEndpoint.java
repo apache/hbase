@@ -84,6 +84,10 @@ public class RegionReplicaReplicationEndpoint extends HBaseReplicationEndpoint {
 
   private static final Logger LOG = LoggerFactory.getLogger(RegionReplicaReplicationEndpoint.class);
 
+  static final String REGION_REPLICATION_CACHE_EXPIRY_MS_KEY =
+    "hbase.region.replica.replication.cache.regionReplication.expiryMs";
+  static final int DEFAULT_REGION_REPLICATION_CACHE_EXPIRY_MS = 5000;
+
   // Can be configured differently than hbase.client.retries.number
   private static String CLIENT_RETRIES_NUMBER =
     "hbase.region.replica.replication.client.retries.number";
@@ -383,6 +387,7 @@ public class RegionReplicaReplicationEndpoint extends HBaseReplicationEndpoint {
     int operationTimeout;
     ExecutorService pool;
     Cache<TableName, Boolean> disabledAndDroppedTables;
+    Cache<TableName, Integer> regionReplicationCache;
     TableDescriptors tableDescriptors;
 
     public RegionReplicaSinkWriter(RegionReplicaOutputSink sink, ClusterConnection connection,
@@ -405,6 +410,35 @@ public class RegionReplicaReplicationEndpoint extends HBaseReplicationEndpoint {
       disabledAndDroppedTables = CacheBuilder.newBuilder()
         .expireAfterWrite(nonExistentTableCacheExpiryMs, TimeUnit.MILLISECONDS).initialCapacity(10)
         .maximumSize(1000).build();
+
+      int regionReplicationCacheExpiryMs = connection.getConfiguration()
+        .getInt(REGION_REPLICATION_CACHE_EXPIRY_MS_KEY, DEFAULT_REGION_REPLICATION_CACHE_EXPIRY_MS);
+      regionReplicationCache = CacheBuilder.newBuilder()
+        .expireAfterWrite(regionReplicationCacheExpiryMs, TimeUnit.MILLISECONDS).initialCapacity(10)
+        .maximumSize(1000).build();
+    }
+
+    private int getRegionReplication(TableName tableName, List<Entry> entries) throws IOException {
+      Integer regionReplication = regionReplicationCache.getIfPresent(tableName);
+      if (regionReplication == null || containsMetaEdit(entries)) {
+        TableDescriptor td = tableDescriptors.get(tableName);
+        if (td == null) {
+          regionReplicationCache.invalidate(tableName);
+          return 1;
+        }
+        regionReplication = td.getRegionReplication();
+        regionReplicationCache.put(tableName, regionReplication);
+      }
+      return regionReplication;
+    }
+
+    private static boolean containsMetaEdit(List<Entry> entries) {
+      for (Entry entry : entries) {
+        if (entry.getEdit().isMetaEdit()) {
+          return true;
+        }
+      }
+      return false;
     }
 
     public void append(TableName tableName, byte[] encodedRegionName, byte[] row,
@@ -440,8 +474,7 @@ public class RegionReplicaReplicationEndpoint extends HBaseReplicationEndpoint {
           // keep going to the cache, we will not learn of the replicas and their locations after
           // they come online.
           if (useCache && locations.size() == 1) {
-            TableDescriptor td = tableDescriptors.get(tableName);
-            if (td != null && td.getRegionReplication() > 1) {
+            if (getRegionReplication(tableName, entries) > 1) {
               // Make an obnoxious log here. See how bad this issue is. Add a timer if happening
               // too much.
               LOG.info("Skipping location cache; only one location found for {}", tableName);
