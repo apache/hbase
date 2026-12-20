@@ -169,13 +169,10 @@ public class PrefixKeyDeltaEncoder extends BufferedDataBlockEncoder {
     // TODO : See if we can avoid these reads as the read values are not getting used
     ByteBuff.readCompressedInt(block);
     int commonLength = ByteBuff.readCompressedInt(block);
-    if (commonLength != 0) {
-      throw new AssertionError(
-        "Nonzero common length in the first key in " + "block: " + commonLength);
-    }
-    ByteBuffer key = block.asSubByteBuffer(keyLength).duplicate();
+    checkFirstKeyCommonPrefix(commonLength);
+    ExtendedCell key = readFirstKeyCell(block, keyLength);
     block.reset();
-    return createFirstKeyCell(key, keyLength);
+    return key;
   }
 
   @Override
