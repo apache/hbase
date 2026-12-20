@@ -21,6 +21,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -130,6 +131,19 @@ public class TestAsyncTableScanException {
     try (ResultScanner scanner = CONN.getTable(TABLE_NAME).getScanner(FAMILY)) {
       assertThrows(DoNotRetryIOException.class, () -> scanner.next());
     }
+  }
+
+  @Test
+  public void testDoNotRetryIOExceptionInTheMiddle() throws IOException {
+    ERROR_AT = 2;
+    DO_NOT_RETRY = true;
+    try (ResultScanner scanner = CONN.getTable(TABLE_NAME).getScanner(new Scan().setCaching(1))) {
+      // First row comes from the open response. The follow up next() RPC should fail directly
+      // with DoNotRetryIOException without triggering retries.
+      assertArrayEquals(Bytes.toBytes(0), scanner.next().getRow());
+      assertThrows(DoNotRetryIOException.class, () -> scanner.next());
+    }
+    assertEquals(2, REQ_COUNT.get());
   }
 
   @Test
