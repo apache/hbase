@@ -18,10 +18,17 @@
 package org.apache.hadoop.hbase.exceptions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.IOException;
+import java.util.Collections;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
+import org.apache.hadoop.hbase.client.Put;
+import org.apache.hadoop.hbase.client.RetriesExhaustedException;
+import org.apache.hadoop.hbase.client.RetriesExhaustedWithDetailsException;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.Bytes;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +44,23 @@ public class TestClientExceptionsUtil {
     IOException ioe = new IOException("Tesst");
     ServiceException se = new ServiceException(ioe);
     assertEquals(ioe, ClientExceptionsUtil.findException(se));
+  }
+
+  @Test
+  public void testUnwrapRetriesExhausted() {
+    // One wrapper is removed, and nothing below it
+    IOException inner = new IOException("inner");
+    IOException remote = new DoNotRetryIOException("remote", inner);
+    assertSame(remote, ClientExceptionsUtil
+      .unwrapRetriesExhausted(new RetriesExhaustedException("Failed after 1 attempt", remote)));
+    // Returned as is: no cause, a detailed exception, and anything else
+    RetriesExhaustedException noCause = new RetriesExhaustedException("no cause");
+    assertSame(noCause, ClientExceptionsUtil.unwrapRetriesExhausted(noCause));
+    RetriesExhaustedWithDetailsException detailed =
+      new RetriesExhaustedWithDetailsException(Collections.singletonList(remote),
+        Collections.singletonList(new Put(Bytes.toBytes("row"))), Collections.singletonList(""));
+    detailed.initCause(remote);
+    assertSame(detailed, ClientExceptionsUtil.unwrapRetriesExhausted(detailed));
+    assertSame(remote, ClientExceptionsUtil.unwrapRetriesExhausted(remote));
   }
 }
