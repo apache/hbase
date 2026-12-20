@@ -94,6 +94,14 @@ public class ProcedureExecutor<TEnvironment> {
   static final int DEFAULT_ACKED_EVICT_TTL = 5 * 60000; // 5min
 
   /**
+   * Maximum number of pre-submission failure results retained in the completed map for nonce
+   * deduplication. See {@link #setFailureResultForNonce(NonceKey, String, User, IOException)}.
+   */
+  public static final String FAILED_NONCE_RESULTS_MAX_CONF_KEY =
+    "hbase.procedure.failed.nonce.results.max";
+  static final int DEFAULT_FAILED_NONCE_RESULTS_MAX = 1000;
+
+  /**
    * {@link #testing} is non-null when ProcedureExecutor is being tested. Tests will try to break PE
    * having it fail at various junctures. When non-null, testing is set to an instance of the below
    * internal {@link Testing} class with flags set for the particular test.
@@ -204,6 +212,11 @@ public class ProcedureExecutor<TEnvironment> {
    * contains every root procedure.
    */
   private final ConcurrentHashMap<NonceKey, Long> nonceKeysToProcIdsMap = new ConcurrentHashMap<>();
+
+  /**
+   * Number of {@link FailedProcedure} results currently held in the {@link #completed} map.
+   */
+  private final AtomicInteger failedNonceResults = new AtomicInteger();
 
   private final CopyOnWriteArrayList<ProcedureExecutorListener> listeners =
     new CopyOnWriteArrayList<>();
@@ -712,7 +725,7 @@ public class ProcedureExecutor<TEnvironment> {
 
     // Add completed cleaner chore
     addChore(new CompletedProcedureCleaner<>(conf, store, procExecutionLock, completed,
-      nonceKeysToProcIdsMap));
+      nonceKeysToProcIdsMap, failedNonceResults));
   }
 
   public void stop() {
@@ -766,6 +779,7 @@ public class ProcedureExecutor<TEnvironment> {
 
     // reset the in-memory state for testing
     completed.clear();
+    failedNonceResults.set(0);
     rollbackStack.clear();
     procedures.clear();
     nonceKeysToProcIdsMap.clear();
@@ -925,7 +939,9 @@ public class ProcedureExecutor<TEnvironment> {
 
   /**
    * If the failure failed before submitting it, we may want to give back the same error to the
-   * requests with the same nonceKey.
+   * requests with the same nonceKey. Retention is bounded by
+   * {@link #FAILED_NONCE_RESULTS_MAX_CONF_KEY}; once full, new failures are dropped so the
+   * unregistered nonce can be reevaluated on retry.
    * @param nonceKey  A unique identifier for this operation from the client or process
    * @param procName  name of the procedure, used to inform the user
    * @param procOwner name of the owner of the procedure, used to inform the user
@@ -938,16 +954,25 @@ public class ProcedureExecutor<TEnvironment> {
     }
 
     Long procId = nonceKeysToProcIdsMap.get(nonceKey);
-    if (procId == null || completed.containsKey(procId)) {
+    // A submitted procedure tracks its own completion result under this id.
+    if (procId == null || procedures.containsKey(procId) || completed.containsKey(procId)) {
       return;
     }
 
-    completed.computeIfAbsent(procId, (key) -> {
-      Procedure<TEnvironment> proc =
-        new FailedProcedure<>(procId.longValue(), procName, procOwner, nonceKey, exception);
+    final int maxResults =
+      conf.getInt(FAILED_NONCE_RESULTS_MAX_CONF_KEY, DEFAULT_FAILED_NONCE_RESULTS_MAX);
+    if (failedNonceResults.incrementAndGet() > maxResults) {
+      failedNonceResults.decrementAndGet();
+      LOG.debug("Not retaining failure result for {} {}, {} failure results already retained",
+        procName, nonceKey, maxResults);
+      return;
+    }
 
-      return new CompletedProcedureRetainer<>(proc);
-    });
+    Procedure<TEnvironment> proc =
+      new FailedProcedure<>(procId.longValue(), procName, procOwner, nonceKey, exception);
+    if (completed.putIfAbsent(procId, new CompletedProcedureRetainer<>(proc)) != null) {
+      failedNonceResults.decrementAndGet();
+    }
   }
 
   // ==========================================================================
