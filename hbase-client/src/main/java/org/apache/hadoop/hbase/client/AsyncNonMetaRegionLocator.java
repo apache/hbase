@@ -565,6 +565,15 @@ class AsyncNonMetaRegionLocator {
     }
   }
 
+  boolean removeServerLocationFromCache(HRegionLocation loc) {
+    boolean removed = clearCache(loc.getServerName());
+    if (removed) {
+      conn.getConnectionMetrics().ifPresent(MetricsConnection::incrMetaCacheNumClearServer);
+      updateMetaReplicaSelector(loc);
+    }
+    return removed;
+  }
+
   private void updateMetaReplicaSelector(HRegionLocation loc) {
     // Tell metaReplicaSelector that the location is stale. It will create a stale entry
     // with timestamp internally. Next time the client looks up the same location,
@@ -595,7 +604,14 @@ class AsyncNonMetaRegionLocator {
   void updateCachedLocationOnError(HRegionLocation loc, Throwable exception) {
     Optional<MetricsConnection> connectionMetrics = conn.getConnectionMetrics();
     AsyncRegionLocatorHelper.updateCachedLocationOnError(loc, exception, this::getCachedLocation,
-      this::addLocationToCache, this::removeLocationFromCache, connectionMetrics.orElse(null));
+      this::addLocationToCache, this::removeLocationFromCache, this::removeServerLocationFromCache,
+      connectionMetrics.orElse(null), () -> isFailedServerAndClaimCacheClear(loc));
+  }
+
+  private boolean isFailedServerAndClaimCacheClear(HRegionLocation loc) {
+    return loc != null && loc.getServerName() != null
+      && conn.getFailedServers().isFailedServerAndClaimCacheClear(loc.getServerName().getAddress(),
+        this, loc.getServerName());
   }
 
   void clearCache(TableName tableName) {
@@ -621,10 +637,12 @@ class AsyncNonMetaRegionLocator {
     cache.clear();
   }
 
-  void clearCache(ServerName serverName) {
+  boolean clearCache(ServerName serverName) {
+    boolean removed = false;
     for (TableCache tableCache : cache.values()) {
-      tableCache.regionLocationCache.removeForServer(serverName);
+      removed |= tableCache.regionLocationCache.removeForServer(serverName);
     }
+    return removed;
   }
 
   // only used for testing whether we have cached the location for a region.

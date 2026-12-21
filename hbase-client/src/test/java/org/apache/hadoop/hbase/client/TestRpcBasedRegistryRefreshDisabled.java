@@ -40,6 +40,7 @@ import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.exceptions.MasterRegistryFetchException;
 import org.apache.hadoop.hbase.ipc.FailedServerException;
+import org.apache.hadoop.hbase.ipc.FailedServers;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
 import org.apache.hadoop.hbase.ipc.RpcClient;
 import org.apache.hadoop.hbase.ipc.RpcClientFactory;
@@ -97,8 +98,11 @@ public class TestRpcBasedRegistryRefreshDisabled {
 
   public static final class RpcClientImpl implements RpcClient {
 
+    private final FailedServers failedServers;
+
     public RpcClientImpl(Configuration configuration, String clusterId, SocketAddress localAddress,
       MetricsConnection metrics, Map<String, byte[]> attributes) {
+      failedServers = new FailedServers(configuration);
     }
 
     @Override
@@ -122,6 +126,11 @@ public class TestRpcBasedRegistryRefreshDisabled {
     @Override
     public boolean hasCellBlockSupport() {
       return false;
+    }
+
+    @Override
+    public FailedServers getFailedServers() {
+      return failedServers;
     }
   }
 
