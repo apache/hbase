@@ -198,20 +198,19 @@ public class TestCoprocessorEndpointTracing {
     assertTrue(MapUtils.isNotEmpty(results), "coprocessor call returned no results.");
     assertThat(results.values(), everyItem(allOf(notNullValue(), equalTo("hello"))));
 
+    // The callback can complete the future before the table and RPC spans have ended.
     final Matcher<SpanData> parentMatcher = allOf(hasName(testName), hasEnded());
     waitForAndLog(parentMatcher);
-    final List<SpanData> spans = otelExtension.getSpans();
-
-    final SpanData testSpan =
-      spans.stream().filter(parentMatcher::matches).findFirst().orElseThrow(AssertionError::new);
+    final SpanData testSpan = otelExtension.getSpans().stream().filter(parentMatcher::matches)
+      .findFirst().orElseThrow(AssertionError::new);
     final Matcher<SpanData> tableOpMatcher = allOf(hasName(containsString("COPROC_EXEC")),
       hasParentSpanId(testSpan), hasStatusWithCode(StatusCode.OK));
-    assertThat(spans, hasItem(tableOpMatcher));
-    final SpanData tableOpSpan =
-      spans.stream().filter(tableOpMatcher::matches).findFirst().orElseThrow(AssertionError::new);
+    waitForAndLog(tableOpMatcher);
+    final SpanData tableOpSpan = otelExtension.getSpans().stream().filter(tableOpMatcher::matches)
+      .findFirst().orElseThrow(AssertionError::new);
     final Matcher<SpanData> rpcMatcher = allOf(hasName("hbase.pb.ClientService/ExecService"),
       hasParentSpanId(tableOpSpan), hasStatusWithCode(StatusCode.OK));
-    assertThat(spans, hasItem(rpcMatcher));
+    waitForAndLog(rpcMatcher);
   }
 
   @Test
