@@ -67,11 +67,15 @@ import org.apache.hadoop.hbase.util.Strings;
 import org.apache.hadoop.io.BytesWritable;
 import org.apache.hadoop.io.NullWritable;
 import org.apache.hadoop.io.Writable;
+import org.apache.hadoop.mapred.JobConf;
 import org.apache.hadoop.mapreduce.InputFormat;
 import org.apache.hadoop.mapreduce.InputSplit;
 import org.apache.hadoop.mapreduce.Job;
 import org.apache.hadoop.mapreduce.JobContext;
+import org.apache.hadoop.mapreduce.JobStatus;
+import org.apache.hadoop.mapreduce.MRConfig;
 import org.apache.hadoop.mapreduce.Mapper;
+import org.apache.hadoop.mapreduce.OutputCommitter;
 import org.apache.hadoop.mapreduce.RecordReader;
 import org.apache.hadoop.mapreduce.TaskAttemptContext;
 import org.apache.hadoop.mapreduce.lib.output.NullOutputFormat;
@@ -133,6 +137,11 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
   private static final int DEFAULT_COPY_MANIFEST_THREADS =
     Runtime.getRuntime().availableProcessors();
   private static final String CONF_STORAGE_POLICY = "snapshot.export.storage.policy.family";
+  private static final String CONF_TARGET_NAME = "snapshot.export.target.name";
+  private static final String CONF_OVERWRITE = "snapshot.export.overwrite";
+  private static final String CONF_VERIFY_SOURCE = "snapshot.export.verify.source";
+  private static final String CONF_VERIFY_TARGET = "snapshot.export.verify.target";
+  private static final String CONF_RESET_TTL = "snapshot.export.reset.ttl";
 
   static class Testing {
     static final String CONF_TEST_FAILURE = "test.snapshot.export.failure";
@@ -143,6 +152,8 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
 
   // Command line options and defaults.
   static final class Options {
+    static final Option ASYNC = new Option(null, "async", false,
+      "Submit to YARN without waiting. Success means submission, not export completion.");
     static final Option SNAPSHOT = new Option(null, "snapshot", true, "Snapshot to restore.");
     static final Option TARGET_NAME =
       new Option(null, "target", true, "Target name for the snapshot.");
@@ -849,10 +860,11 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
     @Override
     public List<InputSplit> getSplits(JobContext context) throws IOException, InterruptedException {
       Configuration conf = context.getConfiguration();
+      Configuration srcConf = HBaseConfiguration.createClusterConf(conf, null, CONF_SOURCE_PREFIX);
       Path snapshotDir = new Path(conf.get(CONF_SNAPSHOT_DIR));
-      FileSystem fs = FileSystem.get(snapshotDir.toUri(), conf);
+      FileSystem fs = FileSystem.get(snapshotDir.toUri(), srcConf);
 
-      List<Pair<SnapshotFileInfo, Long>> snapshotFiles = getSnapshotFiles(conf, fs, snapshotDir);
+      List<Pair<SnapshotFileInfo, Long>> snapshotFiles = getSnapshotFiles(srcConf, fs, snapshotDir);
 
       Collection<List<Pair<SnapshotFileInfo, Long>>> balancedGroups =
         groupFilesForSplits(conf, snapshotFiles);
@@ -1060,6 +1072,14 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
       conf.set(CONF_INPUT_FILE_LOCATION_RESOLVER_CLASS, fileLocationResolver);
     }
 
+    if (async) {
+      conf.set(CONF_TARGET_NAME, targetName);
+      conf.setBoolean(CONF_OVERWRITE, overwrite);
+      conf.setBoolean(CONF_VERIFY_SOURCE, verifySource);
+      conf.setBoolean(CONF_VERIFY_TARGET, verifyTarget);
+      conf.setBoolean(CONF_RESET_TTL, resetTtl);
+    }
+
     String jobname = conf.get(CONF_MR_JOB_NAME, "ExportSnapshot-" + snapshotName);
     Job job = new Job(conf);
     job.setJobName(jobname);
@@ -1067,7 +1087,7 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
     TableMapReduceUtil.addDependencyJars(job);
     job.setMapperClass(ExportMapper.class);
     job.setInputFormatClass(ExportSnapshotInputFormat.class);
-    job.setOutputFormatClass(NullOutputFormat.class);
+    job.setOutputFormatClass(async ? SnapshotOutputFormat.class : NullOutputFormat.class);
     job.setMapSpeculativeExecution(false);
     job.setNumReduceTasks(0);
 
@@ -1077,6 +1097,15 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
     Configuration destConf = HBaseConfiguration.createClusterConf(conf, null, CONF_DEST_PREFIX);
     TokenCache.obtainTokensForNamenodes(job.getCredentials(), new Path[] { outputRoot }, destConf);
 
+    if (async) {
+      job.submit();
+      String applicationId = job.getJobID().toString().replaceFirst("^job_", "application_");
+      // Callers use this ID to track the export, even when INFO logging is disabled.
+      System.out.println(applicationId);
+      LOG.info("Snapshot export submitted: snapshot={}, application={}, job={}, tracking URL={}",
+        snapshotName, applicationId, job.getJobID(), job.getTrackingURL());
+      return;
+    }
     // Run the MR Job
     if (!job.waitForCompletion(true)) {
       throw new ExportSnapshotException(job.getStatus().getFailureInfo());
@@ -1162,6 +1191,7 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
     return CONF_STORAGE_POLICY + "." + family;
   }
 
+  private boolean async = false;
   private boolean verifyTarget = true;
   private boolean verifySource = true;
   private boolean verifyChecksum = true;
@@ -1182,6 +1212,7 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
 
   @Override
   protected void processOptions(CommandLine cmd) {
+    async = cmd.hasOption(Options.ASYNC.getLongOpt());
     snapshotName = cmd.getOptionValue(Options.SNAPSHOT.getLongOpt(), snapshotName);
     targetName = cmd.getOptionValue(Options.TARGET_NAME.getLongOpt(), targetName);
     if (cmd.hasOption(Options.COPY_TO.getLongOpt())) {
@@ -1218,7 +1249,13 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
    */
   @Override
   public int doWork() throws IOException {
-    Configuration conf = getConf();
+    // Load mapred-site.xml before checking the framework.
+    Configuration conf = new JobConf(getConf());
+    setConf(conf);
+    if (async && !MRConfig.YARN_FRAMEWORK_NAME.equals(conf.get(MRConfig.FRAMEWORK_NAME))) {
+      LOG.error("--async requires mapreduce.framework.name=yarn");
+      return EXIT_FAILURE;
+    }
 
     // Check user options
     if (snapshotName == null) {
@@ -1243,144 +1280,179 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
       CommonFSUtils.setRootDir(conf, inputRoot);
     }
 
-    Configuration srcConf = HBaseConfiguration.createClusterConf(conf, null, CONF_SOURCE_PREFIX);
-    FileSystem inputFs = FileSystem.get(inputRoot.toUri(), srcConf);
-    Configuration destConf = HBaseConfiguration.createClusterConf(conf, null, CONF_DEST_PREFIX);
-    FileSystem outputFs = FileSystem.get(outputRoot.toUri(), destConf);
-    boolean skipTmp = conf.getBoolean(CONF_SKIP_TMP, false)
-      || conf.get(SnapshotDescriptionUtils.SNAPSHOT_WORKING_DIR) != null;
     Path snapshotDir = SnapshotDescriptionUtils.getCompletedSnapshotDir(snapshotName, inputRoot);
-    Path snapshotTmpDir =
-      SnapshotDescriptionUtils.getWorkingSnapshotDir(targetName, outputRoot, destConf);
-    Path outputSnapshotDir =
-      SnapshotDescriptionUtils.getCompletedSnapshotDir(targetName, outputRoot);
-    Path initialOutputSnapshotDir = skipTmp ? outputSnapshotDir : snapshotTmpDir;
-    LOG.debug("inputFs={}, inputRoot={}", inputFs.getUri().toString(), inputRoot);
-    LOG.debug("outputFs={}, outputRoot={}, skipTmp={}, initialOutputSnapshotDir={}", outputFs,
-      outputRoot.toString(), skipTmp, initialOutputSnapshotDir);
-
-    // throw CorruptedSnapshotException if we can't read the snapshot info.
-    SnapshotDescription sourceSnapshotDesc =
-      SnapshotDescriptionUtils.readSnapshotInfo(inputFs, snapshotDir);
-
-    // Verify snapshot source before copying files
-    if (verifySource) {
-      LOG.info("Verify the source snapshot's expiration status and integrity.");
-      verifySnapshot(sourceSnapshotDesc, srcConf, inputFs, inputRoot, snapshotDir);
-    }
-
-    // Find the necessary directory which need to change owner and group
-    Path needSetOwnerDir = SnapshotDescriptionUtils.getSnapshotRootDir(outputRoot);
-    if (outputFs.exists(needSetOwnerDir)) {
-      if (skipTmp) {
-        needSetOwnerDir = outputSnapshotDir;
-      } else {
-        needSetOwnerDir = SnapshotDescriptionUtils.getWorkingSnapshotDir(outputRoot, destConf);
-        if (outputFs.exists(needSetOwnerDir)) {
-          needSetOwnerDir = snapshotTmpDir;
-        }
-      }
-    }
-
-    // Check if the snapshot already exists
-    if (outputFs.exists(outputSnapshotDir)) {
-      if (overwrite) {
-        if (!outputFs.delete(outputSnapshotDir, true)) {
-          System.err.println("Unable to remove existing snapshot directory: " + outputSnapshotDir);
-          return EXIT_FAILURE;
-        }
-      } else {
-        System.err.println("The snapshot '" + targetName + "' already exists in the destination: "
-          + outputSnapshotDir);
+    if (async) {
+      try {
+        runCopyJob(inputRoot, outputRoot, snapshotName, snapshotDir, verifyChecksum, filesUser,
+          filesGroup, filesMode, mappers, bandwidthMB, storagePolicy, customFileGrouper,
+          fileLocationResolver);
+        return EXIT_SUCCESS;
+      } catch (Exception e) {
+        // Submission can succeed even if the client loses the response. Do not clean up here.
+        LOG.error("Snapshot export submission failed", e);
         return EXIT_FAILURE;
       }
     }
 
-    if (!skipTmp) {
-      // Check if the snapshot already in-progress
-      if (outputFs.exists(snapshotTmpDir)) {
-        if (overwrite) {
-          if (!outputFs.delete(snapshotTmpDir, true)) {
-            System.err
-              .println("Unable to remove existing snapshot tmp directory: " + snapshotTmpDir);
-            return EXIT_FAILURE;
-          }
-        } else {
-          System.err
-            .println("A snapshot with the same name '" + targetName + "' may be in-progress");
-          System.err
-            .println("Please check " + snapshotTmpDir + ". If the snapshot has completed, ");
-          System.err
-            .println("consider removing " + snapshotTmpDir + " by using the -overwrite option");
-          return EXIT_FAILURE;
-        }
-      }
-    }
-
-    // Step 1 - Copy fs1:/.snapshot/<snapshot> to fs2:/.snapshot/.tmp/<snapshot>
-    // The snapshot references must be copied before the hfiles otherwise the cleaner
-    // will remove them because they are unreferenced.
-    List<Path> travesedPaths = new ArrayList<>();
-    boolean copySucceeded = false;
-    try {
-      LOG.info("Copy Snapshot Manifest from " + snapshotDir + " to " + initialOutputSnapshotDir);
-      travesedPaths =
-        FSUtils.copyFilesParallel(inputFs, snapshotDir, outputFs, initialOutputSnapshotDir, conf,
-          conf.getInt(CONF_COPY_MANIFEST_THREADS, DEFAULT_COPY_MANIFEST_THREADS));
-      copySucceeded = true;
-    } catch (IOException e) {
-      throw new ExportSnapshotException("Failed to copy the snapshot directory: from=" + snapshotDir
-        + " to=" + initialOutputSnapshotDir, e);
-    } finally {
-      if (copySucceeded) {
-        if (filesUser != null || filesGroup != null) {
-          LOG.warn(
-            (filesUser == null ? "" : "Change the owner of " + needSetOwnerDir + " to " + filesUser)
-              + (filesGroup == null
-                ? ""
-                : ", Change the group of " + needSetOwnerDir + " to " + filesGroup));
-          setOwnerParallel(outputFs, filesUser, filesGroup, conf, travesedPaths);
-        }
-        if (filesMode > 0) {
-          LOG.warn("Change the permission of " + needSetOwnerDir + " to " + filesMode);
-          setPermissionParallel(outputFs, (short) filesMode, travesedPaths, conf);
-        }
-      }
-    }
-
-    // Write a new .snapshotinfo if the target name is different from the source name or we want to
-    // reset TTL for target snapshot.
-    if (!targetName.equals(snapshotName) || resetTtl) {
-      SnapshotDescription.Builder snapshotDescBuilder =
-        SnapshotDescriptionUtils.readSnapshotInfo(inputFs, snapshotDir).toBuilder();
-      if (!targetName.equals(snapshotName)) {
-        snapshotDescBuilder.setName(targetName);
-      }
-      if (resetTtl) {
-        snapshotDescBuilder.setTtl(HConstants.DEFAULT_SNAPSHOT_TTL);
-      }
-      SnapshotDescriptionUtils.writeSnapshotInfo(snapshotDescBuilder.build(),
-        initialOutputSnapshotDir, outputFs);
-      if (filesUser != null || filesGroup != null) {
-        outputFs.setOwner(
-          new Path(initialOutputSnapshotDir, SnapshotDescriptionUtils.SNAPSHOTINFO_FILE), filesUser,
-          filesGroup);
-      }
-      if (filesMode > 0) {
-        outputFs.setPermission(
-          new Path(initialOutputSnapshotDir, SnapshotDescriptionUtils.SNAPSHOTINFO_FILE),
-          new FsPermission((short) filesMode));
-      }
-    }
-
-    // Step 2 - Start MR Job to copy files
-    // The snapshot references must be copied before the files otherwise the files gets removed
-    // by the HFileArchiver, since they have no references.
+    SnapshotExport export = new SnapshotExport();
+    export.prepare();
     try {
       runCopyJob(inputRoot, outputRoot, snapshotName, snapshotDir, verifyChecksum, filesUser,
         filesGroup, filesMode, mappers, bandwidthMB, storagePolicy, customFileGrouper,
         fileLocationResolver);
+      export.complete();
+      return EXIT_SUCCESS;
+    } catch (Exception e) {
+      LOG.error("Snapshot export failed", e);
+      export.cleanup();
+      return EXIT_FAILURE;
+    }
+  }
 
+  private class SnapshotExport {
+    private final Configuration conf = getConf();
+    private final Configuration srcConf;
+    private final Configuration destConf;
+    private final FileSystem inputFs;
+    private final FileSystem outputFs;
+    private final boolean skipTmp;
+    private final Path snapshotDir;
+    private final Path snapshotTmpDir;
+    private final Path outputSnapshotDir;
+    private final Path initialOutputSnapshotDir;
+    private boolean destinationTouched;
+    private boolean completed;
+
+    SnapshotExport() throws IOException {
+      srcConf = HBaseConfiguration.createClusterConf(conf, null, CONF_SOURCE_PREFIX);
+      inputFs = FileSystem.get(inputRoot.toUri(), srcConf);
+      destConf = HBaseConfiguration.createClusterConf(conf, null, CONF_DEST_PREFIX);
+      outputFs = FileSystem.get(outputRoot.toUri(), destConf);
+      skipTmp = conf.getBoolean(CONF_SKIP_TMP, false)
+        || conf.get(SnapshotDescriptionUtils.SNAPSHOT_WORKING_DIR) != null;
+      snapshotDir = SnapshotDescriptionUtils.getCompletedSnapshotDir(snapshotName, inputRoot);
+      snapshotTmpDir =
+        SnapshotDescriptionUtils.getWorkingSnapshotDir(targetName, outputRoot, destConf);
+      outputSnapshotDir = SnapshotDescriptionUtils.getCompletedSnapshotDir(targetName, outputRoot);
+      initialOutputSnapshotDir = skipTmp ? outputSnapshotDir : snapshotTmpDir;
+      LOG.debug("inputFs={}, inputRoot={}", inputFs.getUri().toString(), inputRoot);
+      LOG.debug("outputFs={}, outputRoot={}, skipTmp={}, initialOutputSnapshotDir={}", outputFs,
+        outputRoot.toString(), skipTmp, initialOutputSnapshotDir);
+    }
+
+    void prepare() throws IOException {
+      // throw CorruptedSnapshotException if we can't read the snapshot info.
+      SnapshotDescription sourceSnapshotDesc =
+        SnapshotDescriptionUtils.readSnapshotInfo(inputFs, snapshotDir);
+
+      // Verify snapshot source before copying files
+      if (verifySource) {
+        LOG.info("Verify the source snapshot's expiration status and integrity.");
+        verifySnapshot(sourceSnapshotDesc, srcConf, inputFs, inputRoot, snapshotDir);
+      }
+
+      // Find the necessary directory which need to change owner and group
+      Path needSetOwnerDir = SnapshotDescriptionUtils.getSnapshotRootDir(outputRoot);
+      if (outputFs.exists(needSetOwnerDir)) {
+        if (skipTmp) {
+          needSetOwnerDir = outputSnapshotDir;
+        } else {
+          needSetOwnerDir = SnapshotDescriptionUtils.getWorkingSnapshotDir(outputRoot, destConf);
+          if (outputFs.exists(needSetOwnerDir)) {
+            needSetOwnerDir = snapshotTmpDir;
+          }
+        }
+      }
+
+      // Check if the snapshot already exists
+      if (outputFs.exists(outputSnapshotDir)) {
+        if (overwrite) {
+          if (!outputFs.delete(outputSnapshotDir, true)) {
+            throw new ExportSnapshotException(
+              "Unable to remove existing snapshot directory: " + outputSnapshotDir);
+          }
+        } else {
+          throw new ExportSnapshotException("The snapshot '" + targetName
+            + "' already exists in the destination: " + outputSnapshotDir);
+        }
+      }
+
+      if (!skipTmp) {
+        // Check if the snapshot already in-progress
+        if (outputFs.exists(snapshotTmpDir)) {
+          if (overwrite) {
+            if (!outputFs.delete(snapshotTmpDir, true)) {
+              throw new ExportSnapshotException(
+                "Unable to remove existing snapshot tmp directory: " + snapshotTmpDir);
+            }
+          } else {
+            throw new ExportSnapshotException(
+              "A snapshot with the same name '" + targetName + "' may be in progress at "
+                + snapshotTmpDir + ". Check its status before retrying with --overwrite.");
+          }
+        }
+      }
+
+      destinationTouched = true;
+
+      // Step 1 - Copy fs1:/.snapshot/<snapshot> to fs2:/.snapshot/.tmp/<snapshot>
+      // The snapshot references must be copied before the hfiles otherwise the cleaner
+      // will remove them because they are unreferenced.
+      List<Path> travesedPaths = new ArrayList<>();
+      boolean copySucceeded = false;
+      try {
+        LOG.info("Copy Snapshot Manifest from " + snapshotDir + " to " + initialOutputSnapshotDir);
+        travesedPaths =
+          FSUtils.copyFilesParallel(inputFs, snapshotDir, outputFs, initialOutputSnapshotDir, conf,
+            conf.getInt(CONF_COPY_MANIFEST_THREADS, DEFAULT_COPY_MANIFEST_THREADS));
+        copySucceeded = true;
+      } catch (IOException e) {
+        throw new ExportSnapshotException("Failed to copy the snapshot directory: from="
+          + snapshotDir + " to=" + initialOutputSnapshotDir, e);
+      } finally {
+        if (copySucceeded) {
+          if (filesUser != null || filesGroup != null) {
+            LOG.warn((filesUser == null
+              ? ""
+              : "Change the owner of " + needSetOwnerDir + " to " + filesUser)
+              + (filesGroup == null
+                ? ""
+                : ", Change the group of " + needSetOwnerDir + " to " + filesGroup));
+            setOwnerParallel(outputFs, filesUser, filesGroup, conf, travesedPaths);
+          }
+          if (filesMode > 0) {
+            LOG.warn("Change the permission of " + needSetOwnerDir + " to " + filesMode);
+            setPermissionParallel(outputFs, (short) filesMode, travesedPaths, conf);
+          }
+        }
+      }
+
+      // Update snapshot metadata when renaming the target or resetting its TTL.
+      if (!targetName.equals(snapshotName) || resetTtl) {
+        SnapshotDescription.Builder snapshotDescBuilder =
+          SnapshotDescriptionUtils.readSnapshotInfo(inputFs, snapshotDir).toBuilder();
+        if (!targetName.equals(snapshotName)) {
+          snapshotDescBuilder.setName(targetName);
+        }
+        if (resetTtl) {
+          snapshotDescBuilder.setTtl(HConstants.DEFAULT_SNAPSHOT_TTL);
+        }
+        SnapshotDescriptionUtils.writeSnapshotInfo(snapshotDescBuilder.build(),
+          initialOutputSnapshotDir, outputFs);
+        if (filesUser != null || filesGroup != null) {
+          outputFs.setOwner(
+            new Path(initialOutputSnapshotDir, SnapshotDescriptionUtils.SNAPSHOTINFO_FILE),
+            filesUser, filesGroup);
+        }
+        if (filesMode > 0) {
+          outputFs.setPermission(
+            new Path(initialOutputSnapshotDir, SnapshotDescriptionUtils.SNAPSHOTINFO_FILE),
+            new FsPermission((short) filesMode));
+        }
+      }
+    }
+
+    void complete() throws IOException {
       LOG.info("Finalize the Snapshot Export");
       if (!skipTmp) {
         // Step 3 - Rename fs2:/.snapshot/.tmp/<snapshot> fs2:/.snapshot/<snapshot>
@@ -1399,14 +1471,77 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
       }
 
       LOG.info("Export Completed: " + targetName);
-      return EXIT_SUCCESS;
-    } catch (Exception e) {
-      LOG.error("Snapshot export failed", e);
-      if (!skipTmp) {
-        outputFs.delete(snapshotTmpDir, true);
+      completed = true;
+    }
+
+    void cleanup() throws IOException {
+      if (destinationTouched && !completed) {
+        if (!skipTmp) {
+          outputFs.delete(snapshotTmpDir, true);
+        }
+        outputFs.delete(outputSnapshotDir, true);
       }
-      outputFs.delete(outputSnapshotDir, true);
-      return EXIT_FAILURE;
+    }
+  }
+
+  @InterfaceAudience.Private
+  public static class SnapshotOutputFormat extends NullOutputFormat<NullWritable, NullWritable> {
+    @Override
+    public OutputCommitter getOutputCommitter(TaskAttemptContext context) {
+      return new SnapshotOutputCommitter();
+    }
+  }
+
+  static class SnapshotOutputCommitter extends OutputCommitter {
+    private SnapshotExport export;
+
+    @Override
+    public void setupJob(JobContext context) throws IOException {
+      Configuration conf = context.getConfiguration();
+      ExportSnapshot tool = new ExportSnapshot();
+      tool.setConf(conf);
+      tool.snapshotName = conf.get(CONF_SNAPSHOT_NAME);
+      tool.targetName = conf.get(CONF_TARGET_NAME);
+      tool.inputRoot = new Path(conf.get(CONF_INPUT_ROOT));
+      tool.outputRoot = new Path(conf.get(CONF_OUTPUT_ROOT));
+      tool.overwrite = conf.getBoolean(CONF_OVERWRITE, false);
+      tool.verifySource = conf.getBoolean(CONF_VERIFY_SOURCE, true);
+      tool.verifyTarget = conf.getBoolean(CONF_VERIFY_TARGET, true);
+      tool.resetTtl = conf.getBoolean(CONF_RESET_TTL, false);
+      tool.filesUser = conf.get(CONF_FILES_USER);
+      tool.filesGroup = conf.get(CONF_FILES_GROUP);
+      tool.filesMode = conf.getInt(CONF_FILES_MODE, 0);
+      export = tool.new SnapshotExport();
+      export.prepare();
+    }
+
+    @Override
+    public void commitJob(JobContext context) throws IOException {
+      export.complete();
+    }
+
+    @Override
+    public void abortJob(JobContext context, JobStatus.State state) throws IOException {
+      if (export != null) {
+        export.cleanup();
+      }
+    }
+
+    @Override
+    public void setupTask(TaskAttemptContext context) {
+    }
+
+    @Override
+    public boolean needsTaskCommit(TaskAttemptContext context) {
+      return false;
+    }
+
+    @Override
+    public void commitTask(TaskAttemptContext context) {
+    }
+
+    @Override
+    public void abortTask(TaskAttemptContext context) {
     }
   }
 
@@ -1425,6 +1560,7 @@ public class ExportSnapshot extends AbstractHBaseTool implements Tool {
   protected void addOptions() {
     addRequiredOption(Options.SNAPSHOT);
     addOption(Options.COPY_TO);
+    addOption(Options.ASYNC);
     addOption(Options.COPY_FROM);
     addOption(Options.TARGET_NAME);
     addOption(Options.NO_CHECKSUM_VERIFY);

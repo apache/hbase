@@ -2323,7 +2323,9 @@ public class HStore
             LOG.trace("Closing and archiving the file {}", file);
             // Copy the file size before closing the reader
             final long length = r.length();
-            r.close(evictOnClose);
+            // Close through the store file so its reader is cleared. HFileArchiver closes the file
+            // again with evictOnClose=true, and a reader left behind would be evicted twice.
+            file.closeStoreFile(evictOnClose);
             // Just close and return
             filesToRemove.add(file);
             // Only add the length if we successfully added the file to `filesToRemove`

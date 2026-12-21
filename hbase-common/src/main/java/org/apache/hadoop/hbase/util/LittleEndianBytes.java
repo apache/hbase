@@ -17,10 +17,14 @@
  */
 package org.apache.hadoop.hbase.util;
 
+import static org.apache.hadoop.hbase.util.UnsafeAvailability.UNSAFE_UNALIGNED;
+
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import org.apache.hadoop.hbase.ByteBufferExtendedCell;
 import org.apache.hadoop.hbase.Cell;
-import org.apache.hadoop.hbase.unsafe.HBasePlatformDependent;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
@@ -30,8 +34,6 @@ import org.apache.yetus.audience.InterfaceAudience;
  */
 @InterfaceAudience.Private
 public final class LittleEndianBytes {
-  final static boolean UNSAFE_UNALIGNED = HBasePlatformDependent.unaligned();
-
   static abstract class Converter {
     abstract int toInt(byte[] bytes, int offset);
 
@@ -39,6 +41,11 @@ public final class LittleEndianBytes {
 
     abstract int putInt(byte[] bytes, int offset, int val);
   }
+
+  private static final VarHandle BYTE_BUFFER_INT_VIEW_LITTLE_ENDIAN_VAR_HANDLE =
+    MethodHandles.byteBufferViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+  private static final VarHandle BYTE_ARRAY_INT_VIEW_LITTLE_ENDIAN_VAR_HANDLE =
+    MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
 
   static class ConverterHolder {
     static final String UNSAFE_CONVERTER_NAME =
@@ -63,22 +70,17 @@ public final class LittleEndianBytes {
 
       @Override
       int toInt(byte[] bytes, int offset) {
-        return (bytes[offset] & 0xFF) | ((bytes[offset + 1] & 0xFF) << 8)
-          | ((bytes[offset + 2] & 0xFF) << 16) | ((bytes[offset + 3] & 0xFF) << 24);
+        return (int) BYTE_ARRAY_INT_VIEW_LITTLE_ENDIAN_VAR_HANDLE.get(bytes, offset);
       }
 
       @Override
       int toInt(ByteBuffer buffer, int offset) {
-        return (buffer.get(offset) & 0xFF) | ((buffer.get(offset + 1) & 0xFF) << 8)
-          | ((buffer.get(offset + 2) & 0xFF) << 16) | ((buffer.get(offset + 3) & 0xFF) << 24);
+        return (int) BYTE_BUFFER_INT_VIEW_LITTLE_ENDIAN_VAR_HANDLE.get(buffer, offset);
       }
 
       @Override
       int putInt(byte[] bytes, int offset, int val) {
-        bytes[offset] = (byte) val;
-        bytes[offset + 1] = (byte) (val >>> 8);
-        bytes[offset + 2] = (byte) (val >>> 16);
-        bytes[offset + 3] = (byte) (val >>> 24);
+        BYTE_ARRAY_INT_VIEW_LITTLE_ENDIAN_VAR_HANDLE.set(bytes, offset, val);
         return offset + Bytes.SIZEOF_INT;
       }
     }

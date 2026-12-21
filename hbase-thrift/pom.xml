@@ -377,11 +377,11 @@
                     <requireProperty>
                       <property>thrift.version</property>
                       <message>"The Thrift version must be specified."</message>
-                      <regex>0\.23\.\d+</regex>
+                      <regex>0\.24\.\d+</regex>
                       <regexMessage>-
 -
 [FATAL] ==========================================================================================
-[FATAL] HBase Thrift requires the thrift generator version 0.23.x (matching the libthrift
+[FATAL] HBase Thrift requires the thrift generator version 0.24.x (matching the libthrift
 [FATAL] runtime shipped in hbase-thirdparty/hbase-shaded-thrift). Setting it to something else
 [FATAL] needs to be reviewed for wire and behavior compatibility, and for source compatibility
 [FATAL] with the maven-replacer-plugin rewrite that retargets generated code to the shaded

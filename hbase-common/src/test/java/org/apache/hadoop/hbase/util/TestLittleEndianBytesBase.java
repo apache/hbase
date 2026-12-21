@@ -18,6 +18,8 @@
 package org.apache.hadoop.hbase.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.nio.ByteBuffer;
 import org.apache.hadoop.hbase.ByteBufferExtendedCell;
@@ -41,11 +43,29 @@ public abstract class TestLittleEndianBytesBase {
   @Test
   public void testByteBufferToInt() {
     byte[] b = generateByteArray(32);
-    ByteBuffer buf = ByteBuffer.wrap(b);
+    for (ByteBuffer backing : new ByteBuffer[] { ByteBuffer.allocate(b.length + 3),
+      ByteBuffer.allocateDirect(b.length + 3) }) {
+      backing.position(3);
+      ByteBuffer buf = backing.slice();
+      buf.put(b);
+      buf.flip();
+      for (int i = 0; i <= b.length - Integer.BYTES; i++) {
+        int expected = readIntLE(b, i);
+        assertEquals(expected, LittleEndianBytes.toInt(buf, i));
+      }
+    }
+  }
 
-    for (int i = 0; i <= b.length - Integer.BYTES; i++) {
-      int expected = readIntLE(b, i);
-      assertEquals(expected, LittleEndianBytes.toInt(buf, i));
+  @Test
+  public void testByteBufferToIntBeyondLimitThrows() {
+    assumeFalse(UnsafeAvailability.UNSAFE_UNALIGNED, "Unsafe access does not check buffer bounds");
+    for (ByteBuffer buf : new ByteBuffer[] { ByteBuffer.allocate(16),
+      ByteBuffer.allocateDirect(16) }) {
+      buf.limit(8);
+      // Read ending exactly at the limit succeeds
+      LittleEndianBytes.toInt(buf, 4);
+      // Read crossing the limit fails, even though the bytes are within capacity
+      assertThrows(IndexOutOfBoundsException.class, () -> LittleEndianBytes.toInt(buf, 5));
     }
   }
 

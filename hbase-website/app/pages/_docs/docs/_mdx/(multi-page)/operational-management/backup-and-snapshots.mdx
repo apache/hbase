@@ -211,6 +211,29 @@ To copy a snapshot called MySnapshot to an HBase cluster srv2 (hdfs:///srv2:8082
 $ bin/hbase org.apache.hadoop.hbase.snapshot.ExportSnapshot -snapshot MySnapshot -copy-to hdfs://srv2:8082/hbase -mappers 16
 ```
 
+#### Asynchronous export
+
+By default, the submitting process must remain running until the snapshot export finishes. Use `--async` to let the export continue after the submitting process exits. This option requires YARN:
+
+```bash
+$ bin/hbase org.apache.hadoop.hbase.snapshot.ExportSnapshot \
+    -Dmapreduce.framework.name=yarn \
+    --snapshot MySnapshot --copy-to hdfs://srv2:8082/hbase --async
+```
+
+The command prints the application ID to standard output and logs the tracking URL. Exit code `0` means that submission succeeded. Use the application ID to check completion or request cancellation:
+
+```bash
+$ yarn application -status <application_id>
+$ yarn application -kill <application_id>
+```
+
+The MapReduce ApplicationMaster prepares the destination manifest before copying starts, then finalizes and verifies the exported snapshot before reporting success.
+
+The submitting client still needs source filesystem access to build the copy job. Keep the source snapshot and any external credential-provider files available until the application finishes. The ApplicationMaster needs access to both filesystems, including their configuration, credentials, and client libraries.
+
+An ApplicationMaster failure or cancellation can leave snapshot metadata at the destination. Wait for the application to finish, then check the destination before retrying with `--overwrite`. Do not run concurrent exports to the same destination snapshot name.
+
 #### Limiting Bandwidth Consumption
 
 You can limit the bandwidth consumption when exporting a snapshot, by specifying the `-bandwidth` parameter, which expects an integer representing megabytes per second. The following example limits the above example to 200 MB/sec.

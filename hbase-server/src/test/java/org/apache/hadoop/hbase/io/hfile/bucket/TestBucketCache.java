@@ -1080,19 +1080,36 @@ public class TestBucketCache {
   }
 
   @TestTemplate
+  public void testEvictBlocksRangeByHfileName() throws Exception {
+    String file = "testEvictBlocksRange";
+    for (long offset = 0; offset <= 300; offset += 100) {
+      cacheAndWaitUntilFlushedToBucket(cache, new BlockCacheKey(file, offset),
+        new CacheTestUtils.ByteArrayCacheable(new byte[10]), true);
+    }
+    BlockCacheKey otherFile = new BlockCacheKey(file + "-other", 100);
+    cacheAndWaitUntilFlushedToBucket(cache, otherFile,
+      new CacheTestUtils.ByteArrayCacheable(new byte[10]), true);
+
+    assertEquals(2, cache.evictBlocksRangeByHfileName(file, 100, 200));
+    assertTrue(cache.backingMap.containsKey(new BlockCacheKey(file, 0)));
+    assertFalse(cache.backingMap.containsKey(new BlockCacheKey(file, 100)));
+    assertFalse(cache.backingMap.containsKey(new BlockCacheKey(file, 200)));
+    assertTrue(cache.backingMap.containsKey(new BlockCacheKey(file, 300)));
+    assertTrue(cache.backingMap.containsKey(otherFile));
+  }
+
+  @TestTemplate
   public void testEvictOrphansOutOfGracePeriod() throws Exception {
     BucketCache bucketCache = testEvictOrphans(0);
     assertEquals(10, bucketCache.getBackingMap().size());
-    assertEquals(0, bucketCache.blocksByHFile.stream()
-      .filter(key -> key.getHfileName().equals("testEvictOrphans-orphan")).count());
+    assertEquals(0, bucketCache.blocksByHFile.keysOf("testEvictOrphans-orphan").size());
   }
 
   @TestTemplate
   public void testEvictOrphansWithinGracePeriod() throws Exception {
     BucketCache bucketCache = testEvictOrphans(60 * 60 * 1000L);
     assertEquals(18, bucketCache.getBackingMap().size());
-    assertTrue(bucketCache.blocksByHFile.stream()
-      .filter(key -> key.getHfileName().equals("testEvictOrphans-orphan")).count() > 0);
+    assertFalse(bucketCache.blocksByHFile.keysOf("testEvictOrphans-orphan").isEmpty());
   }
 
   private BucketCache testEvictOrphans(long orphanEvictionGracePeriod) throws Exception {
