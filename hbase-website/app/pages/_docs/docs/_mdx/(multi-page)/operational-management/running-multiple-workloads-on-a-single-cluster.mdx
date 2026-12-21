@@ -86,6 +86,19 @@ hbase> set_quota NAMESPACE => 'ns1', LIMIT => '100req/min'               # a per
 hbase> set_quota USER => 'u1', GLOBAL_BYPASS => true                     # user u1 is not affected by the limit
 ```
 
+### Default User Quotas
+
+The `hbase.quota.default.user.machine.*` properties in _hbase-site.xml_ set default limits for every user. Each default is a per-second limit enforced separately on each RegionServer (MACHINE scope). For example, to limit each user to 1 MB of reads per second on each RegionServer:
+
+```xml
+<property>
+  <name>hbase.quota.default.user.machine.read.size</name>
+  <value>1048576</value>
+</property>
+```
+
+A default fills each throttle type left unset by the user's own throttle that is not scoped to a table or namespace. A user's table or namespace throttle replaces that throttle and the defaults on that table or namespace. To give a user a different limit, set an explicit throttle for that type. Users with `GLOBAL_BYPASS` get no defaults.
+
 ### Enabling, Disabling, and Checking RPC Throttling
 
 HBase provides shell commands to control RPC throttling at runtime. When throttling is disabled, HBase will not apply any request throttling. This can be useful in production environments that require temporary unthrottled operation.

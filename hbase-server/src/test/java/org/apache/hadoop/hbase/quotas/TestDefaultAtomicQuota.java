@@ -79,10 +79,14 @@ public class TestDefaultAtomicQuota {
     // Should have a strict throttle by default
     TEST_UTIL.waitFor(60_000, () -> runIncTest(100) < 100);
 
-    // Add big quota and should be effectively unlimited
+    // Lenient read limits leave the default atomic write size in place
     configureLenientThrottle(ThrottleType.ATOMIC_READ_SIZE);
     configureLenientThrottle(ThrottleType.ATOMIC_REQUEST_NUMBER);
     refreshQuotas();
+    TEST_UTIL.waitFor(60_000, () -> runIncTest(100) < 100);
+
+    // Add big write quota and should be effectively unlimited
+    configureLenientThrottle(ThrottleType.ATOMIC_WRITE_SIZE);
     // Should run without error
     TEST_UTIL.waitFor(60_000, () -> runIncTest(100) == 100);
 
@@ -96,9 +100,14 @@ public class TestDefaultAtomicQuota {
     // Should have a strict throttle by default
     TEST_UTIL.waitFor(60_000, () -> runIncTest(100) < 100);
 
-    // Add big quota and should be effectively unlimited
+    // A lenient write limit leaves the default atomic read limits in place
     configureLenientThrottle(ThrottleType.ATOMIC_WRITE_SIZE);
     refreshQuotas();
+    TEST_UTIL.waitFor(60_000, () -> runIncTest(100) < 100);
+
+    // Add big read quotas and should be effectively unlimited
+    configureLenientThrottle(ThrottleType.ATOMIC_READ_SIZE);
+    configureLenientThrottle(ThrottleType.ATOMIC_REQUEST_NUMBER);
     // Should run without error
     TEST_UTIL.waitFor(60_000, () -> runIncTest(100) == 100);
 
