@@ -852,7 +852,7 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
         // Better to do a copy here instead of holding on to this BB so that
         // we could release the blocks referring to this key. This key is specifically used
         // in HalfStoreFileReader to get the firstkey and lastkey by creating a new scanner
-        // every time. So holding onto the BB (incase of DBB) is not advised here.
+        // every time. So holding onto the BB (in case of DBB) is not advised here.
         byte[] key = new byte[currKeyLen];
         ByteBufferUtils.copyFromBufferToArray(key, keyBuf, keyPair.getSecond(), 0, currKeyLen);
         return new KeyValue.KeyOnlyKeyValue(key, 0, currKeyLen);
@@ -1024,8 +1024,8 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
     }
 
     /**
-     * Updates the current block to be the given {@link HFileBlock}. Seeks to the the first
-     * key/value pair.
+     * Updates the current block to be the given {@link HFileBlock}. Seeks to the first key/value
+     * pair.
      * @param newBlock the block read by {@link HFileReaderImpl#readBlock}, it's a totally new block
      *                 with new allocated {@link ByteBuff}, so if no further reference to this
      *                 block, we should release it carefully.
@@ -1558,8 +1558,8 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
     }
 
     /**
-     * Updates the current block to be the given {@link HFileBlock}. Seeks to the the first
-     * key/value pair.
+     * Updates the current block to be the given {@link HFileBlock}. Seeks to the first key/value
+     * pair.
      * @param newBlock the block to make current, and read by {@link HFileReaderImpl#readBlock},
      *                 it's a totally new block with new allocated {@link ByteBuff}, so if no
      *                 further reference to this block, we should release it carefully.

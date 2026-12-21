@@ -85,7 +85,7 @@ import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
  * attempt to access the same HFile (using multiple scanners) simultaneously, the actual I/O is
  * carried out sequentially even if they access different DFS blocks (Reexamine! pread seems to be
  * 10% faster than seek+read in my testing -- stack).
- * <li>Compression codec. Use "none" if the data is not very compressable (by compressable, I mean a
+ * <li>Compression codec. Use "none" if the data is not very compressible (by compressible, I mean a
  * compression ratio at least 2:1). Generally, use "lzo" as the starting point for experimenting.
  * "gz" overs slightly better compression ratio over "lzo" but requires 4x CPU to compress and 2x
  * CPU to decompress, comparing to "lzo".
@@ -236,7 +236,7 @@ public final class HFile {
     // The below three methods take Writables. We'd like to undo Writables but undoing the below
     // would be pretty painful. Could take a byte [] or a Message but we want to be backward
     // compatible around hfiles so would need to map between Message and Writable or byte [] and
-    // current Writable serialization. This would be a bit of work to little gain. Thats my
+    // current Writable serialization. This would be a bit of work to little gain. That's my
     // thinking at moment. St.Ack 20121129
 
     void appendMetaBlock(String bloomFilterMetaKey, Writable metaWriter);
@@ -489,7 +489,7 @@ public final class HFile {
    * HBASE-6635.
    * @param context   Reader context info
    * @param fileInfo  HFile info
-   * @param cacheConf Cache configuation values, cannot be null.
+   * @param cacheConf Cache configuration values, cannot be null.
    * @param conf      Configuration
    * @return an appropriate instance of HFileReader
    * @throws IOException If file is invalid, will throw CorruptHFileException flavored IOException

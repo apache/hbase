@@ -148,7 +148,7 @@ public class HStore
 
   // HBASE-24428 : Update compaction priority for recently split daughter regions
   // so as to prioritize their compaction.
-  // Any compaction candidate with higher priority than compaction of newly split daugher regions
+  // Any compaction candidate with higher priority than compaction of newly split daughter regions
   // should have priority value < (Integer.MIN_VALUE + 1000)
   private static final int SPLIT_REGION_COMPACTION_PRIORITY = Integer.MIN_VALUE + 1000;
 
@@ -1540,7 +1540,7 @@ public class HStore
         request.setPriority(compactionPriority);
 
         if (request.isAfterSplit()) {
-          // If the store belongs to recently splitted daughter regions, better we consider
+          // If the store belongs to recently split daughter regions, better we consider
           // them with the higher priority in the compaction queue.
           // Override priority if it is lower (higher int value) than
           // SPLIT_REGION_COMPACTION_PRIORITY

@@ -138,7 +138,7 @@ public class TestReplicationMarker {
     Connection connection2 = utility2.getMiniHBaseCluster().getRegionServer(0).getConnection();
     // Sleep for 5 more seconds to get marker rows with new wal name.
     Thread.sleep(5000);
-    // Wait for cluster 2 to have atleast 8 tracker rows from cluster1.
+    // Wait for cluster 2 to have at least 8 tracker rows from cluster1.
     utility2.waitFor(5000, () -> getTableCount(connection2) >= 8);
     // Get replication marker rows from cluster2
     List<ReplicationSinkTrackerRow> list = getRows(connection2);

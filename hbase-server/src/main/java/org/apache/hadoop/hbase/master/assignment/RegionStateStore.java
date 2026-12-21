@@ -289,7 +289,7 @@ public class RegionStateStore {
     }
     FutureUtils.addListener(future, (r, e) -> {
       if (e != null) {
-        // TODO: Revist!!!! Means that if a server is loaded, then we will abort our host!
+        // TODO: Revisit!!!! Means that if a server is loaded, then we will abort our host!
         // In tests we abort the Master!
         String msg = String.format("FAILED persisting region=%s state=%s",
           regionInfo.getShortNameToLog(), state);

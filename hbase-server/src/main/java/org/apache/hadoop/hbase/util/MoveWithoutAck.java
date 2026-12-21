@@ -27,7 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Move Regions without Acknowledging.Usefule in case of RS shutdown as we might want to shut the RS
+ * Move Regions without Acknowledging.Useful in case of RS shutdown as we might want to shut the RS
  * down anyways and not abort on a stuck region. Improves movement performance
  */
 @InterfaceAudience.Private

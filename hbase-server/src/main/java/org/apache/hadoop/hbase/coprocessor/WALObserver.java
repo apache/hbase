@@ -56,7 +56,7 @@ import org.apache.yetus.audience.InterfaceStability;
 @InterfaceStability.Evolving
 public interface WALObserver {
   /**
-   * Called before a {@link WALEdit} is writen to WAL.
+   * Called before a {@link WALEdit} is written to WAL.
    * <p>
    * The method is marked as deprecated in 2.0.0, but later we abstracted the WALKey interface for
    * coprocessors, now it is OK to expose this to coprocessor users, so we revert the deprecation.
@@ -71,7 +71,7 @@ public interface WALObserver {
   }
 
   /**
-   * Called after a {@link WALEdit} is writen to WAL.
+   * Called after a {@link WALEdit} is written to WAL.
    * <p>
    * The method is marked as deprecated in 2.0.0, but later we abstracted the WALKey interface for
    * coprocessors, now it is OK to expose this to coprocessor users, so we revert the deprecation.

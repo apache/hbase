@@ -684,7 +684,7 @@ public class FSTableDescriptors implements TableDescriptors {
 
   /**
    * Create a new TableDescriptor in HDFS in the specified table directory. Happens when we create a
-   * new table snapshoting. Does not enforce read-only. That is for caller to determine.
+   * new table snapshotting. Does not enforce read-only. That is for caller to determine.
    * @param fs            Filesystem to use.
    * @param tableDir      table directory under which we should write the file
    * @param htd           description of the table to write

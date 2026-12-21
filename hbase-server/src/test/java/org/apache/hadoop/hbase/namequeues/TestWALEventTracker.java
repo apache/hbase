@@ -108,7 +108,7 @@ public class TestWALEventTracker {
     TEST_UTIL.waitFor(5000, () -> getTableCount(connection) >= 3);
     List<WALEventTrackerPayload> walEventsList = getRows(hostName, connection);
 
-    // There should be atleast 2 events for wal1Name, with ROLLING and ROLLED state. Most of the
+    // There should be at least 2 events for wal1Name, with ROLLING and ROLLED state. Most of the
     // time we will lose ACTIVE event for the first wal creates since hmaster will take some time
     // to create hbase:waleventtracker table and by that time RS will already create the first wal
     // and will try to persist it.

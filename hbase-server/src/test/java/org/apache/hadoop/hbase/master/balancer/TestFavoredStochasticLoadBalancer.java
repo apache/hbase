@@ -247,7 +247,7 @@ public class TestFavoredStochasticLoadBalancer extends BalancerTestBase {
     TEST_UTIL.waitTableAvailable(tableName);
 
     final RegionInfo region = admin.getRegions(tableName).get(0);
-    LOG.info("Region thats supposed to be in transition: " + region);
+    LOG.info("Region that's supposed to be in transition: " + region);
     FavoredNodesManager fnm = master.getFavoredNodesManager();
     List<ServerName> currentFN = fnm.getFavoredNodes(region);
     assertNotNull(currentFN);

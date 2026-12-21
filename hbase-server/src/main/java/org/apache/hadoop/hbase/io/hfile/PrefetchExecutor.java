@@ -44,7 +44,7 @@ import org.slf4j.LoggerFactory;
 public final class PrefetchExecutor {
 
   private static final Logger LOG = LoggerFactory.getLogger(PrefetchExecutor.class);
-  /** Wait time in miliseconds before executing prefetch */
+  /** Wait time in milliseconds before executing prefetch */
   public static final String PREFETCH_DELAY = "hbase.hfile.prefetch.delay";
   public static final String PREFETCH_DELAY_VARIATION = "hbase.hfile.prefetch.delay.variation";
   public static final float PREFETCH_DELAY_VARIATION_DEFAULT_VALUE = 0.2f;

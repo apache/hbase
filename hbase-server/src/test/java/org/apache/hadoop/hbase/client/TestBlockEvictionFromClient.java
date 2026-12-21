@@ -299,7 +299,7 @@ public class TestBlockEvictionFromClient {
       for (ScanThread thread : scanThreads) {
         thread.join();
       }
-      LOG.info("Scans should have returned the bloks");
+      LOG.info("Scans should have returned the blocks");
       // Check with either true or false
       CustomInnerRegionObserver.waitForGets.set(false);
       // The scan should also have released the blocks by now
@@ -362,7 +362,7 @@ public class TestBlockEvictionFromClient {
       // giving some time for the block to be decremented
       checkForBlockEviction(cache, true, false);
       getLatch.countDown();
-      LOG.info("Gets should have returned the bloks");
+      LOG.info("Gets should have returned the blocks");
     } finally {
       if (table != null) {
         table.close();
@@ -451,7 +451,7 @@ public class TestBlockEvictionFromClient {
       // giving some time for the block to be decremented
       checkForBlockEviction(cache, true, false);
       getLatch.countDown();
-      LOG.info("Gets should have returned the bloks");
+      LOG.info("Gets should have returned the blocks");
     } finally {
       if (table != null) {
         table.close();
@@ -545,7 +545,7 @@ public class TestBlockEvictionFromClient {
       // giving some time for the block to be decremented
       checkForBlockEviction(cache, true, false);
       getLatch.countDown();
-      LOG.info("Gets should have returned the bloks");
+      LOG.info("Gets should have returned the blocks");
     } finally {
       if (table != null) {
         table.close();
@@ -688,7 +688,7 @@ public class TestBlockEvictionFromClient {
       // giving some time for the block to be decremented
       iterateBlockCache(cache, iterator);
       getLatch.countDown();
-      LOG.info("Gets should have returned the bloks");
+      LOG.info("Gets should have returned the blocks");
     } finally {
       if (table != null) {
         table.close();

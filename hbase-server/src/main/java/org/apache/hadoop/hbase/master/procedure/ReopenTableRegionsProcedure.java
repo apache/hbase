@@ -405,7 +405,7 @@ public class ReopenTableRegionsProcedure
       .setTableName(ProtobufUtil.toProtoTableName(tableName));
     regions.stream().map(ProtobufUtil::toRegionLocation).forEachOrdered(builder::addRegion);
     if (CollectionUtils.isNotEmpty(regionNames)) {
-      // As of this writing, wrapping this statement withing if condition is only required
+      // As of this writing, wrapping this statement within if condition is only required
       // for backward compatibility as we used to have 'regionNames' as null for cases
       // where all regions of given table should be reopened. Now, we have kept emptyList()
       // for 'regionNames' to indicate all regions of given table should be reopened unless

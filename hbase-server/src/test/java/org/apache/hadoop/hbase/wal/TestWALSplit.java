@@ -158,7 +158,7 @@ public class TestWALSplit {
     conf.setClass(FSHLogProvider.WRITER_IMPL, InstrumentedLogWriter.class, Writer.class);
     // This is how you turn off shortcircuit read currently. TODO: Fix. Should read config.
     System.setProperty("hbase.tests.use.shortcircuit.reads", "false");
-    // Create fake maping user to group and set it to the conf.
+    // Create fake mapping user to group and set it to the conf.
     Map<String, String[]> u2g_map = new HashMap<>(2);
     ROBBER = User.getCurrent().getName() + "-robber";
     ZOMBIE = User.getCurrent().getName() + "-zombie";
@@ -324,7 +324,7 @@ public class TestWALSplit {
           // Update counter so has all edits written so far.
           editsCount.addAndGet(numOfWriters * ENTRIES);
           loop(writer);
-          // If we've been interruped, then things should have shifted out from under us.
+          // If we've been interrupted, then things should have shifted out from under us.
           // closing should error
           try {
             writer.close();
@@ -1249,7 +1249,7 @@ public class TestWALSplit {
       logSplitter.splitWAL(logfiles[0], null);
     } catch (IOException e) {
       LOG.info(e.toString(), e);
-      fail("Throws IOException when spliting "
+      fail("Throws IOException when splitting "
         + "log, it is most likely because writing file does not "
         + "exist which is caused by concurrent replayRecoveredEditsIfAny()");
     }

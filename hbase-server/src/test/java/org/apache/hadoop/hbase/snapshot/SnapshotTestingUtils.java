@@ -332,7 +332,7 @@ public final class SnapshotTestingUtils {
    * @param fs       FileSystem where the table lives
    * @param tableDir directory of the table
    * @return array of the current HFiles in the table (could be a zero-length array)
-   * @throws IOException on unexecpted error reading the FS
+   * @throws IOException on unexpected error reading the FS
    */
   public static ArrayList<String> listHFileNames(final FileSystem fs, final Path tableDir)
     throws IOException {
@@ -398,7 +398,7 @@ public final class SnapshotTestingUtils {
    * @param util         {@link HBaseTestingUtil}
    * @param snapshotName name of the snapshot to corrupt
    * @return array of the corrupted HFiles
-   * @throws IOException on unexecpted error reading the FS
+   * @throws IOException on unexpected error reading the FS
    */
   public static ArrayList corruptSnapshot(final HBaseTestingUtil util, final String snapshotName)
     throws IOException {
@@ -544,7 +544,7 @@ public final class SnapshotTestingUtils {
 
       /**
        * Corrupt one region-manifest file
-       * @throws IOException on unexecpted error from the FS
+       * @throws IOException on unexpected error from the FS
        */
       public void corruptOneRegionManifest() throws IOException {
         FileStatus[] manifestFiles = CommonFSUtils.listStatus(fs, snapshotDir, new PathFilter() {
@@ -577,7 +577,7 @@ public final class SnapshotTestingUtils {
 
       /**
        * Corrupt data-manifest file
-       * @throws IOException on unexecpted error from the FS
+       * @throws IOException on unexpected error from the FS
        */
       public void corruptDataManifest() throws IOException {
         FileStatus[] manifestFiles = CommonFSUtils.listStatus(fs, snapshotDir, new PathFilter() {

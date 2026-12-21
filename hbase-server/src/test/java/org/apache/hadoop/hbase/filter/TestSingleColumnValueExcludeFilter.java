@@ -77,7 +77,7 @@ public class TestSingleColumnValueExcludeFilter {
     // INCLUDE expected because test column has not yet passed
     c = new KeyValue(ROW, COLUMN_FAMILY, COLUMN_QUALIFIER_2, VAL_1);
     assertTrue(filter.filterCell(c) == Filter.ReturnCode.INCLUDE, "otherColumn");
-    // Test column will pass (wont match), expect NEXT_ROW
+    // Test column will pass (won't match), expect NEXT_ROW
     c = new KeyValue(ROW, COLUMN_FAMILY, COLUMN_QUALIFIER, VAL_2);
     assertTrue(filter.filterCell(c) == Filter.ReturnCode.NEXT_ROW, "testedMismatch");
     // After a mismatch (at least with LatestVersionOnly), subsequent columns are EXCLUDE

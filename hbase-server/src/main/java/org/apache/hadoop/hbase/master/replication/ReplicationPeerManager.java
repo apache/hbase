@@ -269,7 +269,7 @@ public class ReplicationPeerManager implements ConfigurationObserver {
     return desc;
   }
 
-  /** Returns the old desciption of the peer */
+  /** Returns the old description of the peer */
   ReplicationPeerDescription preTransitPeerSyncReplicationState(String peerId,
     SyncReplicationState state) throws DoNotRetryIOException {
     ReplicationPeerDescription desc = checkPeerExists(peerId);
@@ -697,7 +697,7 @@ public class ReplicationPeerManager implements ConfigurationObserver {
         // the replicated wal position to zk, if we delete the replication queue zk node, rs
         // will crash. See HBASE-29169 for more details.
         // In MigrateReplicationQueueFromZkToTableProcedure, finally we will call a deleteAllData on
-        // the old replication queue storage, to make sure that we will delete the the queue data
+        // the old replication queue storage, to make sure that we will delete the queue data
         // for this peer and also the peer info in replication peer storage
         LOG.info("Found old region replica replication peer '{}', skip loading it", peerId);
         continue;

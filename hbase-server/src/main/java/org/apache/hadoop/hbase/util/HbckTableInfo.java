@@ -257,7 +257,7 @@ public class HbckTableInfo {
 
     /**
      * This is a special case hole -- when the first region of a table is missing from META, HBase
-     * doesn't acknowledge the existance of the table.
+     * doesn't acknowledge the existence of the table.
      */
     @Override
     public void handleRegionStartKeyNotEmpty(HbckRegionInfo next) throws IOException {
@@ -588,7 +588,7 @@ public class HbckTableInfo {
    */
   public boolean checkRegionChain(TableIntegrityErrorHandler handler) throws IOException {
     // When table is disabled no need to check for the region chain. Some of the regions
-    // accidently if deployed, this below code might report some issues like missing start
+    // accidentally if deployed, this below code might report some issues like missing start
     // or end regions or region hole in chain and may try to fix which is unwanted.
     if (hbck.isTableDisabled(this.tableName)) {
       return true;

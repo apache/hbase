@@ -68,7 +68,7 @@ public class TestCISleep extends AbstractTestCITimeout {
       SleepAndFailFirstTime.ct.set(0);
       try (Table table = conn.getTableBuilder(tableName, null).setOperationTimeout(6000).build()) {
         // Will fail this time. After sleep, there are not enough time for second retry
-        // Beacuse 2s + 3s + 2s > 6s
+        // Because 2s + 3s + 2s > 6s
         table.get(new Get(FAM_NAM));
         fail("We expect an exception here");
       } catch (RetriesExhaustedException e) {

@@ -643,24 +643,24 @@ public abstract class VisibilityLabelsTestBase {
     Admin admin = TEST_UTIL.getAdmin();
     try {
       admin.disableTable(LABELS_TABLE_NAME);
-      fail("Lables table should not get disabled by user.");
+      fail("Labels table should not get disabled by user.");
     } catch (Exception e) {
     }
     try {
       admin.deleteTable(LABELS_TABLE_NAME);
-      fail("Lables table should not get disabled by user.");
+      fail("Labels table should not get disabled by user.");
     } catch (Exception e) {
     }
     try {
       ColumnFamilyDescriptor columnFamilyDescriptor =
         ColumnFamilyDescriptorBuilder.newBuilder(Bytes.toBytes("testFamily")).build();
       admin.addColumnFamily(LABELS_TABLE_NAME, columnFamilyDescriptor);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
       admin.deleteColumnFamily(LABELS_TABLE_NAME, VisibilityConstants.LABELS_TABLE_FAMILY);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
@@ -668,7 +668,7 @@ public abstract class VisibilityLabelsTestBase {
         ColumnFamilyDescriptorBuilder.newBuilder(VisibilityConstants.LABELS_TABLE_FAMILY)
           .setBloomFilterType(BloomType.ROWCOL).build();
       admin.modifyColumnFamily(LABELS_TABLE_NAME, familyDescriptor);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
@@ -681,7 +681,7 @@ public abstract class VisibilityLabelsTestBase {
         ColumnFamilyDescriptorBuilder.newBuilder(Bytes.toBytes("f2")).build();
       tableDescriptorBuilder.setColumnFamily(columnFamilyDescriptor);
       admin.modifyTable(tableDescriptorBuilder.build());
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
   }

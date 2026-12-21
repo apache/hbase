@@ -98,7 +98,7 @@ public class NanoTimer {
   }
 
   /**
-   * A utility method to format a time duration in nano seconds into a human understandable stirng.
+   * A utility method to format a time duration in nano seconds into a human understandable string.
    * Time duration in nano seconds.
    * @return String representation.
    */

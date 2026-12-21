@@ -249,8 +249,7 @@ public interface ReplicationEndpoint extends ReplicationPeerConfigListener {
   void awaitRunning();
 
   /**
-   * Waits for the {@link ReplicationEndpoint} to to be up and running for no more than the given
-   * time.
+   * Waits for the {@link ReplicationEndpoint} to be up and running for no more than the given time.
    * @param timeout the maximum time to wait
    * @param unit    the time unit of the timeout argument
    * @throws TimeoutException      if the service has not reached the given state within the

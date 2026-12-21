@@ -416,7 +416,7 @@ public class TestStoreScanner {
         continue;
       }
       // Should be four results of column 1 (though there are 5 rows in the CELL_GRID -- the
-      // TWO_POINT_TWO row does not have a a column ONE.
+      // TWO_POINT_TWO row does not have a column ONE.
       assertEquals(4, results.size());
       // We should have gone the optimize route 5 times totally... an INCLUDE for the four cells
       // in the row plus the DONE on the end.
@@ -438,7 +438,7 @@ public class TestStoreScanner {
         continue;
       }
       // Should be four results of column 1 (though there are 5 rows in the CELL_GRID -- the
-      // TWO_POINT_TWO row does not have a a column ONE.
+      // TWO_POINT_TWO row does not have a column ONE.
       assertEquals(5, results.size());
       // We should have gone the optimize route 6 times totally... an INCLUDE for the five cells
       // in the row plus the DONE on the end.
@@ -463,7 +463,7 @@ public class TestStoreScanner {
         continue;
       }
       // Should be four results of column 1 (though there are 5 rows in the CELL_GRID -- the
-      // TWO_POINT_TWO row does not have a a column ONE.
+      // TWO_POINT_TWO row does not have a column ONE.
       assertEquals(4, results.size());
       for (Cell cell : results) {
         assertTrue(Bytes.equals(ONE, 0, ONE.length, cell.getQualifierArray(),
@@ -621,7 +621,7 @@ public class TestStoreScanner {
   /*
    * Test test shows exactly how the matcher's return codes confuses the StoreScanner and prevent it
    * from doing the right thing. Seeking once, then nexting twice should return R1, then R2, but in
-   * this case it doesnt. TODO this comment makes no sense above. Appears to do the right thing.
+   * this case it doesn't. TODO this comment makes no sense above. Appears to do the right thing.
    */
   @Test
   public void testWontNextToNext() throws IOException {

@@ -340,7 +340,7 @@ public class AccessChecker {
     if (namespace != null && !namespace.isEmpty()) {
       requireNamespacePermission(user, reason, namespace, null, Action.ADMIN, Action.CREATE);
     } else if (tableName != null || (regionInfos != null && regionInfos.length > 0)) {
-      // So, either a table or regions op. If latter, check perms ons table.
+      // So, either a table or regions op. If latter, check perms on table.
       TableName tn = tableName != null ? tableName : regionInfos[0].getTable();
       requireTablePermission(user, reason, tn, null, null, Action.ADMIN, Action.CREATE);
     } else {

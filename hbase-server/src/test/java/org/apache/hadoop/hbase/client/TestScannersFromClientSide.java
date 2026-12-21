@@ -117,7 +117,7 @@ public class TestScannersFromClientSide extends FromClientSideTestBase {
       put.add(kv);
       ht.put(put);
 
-      // delete upto ts: 3
+      // delete up to ts: 3
       delete = new Delete(ROW);
       delete.addFamily(FAMILY, 3);
       ht.delete(delete);

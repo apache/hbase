@@ -592,7 +592,7 @@ public class TestHRegionConcurrency {
 
   /**
    * Writes very wide records and gets the latest row every time.. Flushes and compacts the region
-   * aggressivly to catch issues. by flush / scan / compaction when joining threads
+   * aggressively to catch issues. by flush / scan / compaction when joining threads
    */
   @Test
   public void testWritesWhileGetting() throws Exception {

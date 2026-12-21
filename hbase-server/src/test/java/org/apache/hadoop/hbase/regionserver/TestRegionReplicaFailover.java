@@ -325,7 +325,7 @@ public class TestRegionReplicaFailover {
         ColumnFamilyDescriptorBuilder.DEFAULT_KEEP_DELETED)
       .setRegionReplication(regionReplication).build();
 
-    // dont care about splits themselves too much
+    // don't care about splits themselves too much
     byte[] startKey = Bytes.toBytes("aaa");
     byte[] endKey = Bytes.toBytes("zzz");
     byte[][] splits = HTU.getRegionSplitStartKeys(startKey, endKey, numRegions);

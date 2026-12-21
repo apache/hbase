@@ -68,7 +68,7 @@ public final class CompactionThroughputControllerFactory {
   }
 
   /**
-   * Resolve deprecated class name to keep backward compatibiliy
+   * Resolve deprecated class name to keep backward compatibility
    * @param oldName old name of the class
    * @return the new name if there is any
    */

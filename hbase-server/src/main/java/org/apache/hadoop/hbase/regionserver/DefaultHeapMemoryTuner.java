@@ -56,7 +56,7 @@ import org.slf4j.LoggerFactory;
  * We maintain a parameter <i>decayingAvgTunerStepSize</i> which is sum of past tuner steps with
  * sign(positive for increase in memstore and negative for increase in block cache). But rather than
  * simple sum it is calculated by giving more priority to the recent tuning steps. When last few
- * tuner steps were NETURAL then we assume we are restarting the tuning process and step size is
+ * tuner steps were NEUTRAL then we assume we are restarting the tuning process and step size is
  * updated to maximum allowed size which can be specified in config by
  * <i>hbase.regionserver.heapmemory.autotuner.step.max</i>. If in a particular tuning operation the
  * step direction is opposite to what indicated by <i>decayingTunerStepSizeSum</i> we decrease the
@@ -321,7 +321,7 @@ class DefaultHeapMemoryTuner implements HeapMemoryTuner {
         // are likely to occur with probability 56%, 22%, 22% respectively. Hence there is at
         // least ~10% probability that we will not fall in NEUTRAL step.
         // This optimization solution is feedback based and we revert when we
-        // dont find our steps helpful. Hence we want to do tuning only when we have clear
+        // don't find our steps helpful. Hence we want to do tuning only when we have clear
         // indications because too many unnecessary tuning may affect the performance of cluster.
         if (
           (double) cacheMissCount
