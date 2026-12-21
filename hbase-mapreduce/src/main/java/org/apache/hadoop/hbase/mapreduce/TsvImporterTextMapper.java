@@ -38,7 +38,7 @@ public class TsvImporterTextMapper
   extends Mapper<LongWritable, Text, ImmutableBytesWritable, Text> {
   private static final Logger LOG = LoggerFactory.getLogger(TsvImporterTextMapper.class);
 
-  /** Column seperator */
+  /** Column separator */
   private String separator;
 
   /** Should skip bad lines */

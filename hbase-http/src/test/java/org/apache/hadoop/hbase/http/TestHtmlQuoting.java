@@ -84,7 +84,7 @@ public class TestHtmlQuoting {
     assertEquals("a&lt;b", quoter.getParameter("x"), "Test simple param quoting");
 
     Mockito.doReturn(null).when(mockReq).getParameter("x");
-    assertEquals(null, quoter.getParameter("x"), "Test that missing parameters dont cause NPE");
+    assertEquals(null, quoter.getParameter("x"), "Test that missing parameters don't cause NPE");
 
     Mockito.doReturn(new String[] { "a<b", "b" }).when(mockReq).getParameterValues("x");
     assertArrayEquals(new String[] { "a&lt;b", "b" }, quoter.getParameterValues("x"),
@@ -92,6 +92,6 @@ public class TestHtmlQuoting {
 
     Mockito.doReturn(null).when(mockReq).getParameterValues("x");
     assertNull(quoter.getParameterValues("x"),
-      "Test that missing parameters dont cause NPE for array");
+      "Test that missing parameters don't cause NPE for array");
   }
 }

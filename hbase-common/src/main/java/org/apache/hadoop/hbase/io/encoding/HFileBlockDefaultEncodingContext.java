@@ -73,7 +73,7 @@ public class HFileBlockDefaultEncodingContext implements HFileBlockEncodingConte
   private EncodingState encoderState;
 
   /**
-   * @param conf        configuraton
+   * @param conf        configuration
    * @param encoding    encoding used
    * @param headerBytes dummy header bytes
    * @param fileContext HFile meta data

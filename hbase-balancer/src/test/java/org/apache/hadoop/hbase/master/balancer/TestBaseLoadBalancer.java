@@ -374,7 +374,7 @@ public class TestBaseLoadBalancer extends BalancerTestBase {
    * Must meet the following conditions:
    * <ul>
    * <li>Every input region has an assignment, and to an online server
-   * <li>If a region had an existing assignment to a server with the same address a a currently
+   * <li>If a region had an existing assignment to a server with the same address as a currently
    * online server, it will be assigned to it
    * </ul>
    */
@@ -402,7 +402,7 @@ public class TestBaseLoadBalancer extends BalancerTestBase {
       for (RegionInfo r : a.getValue()) {
         ServerName address = existing.get(r);
         if (address != null && onlineHostNames.contains(address.getHostname())) {
-          // this region was prevously assigned somewhere, and that
+          // this region was previously assigned somewhere, and that
           // host is still around, then it should be re-assigned on the
           // same host
           assertEquals(address.getHostname(), assignedTo.getHostname());

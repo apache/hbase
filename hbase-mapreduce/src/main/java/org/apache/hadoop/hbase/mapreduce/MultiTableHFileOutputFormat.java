@@ -69,7 +69,7 @@ public class MultiTableHFileOutputFormat extends HFileOutputFormat2 {
   /**
    * Analogous to
    * {@link HFileOutputFormat2#configureIncrementalLoad(Job, TableDescriptor, RegionLocator)}, this
-   * function will configure the requisite number of reducers to write HFiles for multple tables
+   * function will configure the requisite number of reducers to write HFiles for multiple tables
    * simultaneously
    * @param job                   See {@link org.apache.hadoop.mapreduce.Job}
    * @param multiTableDescriptors Table descriptor and region locator pairs

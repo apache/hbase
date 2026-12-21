@@ -43,7 +43,7 @@ public class TestByteBufferListOutputStream {
     byte[] b = Bytes.toBytes("row123");// 6 bytes
     bbos.write(b);
     assertEquals(2, bbos.allBufs.size());
-    // Just use the 3rd BB from pool so that pabos, on request, wont get one
+    // Just use the 3rd BB from pool so that pabos, on request, won't get one
     ByteBuff bb1 = alloc.allocateOneBuffer();
     ByteBuffer bb = ByteBuffer.wrap(Bytes.toBytes("row123_cf1_q1"));// 13 bytes
     bbos.write(bb, 0, bb.capacity());

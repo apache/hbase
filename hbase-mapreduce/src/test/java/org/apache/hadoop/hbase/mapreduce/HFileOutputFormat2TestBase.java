@@ -98,7 +98,7 @@ public abstract class HFileOutputFormat2TestBase {
       byte valBytes[] = new byte[valLength];
 
       int taskId = context.getTaskAttemptID().getTaskID().getId();
-      assert taskId < Byte.MAX_VALUE : "Unit tests dont support > 127 tasks!";
+      assert taskId < Byte.MAX_VALUE : "Unit tests don't support > 127 tasks!";
       byte[] key;
       for (int j = 0; j < tables.length; ++j) {
         for (int i = 0; i < ROWSPERSPLIT; i++) {
@@ -162,7 +162,7 @@ public abstract class HFileOutputFormat2TestBase {
       byte valBytes[] = new byte[valLength];
 
       int taskId = context.getTaskAttemptID().getTaskID().getId();
-      assert taskId < Byte.MAX_VALUE : "Unit tests dont support > 127 tasks!";
+      assert taskId < Byte.MAX_VALUE : "Unit tests don't support > 127 tasks!";
 
       byte[] key;
       for (int j = 0; j < tables.length; ++j) {

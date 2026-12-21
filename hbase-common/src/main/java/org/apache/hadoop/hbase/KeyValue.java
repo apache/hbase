@@ -1439,7 +1439,7 @@ public class KeyValue implements ExtendedCell, Cloneable {
   /**
    * Find index of passed delimiter walking from start of buffer forwards.
    * @param b         the kv serialized byte[] to process
-   * @param delimiter input delimeter to fetch index from start
+   * @param delimiter input delimiter to fetch index from start
    * @return Index of delimiter having started from start of <code>b</code> moving rightward.
    */
   public static int getDelimiter(final byte[] b, int offset, final int length,
@@ -1462,7 +1462,7 @@ public class KeyValue implements ExtendedCell, Cloneable {
    * @param b         the kv serialized byte[] to process
    * @param offset    the offset in the byte[]
    * @param length    the length in the byte[]
-   * @param delimiter input delimeter to fetch index from end
+   * @param delimiter input delimiter to fetch index from end
    * @return Index of delimiter
    */
   public static int getDelimiterInReverse(final byte[] b, final int offset, final int length,

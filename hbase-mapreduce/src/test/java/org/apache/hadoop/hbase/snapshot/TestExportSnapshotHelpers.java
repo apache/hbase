@@ -42,7 +42,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.SnapshotProtos.Snapshot
 public class TestExportSnapshotHelpers {
 
   /**
-   * Verfy the result of getBalanceSplits() method. The result are groups of files, used as input
+   * Verify the result of getBalanceSplits() method. The result are groups of files, used as input
    * list for the "export" mappers. All the groups should have similar amount of data. The input
    * list is a pair of file path and length. The getBalanceSplits() function sort it by length, and
    * assign to each group a file, going back and forth through the groups.

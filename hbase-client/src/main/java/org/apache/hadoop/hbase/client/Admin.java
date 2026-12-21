@@ -2414,7 +2414,7 @@ public interface Admin extends Abortable, Closeable {
 
   /**
    * Switch the exceed throttle quota. If enabled, user/table/namespace throttle quota can be
-   * exceeded if region server has availble quota.
+   * exceeded if region server has available quota.
    * @param enable Set to <code>true</code> to enable, <code>false</code> to disable.
    * @return Previous exceed throttle enabled value
    * @throws IOException if a remote or network exception occurs

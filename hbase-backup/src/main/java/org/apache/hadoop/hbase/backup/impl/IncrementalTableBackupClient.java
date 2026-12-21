@@ -435,7 +435,7 @@ public class IncrementalTableBackupClient extends TableBackupClient {
       LOG.debug("Incremental copy HFiles is starting. dest={}", backupDest);
       // set overall backup phase: incremental_copy
       backupInfo.setPhase(BackupPhase.INCREMENTAL_COPY);
-      // get incremental backup file list and prepare parms for DistCp
+      // get incremental backup file list and prepare params for DistCp
       String[] strArr = new String[files.length + 1];
       System.arraycopy(files, 0, strArr, 0, files.length);
       strArr[strArr.length - 1] = backupDest;

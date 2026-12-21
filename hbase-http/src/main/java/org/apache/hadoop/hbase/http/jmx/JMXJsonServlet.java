@@ -84,8 +84,8 @@ import org.apache.hbase.thirdparty.com.google.common.base.Splitter;
  * BAD REQUEST http response code will be returned.
  * </p>
  * <p>
- * If a resouce such as a mbean or attribute can not be found, a 404 SC_NOT_FOUND http response code
- * will be returned.
+ * If a resource such as a mbean or attribute can not be found, a 404 SC_NOT_FOUND http response
+ * code will be returned.
  * </p>
  * <p>
  * The return format is JSON and in the form
@@ -104,14 +104,14 @@ import org.apache.hbase.thirdparty.com.google.common.base.Splitter;
  *  </code>
  * </pre>
  * <p>
- * The servlet attempts to convert the the JMXBeans into JSON. Each bean's attributes will be
- * converted to a JSON object member. If the attribute is a boolean, a number, a string, or an array
- * it will be converted to the JSON equivalent. If the value is a {@link CompositeData} then it will
- * be converted to a JSON object with the keys as the name of the JSON member and the value is
+ * The servlet attempts to convert the JMXBeans into JSON. Each bean's attributes will be converted
+ * to a JSON object member. If the attribute is a boolean, a number, a string, or an array it will
+ * be converted to the JSON equivalent. If the value is a {@link CompositeData} then it will be
+ * converted to a JSON object with the keys as the name of the JSON member and the value is
  * converted following these same rules. If the value is a {@link TabularData} then it will be
  * converted to an array of the {@link CompositeData} elements that it contains. All other objects
  * will be converted to a string and output as such. The bean's name and modelerType will be
- * returned for all beans. Optional paramater "callback" should be used to deliver JSONP response.
+ * returned for all beans. Optional parameter "callback" should be used to deliver JSONP response.
  * </p>
  */
 @InterfaceAudience.Private
@@ -162,7 +162,7 @@ public class JMXJsonServlet extends HttpServlet {
         jsonpcb = checkCallbackName(request.getParameter(CALLBACK_PARAM));
         writer = response.getWriter();
 
-        // "callback" parameter implies JSONP outpout
+        // "callback" parameter implies JSONP output
         if (jsonpcb != null) {
           response.setContentType("application/javascript; charset=utf8");
           writer.write(jsonpcb + "(");

@@ -77,7 +77,7 @@ class IPCUtil {
    */
   public static int write(final OutputStream dos, final Message header, final Message param,
     final ByteBuf cellBlock) throws IOException {
-    // Must calculate total size and write that first so other side can read it all in in one
+    // Must calculate total size and write that first so other side can read it all in one
     // swoop. This is dictated by how the server is currently written. Server needs to change
     // if we are to be able to write without the length prefixing.
     int totalSize = IPCUtil.getTotalSizeWhenWrittenDelimited(header, param);

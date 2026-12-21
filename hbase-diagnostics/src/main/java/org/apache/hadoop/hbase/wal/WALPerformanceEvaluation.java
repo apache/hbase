@@ -112,7 +112,7 @@ public final class WALPerformanceEvaluation extends Configured implements Tool {
   }
 
   /**
-   * Perform WAL.append() of Put object, for the number of iterations requested. Keys and Vaues are
+   * Perform WAL.append() of Put object, for the number of iterations requested. Keys and Values are
    * generated randomly, the number of column families, qualifiers and key/value size is tunable by
    * the user.
    */

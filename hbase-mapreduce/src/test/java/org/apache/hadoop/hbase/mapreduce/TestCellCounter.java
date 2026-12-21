@@ -249,7 +249,7 @@ public class TestCellCounter {
         new FileInputStream(OUTPUT_DIR + File.separator + "part-r-00000");
       String data = IOUtils.toString(inputStream);
       inputStream.close();
-      // nothing should hace been emitted to the reducer
+      // nothing should have been emitted to the reducer
       assertTrue(data.isEmpty());
     } finally {
       FileUtil.fullyDelete(new File(OUTPUT_DIR));

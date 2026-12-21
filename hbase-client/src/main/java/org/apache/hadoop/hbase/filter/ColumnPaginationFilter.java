@@ -69,7 +69,7 @@ public class ColumnPaginationFilter extends FilterBase {
    * Initializes filter with a string/bookmark based offset and limit. The offset is arrived at, by
    * seeking to it using scanner hints. If multiple column families are involved, pagination starts
    * at the first column family which contains @columnOffset. Columns are then retrieved
-   * sequentially upto @limit number of columns which maybe spread across multiple column families,
+   * sequentially up to @limit number of columns which maybe spread across multiple column families,
    * depending on how the scan is setup.
    * @param limit        Max number of columns to return.
    * @param columnOffset The string/bookmark offset on where to start pagination.

@@ -641,7 +641,7 @@ public class TestFavoredNodeAssignmentHelper {
     for (ServerName sn : favoredNodes) {
       racks.add(rackManager.getRack(sn));
     }
-    assertTrue(racks.size() >= 2, "FN should be spread atleast across 2 racks");
+    assertTrue(racks.size() >= 2, "FN should be spread at least across 2 racks");
   }
 
   private void checkFNRacks(List<ServerName> fnList) {
@@ -650,6 +650,6 @@ public class TestFavoredNodeAssignmentHelper {
     for (ServerName sn : favoredNodes) {
       racks.add(rackManager.getRack(sn));
     }
-    assertTrue(racks.size() >= 2, "FN should be spread atleast across 2 racks");
+    assertTrue(racks.size() >= 2, "FN should be spread at least across 2 racks");
   }
 }

@@ -793,7 +793,7 @@ public class TestThriftConnection {
         }
       }
       assertTrue(found);
-      // modify namesapce
+      // modify namespace
       namespaceDescriptor.setConfiguration("kye3", "value3");
       admin.modifyNamespace(namespaceDescriptor);
       // get namespace

@@ -84,7 +84,7 @@ EOF
 
           # New form of the command, a cell ACL update
           #    table_name in args[0], a string
-          #    a Hash mapping users (or groups) to permisisons in args[1]
+          #    a Hash mapping users (or groups) to permissions in args[1]
           #    a Hash argument suitable for passing to Table#_get_scanner in args[2]
           # Useful for feature testing and debugging.
 

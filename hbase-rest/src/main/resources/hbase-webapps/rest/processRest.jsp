@@ -162,7 +162,7 @@ if(mp.getName().contains("Cache")) continue;%>
   </div>
   <table class="table table-striped" width="90%" >
     <tr>
-        <th>Commited</th>
+        <th>Committed</th>
         <th>Init</th>
         <th>Max</th>
         <th>Used</th>

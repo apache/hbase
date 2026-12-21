@@ -120,7 +120,7 @@ public abstract class StateMachineProcedure<TEnvironment, TState> extends Proced
   }
 
   /**
-   * By default, the executor will try ro run all the steps of the procedure start to finish. Return
+   * By default, the executor will try to run all the steps of the procedure start to finish. Return
    * true to make the executor yield between execution steps to give other procedures time to run
    * their steps.
    * @param state the state we are going to execute next.

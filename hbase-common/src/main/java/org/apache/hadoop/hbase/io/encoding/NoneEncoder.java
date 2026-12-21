@@ -37,7 +37,7 @@ public class NoneEncoder {
   }
 
   public int write(ExtendedCell cell) throws IOException {
-    // We write tags seperately because though there is no tag in KV
+    // We write tags separately because though there is no tag in KV
     // if the hfilecontext says include tags we need the tags length to be
     // written
     int size = cell.write(out, false);

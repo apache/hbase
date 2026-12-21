@@ -309,7 +309,7 @@ public class Scan extends Query {
   /**
    * Get versions of columns with the specified timestamp. Note, default maximum versions to return
    * is 1. If your time range spans more than one version and you want all versions returned, up the
-   * number of versions beyond the defaut.
+   * number of versions beyond the default.
    * @param timestamp version timestamp
    * @see #readAllVersions()
    * @see #readVersions(int)

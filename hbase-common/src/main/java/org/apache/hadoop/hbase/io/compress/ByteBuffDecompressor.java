@@ -31,7 +31,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 public interface ByteBuffDecompressor extends Closeable {
 
   /**
-   * Fills the ouput buffer with uncompressed data. Always call
+   * Fills the output buffer with uncompressed data. Always call
    * {@link #canDecompress(ByteBuff, ByteBuff)} first to check if this decompressor can handle your
    * input and output buffers.
    * @return The actual number of bytes of uncompressed data.

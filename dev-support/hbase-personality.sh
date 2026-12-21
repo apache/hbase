@@ -665,7 +665,7 @@ function hadoopcheck_rebuild
     fi
   else
     yetus_info "Setting Hadoop 3 versions to test based on branch-2.6+/master/feature branch rules"
-    # Isn't runnung these tests with the default Hadoop version redundant ?
+    # Isn't running these tests with the default Hadoop version redundant ?
     if [[ "${QUICK_HADOOPCHECK}" == "true" ]]; then
       hbase_hadoop3_versions="3.3.6 3.4.2"
     else
@@ -948,7 +948,7 @@ function spotless_rebuild
 ## @stability    evolving
 ## @param        input filename
 ## @param        output filename
-# Override the default javac_logfilter so that we can do a sort before outputing the WARNING/ERROR.
+# Override the default javac_logfilter so that we can do a sort before outputting the WARNING/ERROR.
 # This is because that the output order of the error prone warnings is not stable, so the diff
 # method will report unexpected errors if we do not sort it. Notice that a simple sort will cause
 # line number being sorted by lexicographical so the output maybe a bit strange to human but it is

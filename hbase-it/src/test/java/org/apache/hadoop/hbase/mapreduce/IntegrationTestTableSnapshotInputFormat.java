@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * An integration test to test {@link TableSnapshotInputFormat} which enables reading directly from
  * snapshot files without going through hbase servers. This test creates a table and loads the table
  * with the rows ranging from 'aaa' to 'zzz', and for each row, sets the columns f1:(null) and
- * f2:(null) to be the the same as the row value.
+ * f2:(null) to be the same as the row value.
  *
  * <pre>
  * aaa, f1: =&gt; aaa
@@ -171,7 +171,7 @@ public class IntegrationTestTableSnapshotInputFormat extends IntegrationTestBase
     return null;
   }
 
-  @Override // Chaos Monkey is not inteded to be run with this test
+  @Override // Chaos Monkey is not intended to be run with this test
   protected Set<String> getColumnFamilies() {
     return null;
   }

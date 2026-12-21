@@ -376,7 +376,7 @@ public class RestoreTool {
     try {
       ArrayList<Path> regionPathList = getRegionList(tableName);
 
-      // should only try to create the table with all region informations, so we could pre-split
+      // should only try to create the table with all region information, so we could pre-split
       // the regions in fine grain
       checkAndCreateTable(conn, newTableName, regionPathList, tableDescriptor, truncateIfExists);
       configureForRestoreJob(isKeepOriginalSplits);

@@ -179,7 +179,7 @@ if [ -z "${HBASE_OPTS}" ] ; then
 fi
 
 add_size_suffix() {
-    # add an 'm' suffix if the argument is missing one, otherwise use whats there
+    # add an 'm' suffix if the argument is missing one, otherwise use what's there
     local val="$1"
     local lastchar=${val: -1}
     if [[ "mMgG" == *$lastchar* ]]; then
@@ -533,7 +533,7 @@ done
 #        add jruby packaged with HBase to CLASSPATH
 # (2) for other commands, do nothing
 
-# check if the commmand needs jruby
+# check if the command needs jruby
 declare -a jruby_cmds=("shell" "org.jruby.Main")
 for cmd in "${jruby_cmds[@]}"; do
   if [[ $cmd == "$COMMAND" ]]; then
