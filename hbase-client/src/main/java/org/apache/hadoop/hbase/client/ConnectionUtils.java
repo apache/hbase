@@ -198,12 +198,20 @@ public final class ConnectionUtils {
     return Bytes.equals(row, EMPTY_END_ROW);
   }
 
+  /**
+   * Resets the controller for a new attempt, translating {@code timeoutNs} into a millisecond call
+   * timeout. Positive values are clamped to at least 1 ms, since the RPC layer treats 0 ms as
+   * infinite, while 0 continues to disable the timeout. Negative values leave the timeout unset so
+   * the RPC client default applies instead.
+   */
   static void resetController(HBaseRpcController controller, long timeoutNs, int priority,
     TableName tableName) {
     controller.reset();
-    if (timeoutNs >= 0) {
+    if (timeoutNs > 0) {
       controller.setCallTimeout(
-        (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(timeoutNs)));
+        (int) Math.max(1, Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(timeoutNs))));
+    } else if (timeoutNs == 0) {
+      controller.setCallTimeout(0);
     }
     controller.setPriority(priority, tableName);
     if (tableName != null) {

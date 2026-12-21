@@ -106,7 +106,9 @@ public class AsyncRegionReplicationRetryingCaller extends AsyncRpcRetryingCaller
     }
     Pair<ReplicateWALEntryRequest, ExtendedCellScanner> pair = ReplicationProtobufUtil
       .buildReplicateWALEntryRequest(entries, replica.getEncodedNameAsBytes(), null, null, null);
-    resetCallTimeout();
+    if (!resetCallTimeout()) {
+      return;
+    }
     controller.setCellScanner(pair.getSecond());
     if (useReplay) {
       stub.replay(controller, pair.getFirst(), r -> onComplete(loc));
