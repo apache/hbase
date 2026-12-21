@@ -403,6 +403,57 @@ public class HFileBlock implements Cacheable {
   }
 
   /**
+   * Validates internal consistency of block header size and checksum fields against
+   * {@code onDiskSizeWithHeader}. Assumes the header's on-disk size was already checked against
+   * {@code onDiskSizeWithHeader}.
+   * @param block                raw block buffer starting at the header
+   * @param onDiskSizeWithHeader total bytes read for the block (header, data, and checksums)
+   * @param checksumSupport      whether the header includes checksum metadata
+   * @param uncompressed         true when neither compression nor encryption is enabled
+   * @return error description for the first mismatch found, or null if consistent
+   */
+  private static String checkHeaderSizeFields(ByteBuff block, int onDiskSizeWithHeader,
+    boolean checksumSupport, boolean uncompressed) {
+    int hdrSize = headerSize(checksumSupport);
+    int onDiskDataSizeWithHeader = onDiskSizeWithHeader;
+    if (checksumSupport) {
+      byte checksumType = block.get(Header.CHECKSUM_TYPE_INDEX);
+      int bytesPerChecksum = block.getInt(Header.BYTES_PER_CHECKSUM_INDEX);
+      onDiskDataSizeWithHeader = block.getInt(Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX);
+      if (
+        bytesPerChecksum < 0
+          || (bytesPerChecksum == 0 && checksumType != ChecksumType.NULL.getCode())
+      ) {
+        return "bytesPerChecksum=" + bytesPerChecksum + " is not valid for checksumType="
+          + checksumType;
+      }
+      if (onDiskDataSizeWithHeader < hdrSize || onDiskDataSizeWithHeader > onDiskSizeWithHeader) {
+        return "onDiskDataSizeWithHeader=" + onDiskDataSizeWithHeader
+          + " is not between headerSize=" + hdrSize + " and onDiskSizeWithHeader="
+          + onDiskSizeWithHeader;
+      }
+      long checksumBytes = bytesPerChecksum == 0
+        ? 0
+        : ChecksumUtil.numBytes(onDiskDataSizeWithHeader, bytesPerChecksum);
+      if (onDiskDataSizeWithHeader + checksumBytes != onDiskSizeWithHeader) {
+        return "onDiskDataSizeWithHeader=" + onDiskDataSizeWithHeader + " plus " + checksumBytes
+          + " checksum bytes for bytesPerChecksum=" + bytesPerChecksum
+          + " does not equal onDiskSizeWithHeader=" + onDiskSizeWithHeader;
+      }
+    }
+    if (uncompressed) {
+      int uncompressedSizeWithoutHeader =
+        block.getInt(Header.UNCOMPRESSED_SIZE_WITHOUT_HEADER_INDEX);
+      if (uncompressedSizeWithoutHeader != onDiskDataSizeWithHeader - hdrSize) {
+        return "uncompressedSizeWithoutHeader=" + uncompressedSizeWithoutHeader
+          + " does not match onDiskDataSizeWithHeader=" + onDiskDataSizeWithHeader
+          + " less headerSize=" + hdrSize + " in a file without compression or encryption";
+      }
+    }
+    return null;
+  }
+
+  /**
    * @return the on-disk size of the next block (including the header size and any checksums if
    *         present) read by peeking into the next block's header; use as a hint when doing a read
    *         of the next block when scanning or running over a file.
@@ -1795,6 +1846,20 @@ public class HFileBlock implements Cacheable {
         }
       }
 
+      // Reject block sizes extending past EOF before allocating the read buffer. Remaining header
+      // size fields are cross checked against the bytes read below.
+      if (fileSize > 0 && onDiskSizeWithHeader > fileSize - offset) {
+        if (verifyChecksum) {
+          invalidateNextBlockHeader();
+          span.addEvent("Falling back to HDFS checksumming.", attributes);
+          return null;
+        } else {
+          throw new IOException("Invalid onDiskSizeWithHeader=" + onDiskSizeWithHeader
+            + " for block at offset=" + offset + " of file " + pathName + "; the block would end"
+            + " past the end of the file, fileSize=" + fileSize);
+        }
+      }
+
       int preReadHeaderSize = headerBuf == null ? 0 : hdrSize;
       // Allocate enough space to fit the next block's header too; saves a seek next time through.
       // onDiskBlock is whole block + header + checksums then extra hdrSize to read next header;
@@ -1832,12 +1897,6 @@ public class HFileBlock implements Cacheable {
         }
 
         ByteBuff curBlock = onDiskBlock.duplicate().position(0).limit(onDiskSizeWithHeader);
-        // Verify checksum of the data before using it for building HFileBlock.
-        if (verifyChecksum && !validateChecksum(offset, curBlock, hdrSize)) {
-          invalidateNextBlockHeader();
-          span.addEvent("Falling back to HDFS checksumming.", attributes);
-          return null;
-        }
 
         // TODO: is this check necessary or can we proceed with a provided value regardless of
         // what is in the header?
@@ -1860,8 +1919,32 @@ public class HFileBlock implements Cacheable {
             + fromHeader + ", offset=" + offset + ", fileContext=" + this.fileContext);
         }
 
+        // Cross check the remaining header size and checksum fields against onDiskSizeWithHeader
+        // before validating checksums or slicing the block buffer.
+        String inconsistency = checkHeaderSizeFields(curBlock, onDiskSizeWithHeader,
+          checksumSupport, !fileContext.isCompressedOrEncrypted());
+        if (inconsistency != null) {
+          if (checksumSupport && verifyChecksum) {
+            // Retry via HDFS checksummed read in case of transient corruption on this replica.
+            span.addEvent("Falling back to HDFS checksumming.", attributes);
+            invalidateNextBlockHeader();
+            return null;
+          }
+          throw new IOException("Corrupt block header at offset=" + offset + " in file " + pathName
+            + ": " + inconsistency);
+        }
+
+        // Verify checksum of the data before using it for building HFileBlock.
+        if (verifyChecksum && !validateChecksum(offset, curBlock, hdrSize)) {
+          invalidateNextBlockHeader();
+          span.addEvent("Falling back to HDFS checksumming.", attributes);
+          return null;
+        }
+
         // remove checksum from buffer now that it's verified
-        int sizeWithoutChecksum = curBlock.getInt(Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX);
+        int sizeWithoutChecksum = checksumSupport
+          ? curBlock.getInt(Header.ON_DISK_DATA_SIZE_WITH_HEADER_INDEX)
+          : onDiskSizeWithHeader;
         curBlock.limit(sizeWithoutChecksum);
         long duration = EnvironmentEdgeManager.currentTime() - startTime;
         boolean tooSlow = this.readWarnTime >= 0 && duration > this.readWarnTime;
