@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -221,6 +222,25 @@ public class TestReadOnlyZKClient {
       assertEquals("c" + i, children.get(i));
     }
     assertNotNull(RO_ZK.zookeeper);
+    waitForIdleConnectionClosed();
+  }
+
+  @Test
+  public void testInvalidPath() throws Exception {
+    // Verify that ZooKeeper path validation errors fail the caller's future without
+    // terminating the worker thread or leaving the client unusable.
+    String invalidPath = "/" + PATH;
+    ExecutionException e = assertThrows(ExecutionException.class,
+      () -> RO_ZK.get(invalidPath).get(10, TimeUnit.SECONDS));
+    assertThat(e.getCause(), instanceOf(IllegalArgumentException.class));
+    e = assertThrows(ExecutionException.class,
+      () -> RO_ZK.exists(invalidPath).get(10, TimeUnit.SECONDS));
+    assertThat(e.getCause(), instanceOf(IllegalArgumentException.class));
+    e = assertThrows(ExecutionException.class,
+      () -> RO_ZK.list(invalidPath).get(10, TimeUnit.SECONDS));
+    assertThat(e.getCause(), instanceOf(IllegalArgumentException.class));
+    assertArrayEquals(DATA, RO_ZK.get(PATH).get(10, TimeUnit.SECONDS));
+    // Confirm that failed dispatches did not leak pendingRequests and idle teardown still runs.
     waitForIdleConnectionClosed();
   }
 }
