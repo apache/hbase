@@ -63,10 +63,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.CellScanner;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.ExtendedCell;
+import org.apache.hadoop.hbase.HBaseCommonTestingUtil;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseServerBase;
 import org.apache.hadoop.hbase.KeyValue;
@@ -76,6 +80,7 @@ import org.apache.hadoop.hbase.Server;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.Waiter;
 import org.apache.hadoop.hbase.ipc.RpcServer.BlockingServiceAndInterface;
+import org.apache.hadoop.hbase.net.Address;
 import org.apache.hadoop.hbase.nio.ByteBuff;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -472,6 +477,30 @@ public abstract class AbstractTestIPC {
       assertThat(ioe.getMessage(), containsString("server error!"));
     } finally {
       rpcServer.stop();
+    }
+  }
+
+  @TestTemplate
+  public void testFailedServerIsRegisteredBeforeConnectFailureCallback() throws Exception {
+    InetSocketAddress address =
+      new InetSocketAddress("localhost", HBaseCommonTestingUtil.randomFreePort());
+    Address serverAddress = Address.fromParts(address.getHostString(), address.getPort());
+    try (AbstractRpcClient<?> client = createRpcClient(new Configuration(CONF))) {
+      Interface stub = newStub(client, address);
+      HBaseRpcController pcrc = new HBaseRpcControllerImpl();
+      CountDownLatch callbackCalled = new CountDownLatch(1);
+      AtomicBoolean failedBeforeCallback = new AtomicBoolean();
+
+      stub.echo(pcrc, EchoRequestProto.newBuilder().setMessage("connect-failure").build(),
+        ignored -> {
+          failedBeforeCallback.set(client.failedServers.isFailedServer(serverAddress));
+          callbackCalled.countDown();
+        });
+
+      assertTrue(callbackCalled.await(30, TimeUnit.SECONDS));
+      assertTrue(pcrc.failed());
+      assertTrue(failedBeforeCallback.get(),
+        "the failed server must be visible before pending call callbacks run");
     }
   }
 

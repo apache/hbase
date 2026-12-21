@@ -26,12 +26,21 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
@@ -41,9 +50,12 @@ import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionLocation;
 import org.apache.hadoop.hbase.MatcherPredicate;
 import org.apache.hadoop.hbase.RegionLocations;
+import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.RegionReplicaTestHelper.Locator;
 import org.apache.hadoop.hbase.client.trace.StringTraceRenderer;
+import org.apache.hadoop.hbase.ipc.CallTimeoutException;
+import org.apache.hadoop.hbase.ipc.FailedServers;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -78,6 +90,8 @@ public class TestAsyncMetaRegionLocator {
   private Class<? extends ConnectionRegistry> registryClass;
 
   private ConnectionRegistry registry;
+
+  private AsyncConnectionImpl conn;
 
   private AsyncMetaRegionLocator locator;
 
@@ -114,12 +128,17 @@ public class TestAsyncMetaRegionLocator {
     conf.setClass(HConstants.CLIENT_CONNECTION_REGISTRY_IMPL_CONF_KEY, registryClass,
       ConnectionRegistry.class);
     registry = ConnectionRegistryFactory.create(conf, User.getCurrent());
-    locator = new AsyncMetaRegionLocator(registry);
+    // Take the cluster id from the master, not the registry, so that the registry still fetches it
+    // on the first getMetaRegionLocations call, which the tracing assertions below expect.
+    conn = new AsyncConnectionImpl(conf, registry,
+      UTIL.getMiniHBaseCluster().getMaster().getClusterId(), null, User.getCurrent());
+    locator = new AsyncMetaRegionLocator(conn);
   }
 
   @AfterEach
   public void tearDown() throws IOException {
-    Closeables.close(registry, true);
+    // closing the connection also closes the registry
+    Closeables.close(conn, true);
   }
 
   @TestTemplate
@@ -179,5 +198,86 @@ public class TestAsyncMetaRegionLocator {
           hasParentSpanId(fetchClusterIdSpan), hasKind(SpanKind.CLIENT), hasEnded());
       assertThat(spans, hasItem(clientGetMetaRegionLocationsMatcher));
     }
+  }
+
+  // A failed server's meta locations are all dropped, while the ones on other servers remain.
+  @TestTemplate
+  public void testFailedServerClearsAllMetaLocationsForServer() {
+    ServerName failedServer = ServerName.valueOf("failed", 1234, 1L);
+    HRegionLocation trigger = metaLocation(0, failedServer);
+    HRegionLocation sameServer = metaLocation(1, failedServer);
+    HRegionLocation otherServer = metaLocation(2, ServerName.valueOf("other", 1234, 1L));
+    locator.clearCache();
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+    locator.addLocationToCache(otherServer);
+    Throwable error = new CallTimeoutException("failed server");
+    conn.getFailedServers().addToFailedServers(failedServer.getAddress(), error);
+
+    locator.updateCachedLocationOnError(trigger, error);
+
+    assertNull(locator.getCacheLocation(trigger));
+    assertNull(locator.getCacheLocation(sameServer));
+    assertNotNull(locator.getCacheLocation(otherServer));
+  }
+
+  @TestTemplate
+  public void testFailedServerClearDoesNotDependOnTriggerLocationStillBeingCached() {
+    ServerName failedServer = ServerName.valueOf("failed-race", 1234, 1L);
+    HRegionLocation trigger = metaLocation(0, failedServer);
+    HRegionLocation sameServer = metaLocation(1, failedServer);
+    HRegionLocation replacement =
+      new HRegionLocation(trigger.getRegion(), ServerName.valueOf("replacement", 1234, 1L), 2L);
+    locator.clearCache();
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+    locator.addLocationToCache(replacement);
+    Throwable error = new CallTimeoutException("failed server");
+    conn.getFailedServers().addToFailedServers(failedServer.getAddress(), error);
+
+    locator.updateCachedLocationOnError(trigger, error);
+
+    assertNotNull(locator.getCacheLocation(replacement));
+    assertNull(locator.getCacheLocation(sameServer));
+  }
+
+  // A server which is not in FailedServers: only the triggering location is removed.
+  @TestTemplate
+  public void testHealthyServerUsesRegionOnlyInvalidation() {
+    ServerName healthyServer = ServerName.valueOf("healthy", 1234, 1L);
+    HRegionLocation trigger = metaLocation(0, healthyServer);
+    HRegionLocation sameServer = metaLocation(1, healthyServer);
+    locator.clearCache();
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+
+    locator.updateCachedLocationOnError(trigger, new CallTimeoutException("timeout"));
+
+    assertNull(locator.getCacheLocation(trigger));
+    assertNotNull(locator.getCacheLocation(sameServer));
+  }
+
+  // The metric is incremented only when a server-wide clear actually removed a location.
+  @TestTemplate
+  public void testServerClearMetricIncrementsOnlyWhenLocationRemoved() {
+    Configuration conf = new Configuration(false);
+    MetricsConnection metrics = mock(MetricsConnection.class);
+    AsyncConnectionImpl mockConn = mock(AsyncConnectionImpl.class);
+    when(mockConn.getConfiguration()).thenReturn(conf);
+    when(mockConn.getFailedServers()).thenReturn(new FailedServers(conf));
+    when(mockConn.getConnectionMetrics()).thenReturn(Optional.of(metrics));
+    AsyncMetaRegionLocator testLocator = new AsyncMetaRegionLocator(mockConn);
+    HRegionLocation location = metaLocation(0, ServerName.valueOf("metric", 1234, 1L));
+    testLocator.addLocationToCache(location);
+
+    assertTrue(testLocator.removeServerLocationFromCache(location));
+    assertFalse(testLocator.removeServerLocationFromCache(location));
+    verify(metrics, times(1)).incrMetaCacheNumClearServer();
+  }
+
+  private static HRegionLocation metaLocation(int replicaId, ServerName serverName) {
+    RegionInfo region =
+      RegionReplicaUtil.getRegionInfoForReplica(RegionInfoBuilder.FIRST_META_REGIONINFO, replicaId);
+    return new HRegionLocation(region, serverName, 1L);
   }
 }

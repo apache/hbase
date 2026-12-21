@@ -18,7 +18,9 @@
 package org.apache.hadoop.hbase.ipc;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.net.Address;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
@@ -32,6 +34,7 @@ import org.slf4j.LoggerFactory;
 @InterfaceAudience.Private
 public class FailedServers {
   private final Map<Address, Long> failedServers = new HashMap<Address, Long>();
+  private final Map<Address, Map<Object, Set<Object>>> cacheClearClaims = new HashMap<>();
   private long latestExpiry = 0;
   private final int recheckServersTimeout;
   private static final Logger LOG = LoggerFactory.getLogger(FailedServers.class);
@@ -45,7 +48,12 @@ public class FailedServers {
    * Add an address to the list of the failed servers list.
    */
   public synchronized void addToFailedServers(Address address, Throwable throwable) {
-    final long expiry = EnvironmentEdgeManager.currentTime() + recheckServersTimeout;
+    final long now = EnvironmentEdgeManager.currentTime();
+    Long previousExpiry = failedServers.get(address);
+    if (previousExpiry == null || previousExpiry < now) {
+      cacheClearClaims.remove(address);
+    }
+    final long expiry = now + recheckServersTimeout;
     this.failedServers.put(address, expiry);
     this.latestExpiry = expiry;
     if (LOG.isDebugEnabled()) {
@@ -65,6 +73,7 @@ public class FailedServers {
     final long now = EnvironmentEdgeManager.currentTime();
     if (now > this.latestExpiry) {
       failedServers.clear();
+      cacheClearClaims.clear();
       return false;
     }
     Long expiry = this.failedServers.get(address);
@@ -75,7 +84,23 @@ public class FailedServers {
       return true;
     } else {
       this.failedServers.remove(address);
+      this.cacheClearClaims.remove(address);
     }
     return false;
+  }
+
+  /**
+   * Atomically claims the server-wide region location cache clear for a cache owner during the
+   * current failed server expiry window. Each pair of cache owner and clear target can claim once,
+   * so concurrent failure callbacks do not scan the whole cache repeatedly.
+   * @return true if the server is in the failed servers list and the caller should clear the cache
+   */
+  public synchronized boolean isFailedServerAndClaimCacheClear(Address address, Object cacheOwner,
+    Object clearTarget) {
+    if (!isFailedServer(address)) {
+      return false;
+    }
+    return cacheClearClaims.computeIfAbsent(address, key -> new HashMap<>())
+      .computeIfAbsent(cacheOwner, key -> new HashSet<>()).add(clearTarget);
   }
 }
