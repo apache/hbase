@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 import java.util.Arrays;
 import java.util.Collections;
 import org.apache.hadoop.hbase.HBaseConfiguration;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionLocation;
 import org.apache.hadoop.hbase.RegionLocations;
 import org.apache.hadoop.hbase.ServerName;
@@ -128,6 +129,38 @@ public class TestAsyncRegionLocationCache {
     assertEquals(1, locator.getCachedLocation(tableName, first.getStartKey()).numNonNullElements());
   }
 
+  @Test
+  public void testAddingFewerReplicasFromMetaShrinksCachedLocations() {
+    RegionInfo primary =
+      RegionInfoBuilder.newBuilder(TableName.valueOf("test")).setRegionId(1).build();
+    AsyncNonMetaRegionLocator locator = createLocator();
+    locator.addLocationsToCache(
+      Arrays.asList(location(primary, 0, 20), location(primary, 1, 20), location(primary, 2, 20)));
+
+    locator.addLocationsToCache(Collections.singletonList(location(primary, 0)));
+
+    RegionLocations locations =
+      locator.getCachedLocation(primary.getTable(), primary.getStartKey());
+    assertEquals(1, locations.size());
+    assertEquals(20, locations.getDefaultRegionLocation().getSeqNum());
+  }
+
+  @Test
+  public void testAddingSparseReplicasFromMetaGrowsCachedLocations() {
+    RegionInfo primary =
+      RegionInfoBuilder.newBuilder(TableName.valueOf("test")).setRegionId(1).build();
+    AsyncNonMetaRegionLocator locator = createLocator();
+    locator.addLocationToCache(location(primary, 0, 20));
+
+    locator.addLocationsToCache(Arrays.asList(location(primary, 0), location(primary, 2)));
+
+    RegionLocations locations =
+      locator.getCachedLocation(primary.getTable(), primary.getStartKey());
+    assertEquals(20, locations.getDefaultRegionLocation().getSeqNum());
+    assertNull(locations.getRegionLocation(1));
+    assertEquals(2, locations.numNonNullElements());
+  }
+
   private static AsyncNonMetaRegionLocator createLocator() {
     AsyncConnectionImpl connection = mock(AsyncConnectionImpl.class);
     when(connection.getConfiguration()).thenReturn(HBaseConfiguration.create());
@@ -135,7 +168,11 @@ public class TestAsyncRegionLocationCache {
   }
 
   private static HRegionLocation location(RegionInfo primary, int replicaId) {
+    return location(primary, replicaId, HConstants.NO_SEQNUM);
+  }
+
+  private static HRegionLocation location(RegionInfo primary, int replicaId, long seqNum) {
     RegionInfo region = RegionReplicaUtil.getRegionInfoForReplica(primary, replicaId);
-    return new HRegionLocation(region, ServerName.valueOf("server", 16000 + replicaId, 1));
+    return new HRegionLocation(region, ServerName.valueOf("server", 16000 + replicaId, 1), seqNum);
   }
 }
