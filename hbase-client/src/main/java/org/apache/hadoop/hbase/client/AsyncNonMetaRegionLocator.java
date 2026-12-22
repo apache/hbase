@@ -23,7 +23,6 @@ import static org.apache.hadoop.hbase.HConstants.NINES;
 import static org.apache.hadoop.hbase.HConstants.USE_META_REPLICAS;
 import static org.apache.hadoop.hbase.HConstants.ZEROES;
 import static org.apache.hadoop.hbase.TableName.META_TABLE_NAME;
-import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.createRegionLocations;
 import static org.apache.hadoop.hbase.client.AsyncRegionLocatorHelper.isGood;
 import static org.apache.hadoop.hbase.client.ConnectionConfiguration.HBASE_CLIENT_META_CACHE_INVALIDATE_INTERVAL;
 import static org.apache.hadoop.hbase.client.ConnectionUtils.createClosestRowAfter;
@@ -46,6 +45,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.hadoop.hbase.CatalogFamilyFormat;
 import org.apache.hadoop.hbase.CatalogReplicaMode;
@@ -575,7 +575,23 @@ class AsyncNonMetaRegionLocator {
   }
 
   void addLocationToCache(HRegionLocation loc) {
-    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(createRegionLocations(loc));
+    getTableCache(loc.getRegion().getTable()).regionLocationCache.add(loc);
+  }
+
+  /**
+   * Add the locations returned by a meta scan. As with a locate request, the replicas of each
+   * region are added together, so the cached replica count follows meta.
+   */
+  void addLocationsToCache(List<HRegionLocation> locs) {
+    // the cache assumes that all locations have a serverName. only add if that's true
+    Map<RegionInfo, List<HRegionLocation>> replicasByRegion =
+      locs.stream().filter(loc -> loc.getServerName() != null)
+        .collect(Collectors.groupingBy(
+          loc -> RegionReplicaUtil.getRegionInfoForDefaultReplica(loc.getRegion()),
+          LinkedHashMap::new, Collectors.toList()));
+    replicasByRegion
+      .forEach((region, replicas) -> getTableCache(region.getTable()).regionLocationCache
+        .add(new RegionLocations(replicas)));
   }
 
   RegionLocations getCachedLocation(TableName tableName, byte[] startKey) {
