@@ -49,6 +49,20 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos;
 public class TestScan {
 
   @Test
+  public void testEvaluationTimestamp() throws IOException {
+    Scan query = new Scan();
+    assertEquals(-1, query.getEvaluationTimestamp());
+    assertEquals(-1, ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
+    assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
+    for (long timestamp : new long[] { 0, 123456789L, Long.MAX_VALUE }) {
+      query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
+      assertEquals(timestamp,
+        ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
+    }
+  }
+
+  @Test
   public void testAttributesSerialization() throws IOException {
     Scan scan = new Scan();
     scan.setAttribute("attribute1", Bytes.toBytes("value1"));

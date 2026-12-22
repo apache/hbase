@@ -42,6 +42,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
 @InterfaceAudience.Public
 public abstract class Query extends OperationWithAttributes {
   private static final String ISOLATION_LEVEL = "_isolationlevel_";
+  private static final String EVALUATION_TIMESTAMP = "_evaluation_timestamp_";
   protected Filter filter = null;
   protected int targetReplicaId = -1;
   protected Consistency consistency = Consistency.STRONG;
@@ -188,6 +189,33 @@ public abstract class Query extends OperationWithAttributes {
   public IsolationLevel getIsolationLevel() {
     byte[] attr = getAttribute(ISOLATION_LEVEL);
     return attr == null ? IsolationLevel.READ_COMMITTED : IsolationLevel.fromBytes(attr);
+  }
+
+  /**
+   * Evaluate column-family and cell TTLs at the given timestamp, and ignore puts and delete markers
+   * with later cell timestamps. Existing time ranges further restrict the results. Raw scans still
+   * bypass TTL and delete filtering, but exclude later cells.
+   * <p>
+   * This uses cell timestamps, not mutation execution times. It cannot recover cells already
+   * removed by flushes or compactions, or undo later mutations carrying older timestamps.
+   * <p>
+   * If unset, TTLs use the current time and no additional timestamp restriction applies.
+   * @param timestamp evaluation time in milliseconds since the epoch, inclusive
+   * @return this for invocation chaining
+   * @throws IllegalArgumentException if timestamp is negative
+   */
+  public Query setEvaluationTimestamp(long timestamp) {
+    if (timestamp < 0) {
+      throw new IllegalArgumentException("Evaluation timestamp must be non-negative");
+    }
+    setAttribute(EVALUATION_TIMESTAMP, Bytes.toBytes(timestamp));
+    return this;
+  }
+
+  /** Returns the evaluation timestamp in milliseconds since the epoch, or -1 if unset. */
+  public long getEvaluationTimestamp() {
+    byte[] attr = getAttribute(EVALUATION_TIMESTAMP);
+    return attr == null ? -1 : Bytes.toLong(attr);
   }
 
   /**

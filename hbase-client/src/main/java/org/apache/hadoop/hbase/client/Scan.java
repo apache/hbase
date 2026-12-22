@@ -905,6 +905,12 @@ public class Scan extends Query {
   }
 
   @Override
+  public Scan setEvaluationTimestamp(long timestamp) {
+    super.setEvaluationTimestamp(timestamp);
+    return this;
+  }
+
+  @Override
   public Scan setPriority(int priority) {
     super.setPriority(priority);
     return this;

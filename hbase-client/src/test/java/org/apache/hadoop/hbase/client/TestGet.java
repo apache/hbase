@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -88,6 +89,21 @@ public class TestGet {
       + "FAAUAAgICABSg5RD1kzyMToBAADsAQAAEwAAAAAAAAAAAAAAAADCAAAAbXkvTW9ja0ZpbHRlci5j"
       + "bGFzc1BLAQIUABQACAgIAFKDlEOtLmcoOgEAAPIBAAAVAAAAAAAAAAAAAAAAAD0CAAB0ZXN0L01v"
       + "Y2tGaWx0ZXIuY2xhc3NQSwUGAAAAAAQABAABAQAAugMAAAAA";
+
+  @Test
+  public void testEvaluationTimestamp() throws IOException {
+    Get query = new Get(ROW);
+    assertEquals(-1, query.getEvaluationTimestamp());
+    assertEquals(-1, ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
+    assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
+    for (long timestamp : new long[] { 0, 123456789L, Long.MAX_VALUE }) {
+      query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, new Get(query).getEvaluationTimestamp());
+      assertEquals(timestamp,
+        ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
+      assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
+    }
+  }
 
   @Test
   public void testAttributesSerialization() throws IOException {

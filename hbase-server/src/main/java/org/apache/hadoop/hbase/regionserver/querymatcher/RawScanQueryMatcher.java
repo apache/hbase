@@ -44,6 +44,9 @@ public abstract class RawScanQueryMatcher extends UserScanQueryMatcher {
       return returnCode;
     }
     long timestamp = cell.getTimestamp();
+    if (evaluationTimestamp >= 0 && timestamp > evaluationTimestamp) {
+      return MatchCode.SKIP;
+    }
     byte typeByte = cell.getTypeByte();
     // For a raw scan, we do not filter out any cells by delete marker, and delete marker is also
     // returned, so we do not need to track delete.

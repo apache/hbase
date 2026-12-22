@@ -355,7 +355,8 @@ By default, i.e. if you specify no explicit version, when doing a `get`, the cel
 - to return more than one version, see [Get.readVersions(int)](<https://hbase.apache.org/devapidocs/org/apache/hadoop/hbase/client/Get.html#readVersions(int)>)
 - to return versions other than the latest, see [Get.setTimeRange(long,long)](<https://hbase.apache.org/devapidocs/org/apache/hadoop/hbase/client/Get.html#setTimeRange(long,long)>)
 
-To retrieve the latest version that is less than or equal to a given value, thus giving the 'latest' state of the record at a certain point in time, just use a range from 0 to the desired version and set the max versions to 1.
+To retrieve the latest readable version with a timestamp at or before `T`, use `setTimeRange(0, T + 1)` and request one version.
+The upper bound is exclusive. Current TTL and delete rules still apply, so a time range alone does not reconstruct historical visibility.
 
 #### Default Get Example
 
@@ -384,6 +385,44 @@ Result r = table.get(get);
 byte[] b = r.getValue(CF, ATTR);  // returns current version of value
 List<Cell> cells = r.getColumnCells(CF, ATTR);  // returns all versions of this column
 ```
+
+#### Evaluation Timestamp
+
+An evaluation timestamp lets you look at a table's past state using the cell versions that HBase still retains.
+This can be useful for point-in-time recovery: data that was valid at the recovery target time may have expired by the time you inspect it.
+
+Use `Scan.setEvaluationTimestamp(T)` or `Get.setEvaluationTimestamp(T)` to evaluate a read at `T`, in milliseconds since the epoch.
+With this setting, HBase:
+
+- Evaluates column-family and cell TTLs against `T`.
+- Ignores puts and delete markers with cell timestamps after `T`.
+- Applies the usual delete, version, and filter rules to the remaining cells.
+
+For example, to inspect a recovered table at its recovery target time:
+
+```java
+Scan scan = new Scan().setEvaluationTimestamp(recoveryTimestamp);
+Get get = new Get(rowKey).setEvaluationTimestamp(recoveryTimestamp);
+```
+
+For point-in-time recovery into a separate table, the required workflow is:
+
+1. Clone a snapshot from at or before `T` into a separate recovery table, then immediately alter it to set `COMPACTION_ENABLED=false`. This prevents subsequent compactions from discarding cells that were valid at `T` but have since expired.
+2. Check the RegionServer logs for compactions or removal of expired HFiles in any cloned region, from the start of cloning until the alteration completed. If either occurred, or you cannot verify the gap, retry from the snapshot.
+3. Run [WALPlayer](/docs/operational-management/tools#walplayer) in bulk mode (`-Dwal.bulk.output=/path/to/output`) for the required WAL interval. Set `-Dwal.end.time=T` to limit replay to WAL entries written at or before `T`. Bulk mode writes HFiles directly, avoiding memstore flushes that can discard expired cells even with compaction disabled.
+4. [Bulk-load the generated HFiles](/docs/architecture/bulk-loading) into the recovery table.
+5. Read with `Scan.setEvaluationTimestamp(T)` or `Get.setEvaluationTimestamp(T)`. Keep compaction disabled for as long as these historical reads are needed.
+
+<Callout type="warn">
+  WALPlayer recovery does not guarantee the mutation ordering required by `NEW_VERSION_BEHAVIOR`.
+  Bulk loading its output replaces the original per-cell sequence IDs with a shared sequence ID for
+  each HFile. This can cause a delete to hide a later put with the same cell timestamp. Direct
+  replay assigns new sequence IDs, and parallel tasks and mutation batching can also lose the
+  original ordering. `setEvaluationTimestamp(T)` cannot restore this lost ordering.
+</Callout>
+
+The historical view is based on cell timestamps, which applications can set independently of when mutations execute.
+It cannot recover cells removed by flushes or compactions, or undo later mutations that use older timestamps.
 
 #### Put
 

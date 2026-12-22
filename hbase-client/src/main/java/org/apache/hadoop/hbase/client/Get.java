@@ -527,6 +527,12 @@ public class Get extends Query implements Row {
   }
 
   @Override
+  public Get setEvaluationTimestamp(long timestamp) {
+    super.setEvaluationTimestamp(timestamp);
+    return this;
+  }
+
+  @Override
   public Get setPriority(int priority) {
     super.setPriority(priority);
     return this;
