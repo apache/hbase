@@ -66,12 +66,8 @@ class AsyncTableRegionLocatorImpl implements AsyncTableRegionLocator {
       }
       CompletableFuture<List<HRegionLocation>> future = ClientMetaTableAccessor
         .getTableHRegionLocations(conn.getTable(TableName.META_TABLE_NAME), tableName);
-      addListener(future, (locs, error) -> locs.forEach(loc -> {
-        // the cache assumes that all locations have a serverName. only add if that's true
-        if (loc.getServerName() != null) {
-          conn.getLocator().getNonMetaRegionLocator().addLocationToCache(loc);
-        }
-      }));
+      addListener(future,
+        (locs, error) -> conn.getLocator().getNonMetaRegionLocator().addLocationsToCache(locs));
       return future;
     }, getClass().getSimpleName() + ".getAllRegionLocations");
   }
@@ -105,12 +101,7 @@ class AsyncTableRegionLocatorImpl implements AsyncTableRegionLocator {
         if (error != null || locs == null) {
           return;
         }
-        for (HRegionLocation loc : locs) {
-          // the cache assumes that all locations have a serverName. only add if that's true
-          if (loc.getServerName() != null) {
-            conn.getLocator().getNonMetaRegionLocator().addLocationToCache(loc);
-          }
-        }
+        conn.getLocator().getNonMetaRegionLocator().addLocationsToCache(locs);
       });
       return future;
     }, getClass().getSimpleName() + ".getRegionLocationsPage");

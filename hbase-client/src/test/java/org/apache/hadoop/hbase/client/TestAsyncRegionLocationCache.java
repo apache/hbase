@@ -23,6 +23,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
+import java.util.Collections;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HRegionLocation;
 import org.apache.hadoop.hbase.RegionLocations;
@@ -30,6 +31,7 @@ import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
+import org.apache.hadoop.hbase.util.Bytes;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -70,6 +72,60 @@ public class TestAsyncRegionLocationCache {
     RegionLocations locations = locator.getCachedLocation(tableName, newPrimary.getStartKey());
     assertEquals(newPrimary, locations.getRegionLocation(0).getRegion());
     assertNull(locations.getRegionLocation(1));
+  }
+
+  @Test
+  public void testAddingOlderLocationKeepsNewerOne() {
+    RegionInfo primary =
+      RegionInfoBuilder.newBuilder(TableName.valueOf("test")).setRegionId(1).build();
+    ServerName newServer = ServerName.valueOf("new", 16000, 1);
+    ServerName oldServer = ServerName.valueOf("old", 16000, 1);
+    AsyncNonMetaRegionLocator locator = createLocator();
+
+    locator.addLocationToCache(new HRegionLocation(primary, newServer, 20));
+    locator.addLocationToCache(new HRegionLocation(primary, oldServer, 10));
+    locator.addLocationToCache(new HRegionLocation(primary, oldServer));
+
+    RegionLocations locations =
+      locator.getCachedLocation(primary.getTable(), primary.getStartKey());
+    assertEquals(newServer, locations.getDefaultRegionLocation().getServerName());
+  }
+
+  @Test
+  public void testUpdatingReplicaRemovesOverlappedRegions() {
+    TableName tableName = TableName.valueOf("test");
+    RegionInfo merged = RegionInfoBuilder.newBuilder(tableName).setStartKey(Bytes.toBytes("a"))
+      .setEndKey(Bytes.toBytes("z")).setRegionId(2).build();
+    RegionInfo mergeParent = RegionInfoBuilder.newBuilder(tableName).setStartKey(Bytes.toBytes("m"))
+      .setEndKey(Bytes.toBytes("n")).setRegionId(1).build();
+    AsyncNonMetaRegionLocator locator = createLocator();
+    locator.addLocationToCache(location(merged, 0));
+    locator.addLocationToCache(location(merged, 1));
+    locator.addLocationToCache(location(mergeParent, 0));
+
+    locator.addLocationToCache(new HRegionLocation(
+      RegionReplicaUtil.getRegionInfoForReplica(merged, 1), ServerName.valueOf("moved", 16001, 1)));
+
+    assertNull(locator.getCachedLocation(tableName, mergeParent.getStartKey()));
+  }
+
+  @Test
+  public void testAddingLocationsFromMetaFollowsReplicaCount() {
+    TableName tableName = TableName.valueOf("test");
+    RegionInfo first =
+      RegionInfoBuilder.newBuilder(tableName).setEndKey(Bytes.toBytes("m")).setRegionId(1).build();
+    RegionInfo second = RegionInfoBuilder.newBuilder(tableName).setStartKey(Bytes.toBytes("m"))
+      .setRegionId(1).build();
+    AsyncNonMetaRegionLocator locator = createLocator();
+
+    locator.addLocationsToCache(Arrays.asList(location(first, 0), location(first, 1),
+      location(first, 2), location(second, 0)));
+    assertEquals(3, locator.getCachedLocation(tableName, first.getStartKey()).numNonNullElements());
+    assertEquals(1,
+      locator.getCachedLocation(tableName, second.getStartKey()).numNonNullElements());
+
+    locator.addLocationsToCache(Collections.singletonList(location(first, 0)));
+    assertEquals(1, locator.getCachedLocation(tableName, first.getStartKey()).numNonNullElements());
   }
 
   private static AsyncNonMetaRegionLocator createLocator() {

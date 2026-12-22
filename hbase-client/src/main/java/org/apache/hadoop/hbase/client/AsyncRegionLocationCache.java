@@ -109,11 +109,16 @@ final class AsyncRegionLocationCache {
       return add(createRegionLocations(loc));
     }
 
+    HRegionLocation oldLoc = oldLocs.getRegionLocation(loc.getRegion().getReplicaId());
+    if (oldLoc != null && oldLoc.getSeqNum() > loc.getSeqNum()) {
+      return oldLocs;
+    }
     RegionLocations newLocs = replaceRegionLocation(oldLocs, loc);
     if (isEqual(newLocs, oldLocs)) {
       return oldLocs;
     }
     cache.put(startKey, newLocs);
+    cleanProblematicOverlappedRegions(newLocs);
     return newLocs;
   }
 
