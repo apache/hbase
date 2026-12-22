@@ -48,10 +48,18 @@ public class RegionServerAddressTracker extends ZKListener {
     loadRegionServerList();
   }
 
-  private void loadRegionServerList() {
+  // Synchronized so that the initial load can not overwrite a newer list loaded by a ZK event.
+  private synchronized void loadRegionServerList() {
+    String rsZNode = watcher.getZNodePaths().rsZNode;
     List<String> names;
     try {
-      names = ZKUtil.listChildrenAndWatchForNewChildren(watcher, watcher.getZNodePaths().rsZNode);
+      names = ZKUtil.listChildrenAndWatchForNewChildren(watcher, rsZNode);
+      // A null list means that the znode does not exist, so no watch is set on its children. This
+      // happens when a region server starts before the master on a new cluster. Watch for the
+      // creation of the znode, and list again if it was created in the meantime.
+      while (names == null && ZKUtil.watchAndCheckExists(watcher, rsZNode)) {
+        names = ZKUtil.listChildrenAndWatchForNewChildren(watcher, rsZNode);
+      }
     } catch (KeeperException e) {
       LOG.error("failed to list region servers", e);
       abortable.abort("failed to list region servers", e);
@@ -62,6 +70,13 @@ public class RegionServerAddressTracker extends ZKListener {
     } else {
       regionServers = names.stream().map(ServerName::parseServerName)
         .collect(Collectors.collectingAndThen(Collectors.toList(), Collections::unmodifiableList));
+    }
+  }
+
+  @Override
+  public void nodeCreated(String path) {
+    if (path.equals(watcher.getZNodePaths().rsZNode)) {
+      loadRegionServerList();
     }
   }
 

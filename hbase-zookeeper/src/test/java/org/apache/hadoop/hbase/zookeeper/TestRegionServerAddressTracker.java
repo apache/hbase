@@ -20,8 +20,17 @@ package org.apache.hadoop.hbase.zookeeper;
 import static org.hamcrest.CoreMatchers.hasItems;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Abortable;
 import org.apache.hadoop.hbase.HBaseZKTestingUtility;
 import org.apache.hadoop.hbase.HConstants;
@@ -31,6 +40,7 @@ import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.testclassification.ZKTests;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.Watcher;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -98,6 +108,81 @@ public class TestRegionServerAddressTracker {
 
     ZKUtil.deleteNode(zk, ZNodePaths.joinZNode(zk.getZNodePaths().rsZNode, rs2.toString()));
     TEST_UTIL.waitFor(10000, () -> tracker.getRegionServers().isEmpty());
+  }
+
+  @Test
+  public void testRegionServersZNodeCreatedAfterStart() throws Exception {
+    try (ZKWatcher watcher = createWatcherWithoutRegionServersZNode("/created-after-start")) {
+      RegionServerAddressTracker lateTracker =
+        new RegionServerAddressTracker(watcher, new WarnOnlyAbortable());
+      assertTrue(lateTracker.getRegionServers().isEmpty());
+
+      String rsZNode = watcher.getZNodePaths().rsZNode;
+      ServerName rs1 = ServerName.valueOf("127.0.0.1", 16000, EnvironmentEdgeManager.currentTime());
+      ZKUtil.createWithParents(zk, ZNodePaths.joinZNode(rsZNode, rs1.toString()));
+      TEST_UTIL.waitFor(10000, () -> lateTracker.getRegionServers().size() == 1);
+      assertEquals(rs1, lateTracker.getRegionServers().get(0));
+
+      // The children watch must be in place too, not only the one-off load on creation.
+      ServerName rs2 = ServerName.valueOf("127.0.0.2", 16000, EnvironmentEdgeManager.currentTime());
+      ZKUtil.createWithParents(zk, ZNodePaths.joinZNode(rsZNode, rs2.toString()));
+      TEST_UTIL.waitFor(10000, () -> lateTracker.getRegionServers().size() == 2);
+      assertThat(lateTracker.getRegionServers(), hasItems(rs1, rs2));
+    }
+  }
+
+  @Test
+  public void testRegionServersZNodeCreatedWhileSettingWatch() throws Exception {
+    try (ZKWatcher watcher = createWatcherWithoutRegionServersZNode("/created-while-watching")) {
+      String rsZNode = watcher.getZNodePaths().rsZNode;
+      ServerName rs1 = ServerName.valueOf("127.0.0.1", 16000, EnvironmentEdgeManager.currentTime());
+      // Create the znode after the tracker found it missing, right before it checks for existence.
+      RecoverableZooKeeper recoverableZk = spy(watcher.getRecoverableZooKeeper());
+      doAnswer(invocation -> {
+        ZKUtil.createWithParents(zk, ZNodePaths.joinZNode(rsZNode, rs1.toString()));
+        return invocation.callRealMethod();
+      }).when(recoverableZk).exists(eq(rsZNode), any(Watcher.class));
+      ZKWatcher spiedWatcher = spy(watcher);
+      doReturn(recoverableZk).when(spiedWatcher).getRecoverableZooKeeper();
+
+      RegionServerAddressTracker lateTracker =
+        new RegionServerAddressTracker(spiedWatcher, new WarnOnlyAbortable());
+      // No creation event will arrive, so the constructor itself has to pick up the region server.
+      assertEquals(Collections.singletonList(rs1), lateTracker.getRegionServers());
+    }
+  }
+
+  @Test
+  public void testInitialLoadDoesNotOverwriteNewerList() throws Exception {
+    String rsZNode = zk.getZNodePaths().rsZNode;
+    ServerName rs1 = ServerName.valueOf("127.0.0.1", 16000, EnvironmentEdgeManager.currentTime());
+    AtomicBoolean initialLoad = new AtomicBoolean(true);
+    RecoverableZooKeeper recoverableZk = spy(zk.getRecoverableZooKeeper());
+    doAnswer(invocation -> {
+      Object children = invocation.callRealMethod();
+      if (initialLoad.compareAndSet(true, false)) {
+        // The initial load has read an empty list. Add a region server, and give the ZK event time
+        // to load the newer list before the initial load goes on.
+        ZKUtil.createWithParents(zk, ZNodePaths.joinZNode(rsZNode, rs1.toString()));
+        Thread.sleep(1000);
+      }
+      return children;
+    }).when(recoverableZk).getChildren(eq(rsZNode), any(Watcher.class));
+    ZKWatcher spiedWatcher = spy(zk);
+    doReturn(recoverableZk).when(spiedWatcher).getRecoverableZooKeeper();
+
+    RegionServerAddressTracker racingTracker =
+      new RegionServerAddressTracker(spiedWatcher, new WarnOnlyAbortable());
+    TEST_UTIL.waitFor(10000, () -> racingTracker.getRegionServers().size() == 1);
+    assertEquals(rs1, racingTracker.getRegionServers().get(0));
+  }
+
+  private ZKWatcher createWatcherWithoutRegionServersZNode(String baseZNode) throws Exception {
+    Configuration conf = new Configuration(TEST_UTIL.getConfiguration());
+    conf.set(HConstants.ZOOKEEPER_ZNODE_PARENT, baseZNode);
+    ZKWatcher watcher = new ZKWatcher(conf, baseZNode, null);
+    assertEquals(-1, ZKUtil.checkExists(watcher, watcher.getZNodePaths().rsZNode));
+    return watcher;
   }
 
   private static final class WarnOnlyAbortable implements Abortable {
