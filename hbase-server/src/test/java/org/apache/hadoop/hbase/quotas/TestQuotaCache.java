@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
+import org.apache.hadoop.hbase.NamespaceDescriptor;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -51,6 +52,7 @@ public class TestQuotaCache {
     TEST_UTIL.getConfiguration().setBoolean(QuotaUtil.QUOTA_CONF_KEY, true);
     TEST_UTIL.getConfiguration().setInt(QuotaCache.REFRESH_CONF_KEY, REFRESH_TIME_MS);
     TEST_UTIL.getConfiguration().setInt(QuotaUtil.QUOTA_DEFAULT_USER_MACHINE_READ_NUM, 1000);
+    TEST_UTIL.getConfiguration().setInt(QuotaUtil.QUOTA_DEFAULT_USER_MACHINE_WRITE_NUM, 2000);
 
     TEST_UTIL.startMiniCluster(1);
     TEST_UTIL.waitTableAvailable(QuotaTableUtil.QUOTA_TABLE_NAME);
@@ -84,6 +86,48 @@ public class TestQuotaCache {
     ugi = UserGroupInformation.createRemoteUser("my_user2");
     quotaLimiter = quotaCache.getUserLimiter(ugi, TableName.valueOf("my_table"));
     assertEquals(1000, quotaLimiter.getReadNumLimit());
+  }
+
+  @Test
+  public void testDefaultsFillThrottleTypesNotSetByUser() throws Exception {
+    final Admin admin = TEST_UTIL.getAdmin();
+    admin.setQuota(QuotaSettingsFactory.throttleUser("my_user", ThrottleType.READ_NUMBER, 3737,
+      TimeUnit.MINUTES));
+    admin.setQuota(QuotaSettingsFactory.bypassGlobals("bypass_user", true));
+
+    QuotaLimiter quotaLimiter = refreshAndGetUserLimiter("my_user", "my_table");
+    assertEquals(3737, quotaLimiter.getReadNumLimit());
+    assertEquals(2000, quotaLimiter.getWriteNumLimit());
+
+    quotaLimiter = refreshAndGetUserLimiter("bypass_user", "my_table");
+    assertEquals(Long.MAX_VALUE, quotaLimiter.getReadNumLimit());
+    assertEquals(Long.MAX_VALUE, quotaLimiter.getWriteNumLimit());
+  }
+
+  @Test
+  public void testUserTableAndNamespaceQuotasReplaceDefaultsThere() throws Exception {
+    final Admin admin = TEST_UTIL.getAdmin();
+    admin.setQuota(QuotaSettingsFactory.throttleUser("my_user", TableName.valueOf("my_table"),
+      ThrottleType.READ_NUMBER, 3737, TimeUnit.MINUTES));
+    admin.createNamespace(NamespaceDescriptor.create("my_namespace").build());
+    admin.setQuota(QuotaSettingsFactory.throttleUser("ns_user", "my_namespace",
+      ThrottleType.READ_NUMBER, 3737, TimeUnit.MINUTES));
+
+    QuotaLimiter quotaLimiter = refreshAndGetUserLimiter("my_user", "my_table");
+    assertEquals(3737, quotaLimiter.getReadNumLimit());
+    assertEquals(Long.MAX_VALUE, quotaLimiter.getWriteNumLimit());
+
+    quotaLimiter = refreshAndGetUserLimiter("my_user", "my_table2");
+    assertEquals(1000, quotaLimiter.getReadNumLimit());
+    assertEquals(2000, quotaLimiter.getWriteNumLimit());
+
+    quotaLimiter = refreshAndGetUserLimiter("ns_user", "my_namespace:my_table");
+    assertEquals(3737, quotaLimiter.getReadNumLimit());
+    assertEquals(Long.MAX_VALUE, quotaLimiter.getWriteNumLimit());
+
+    quotaLimiter = refreshAndGetUserLimiter("ns_user", "my_table");
+    assertEquals(1000, quotaLimiter.getReadNumLimit());
+    assertEquals(2000, quotaLimiter.getWriteNumLimit());
   }
 
   @Test
@@ -162,5 +206,13 @@ public class TestQuotaCache {
 
     quotaLimiter = quotaCache.getRegionServerQuotaLimiter("my_region_server2");
     assertEquals(Long.MAX_VALUE, quotaLimiter.getReadNumLimit());
+  }
+
+  private static QuotaLimiter refreshAndGetUserLimiter(String user, String table) throws Exception {
+    QuotaCache quotaCache =
+      ThrottleQuotaTestUtil.getQuotaCaches(TEST_UTIL).stream().findAny().get();
+    quotaCache.forceSynchronousCacheRefresh();
+    return quotaCache.getUserLimiter(UserGroupInformation.createRemoteUser(user),
+      TableName.valueOf(table));
   }
 }
