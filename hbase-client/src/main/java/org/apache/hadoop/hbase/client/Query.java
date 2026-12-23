@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.client;
 
 import java.util.List;
 import java.util.Map;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.exceptions.DeserializationException;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.TimeRange;
@@ -199,8 +200,10 @@ public abstract class Query extends OperationWithAttributes {
    * This uses cell timestamps, not mutation execution times. It cannot recover cells already
    * removed by flushes or compactions, or undo later mutations carrying older timestamps.
    * <p>
-   * If unset, TTLs use the current time and no additional timestamp restriction applies.
-   * @param timestamp evaluation time in milliseconds since the epoch, inclusive
+   * If unset, TTLs use the current time and no additional timestamp restriction applies. Pass
+   * {@link HConstants#LATEST_TIMESTAMP} to restore this default behavior.
+   * @param timestamp evaluation time in milliseconds since the epoch, inclusive, or
+   *                  {@link HConstants#LATEST_TIMESTAMP} to unset
    * @return this for invocation chaining
    * @throws IllegalArgumentException if timestamp is negative
    */
@@ -208,14 +211,18 @@ public abstract class Query extends OperationWithAttributes {
     if (timestamp < 0) {
       throw new IllegalArgumentException("Evaluation timestamp must be non-negative");
     }
-    setAttribute(EVALUATION_TIMESTAMP, Bytes.toBytes(timestamp));
+    setAttribute(EVALUATION_TIMESTAMP,
+      timestamp == HConstants.LATEST_TIMESTAMP ? null : Bytes.toBytes(timestamp));
     return this;
   }
 
-  /** Returns the evaluation timestamp in milliseconds since the epoch, or -1 if unset. */
+  /**
+   * Returns the evaluation timestamp in milliseconds since the epoch, or
+   * {@link HConstants#LATEST_TIMESTAMP} if unset.
+   */
   public long getEvaluationTimestamp() {
     byte[] attr = getAttribute(EVALUATION_TIMESTAMP);
-    return attr == null ? -1 : Bytes.toLong(attr);
+    return attr == null ? HConstants.LATEST_TIMESTAMP : Bytes.toLong(attr);
   }
 
   /**

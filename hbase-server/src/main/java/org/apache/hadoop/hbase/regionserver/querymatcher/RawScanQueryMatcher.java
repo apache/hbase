@@ -44,7 +44,7 @@ public abstract class RawScanQueryMatcher extends UserScanQueryMatcher {
       return returnCode;
     }
     long timestamp = cell.getTimestamp();
-    if (evaluationTimestamp >= 0 && timestamp > evaluationTimestamp) {
+    if (timestamp > evaluationTimestamp) {
       return MatchCode.SKIP;
     }
     byte typeByte = cell.getTypeByte();

@@ -51,15 +51,19 @@ public class TestScan {
   @Test
   public void testEvaluationTimestamp() throws IOException {
     Scan query = new Scan();
-    assertEquals(-1, query.getEvaluationTimestamp());
-    assertEquals(-1, ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP,
+      ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
     assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
-    for (long timestamp : new long[] { 0, 123456789L, Long.MAX_VALUE }) {
+    for (long timestamp : new long[] { 0, 123456789L, HConstants.LATEST_TIMESTAMP - 1,
+      HConstants.LATEST_TIMESTAMP }) {
       query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, query.getEvaluationTimestamp());
       assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
       assertEquals(timestamp,
         ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
     }
+    assertTrue(query.getAttributesMap().isEmpty());
   }
 
   @Test

@@ -157,6 +157,28 @@ public class TestScanEvaluationTimestamp {
 
   @ParameterizedTest
   @ValueSource(booleans = { false, true })
+  public void testResetEvaluationTimestamp(boolean newVersionBehavior) throws IOException {
+    createRegion(newVersionBehavior, 10);
+    put(ROW, BASE);
+    put(ROW, BASE + 10000);
+    region.flush(true);
+    edge.setValue(BASE + 15000);
+
+    Get get = new Get(ROW).readAllVersions().setEvaluationTimestamp(TARGET);
+    Scan scan = new Scan(get);
+    assertVersions(get, BASE);
+    assertArrayEquals(new long[] { BASE },
+      scan(scan).stream().mapToLong(Cell::getTimestamp).toArray());
+
+    get.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP);
+    scan.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP);
+    assertVersions(get, BASE + 10000);
+    assertArrayEquals(new long[] { BASE + 10000 },
+      scan(scan).stream().mapToLong(Cell::getTimestamp).toArray());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = { false, true })
   public void testFuturePutsAndTimeRanges(boolean newVersionBehavior) throws IOException {
     createRegion(newVersionBehavior, HConstants.FOREVER);
     byte[] secondRow = Bytes.toBytes("s");
@@ -238,14 +260,15 @@ public class TestScanEvaluationTimestamp {
     put(ROW, TARGET + 1);
     region.flush(true);
     edge.setValue(BASE + 30000);
-    List<ExtendedCell> cells =
-      scan(new Scan().setRaw(true).readAllVersions().setEvaluationTimestamp(TARGET));
+    Scan scan = new Scan().setRaw(true).readAllVersions().setEvaluationTimestamp(TARGET);
+    List<ExtendedCell> cells = scan(scan);
     assertEquals(2, cells.size());
     assertTrue(CellUtil.isDelete(cells.get(0)));
     assertEquals(TARGET, cells.get(0).getTimestamp());
     assertEquals(BASE, cells.get(1).getTimestamp());
     assertTrue(region.get(new Get(ROW).setEvaluationTimestamp(TARGET)).isEmpty());
     assertEquals(3, scan(new Scan().setRaw(true).readAllVersions()).size());
+    assertEquals(3, scan(scan.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP)).size());
   }
 
   @Test
@@ -259,7 +282,9 @@ public class TestScanEvaluationTimestamp {
     region.compact(true);
     assertTrue(region.getStore(FAMILY).getStorefiles().stream().anyMatch(HStoreFile::isHistorical));
     assertVersions(new Get(ROW));
-    assertVersions(new Get(ROW).setEvaluationTimestamp(TARGET), TARGET);
+    Get get = new Get(ROW).setEvaluationTimestamp(TARGET);
+    assertVersions(get, TARGET);
+    assertVersions(get.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP));
   }
 
   @ParameterizedTest

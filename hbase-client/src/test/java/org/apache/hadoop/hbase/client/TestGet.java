@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseConfiguration;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.filter.FilterList;
 import org.apache.hadoop.hbase.filter.KeyOnlyFilter;
@@ -93,16 +94,20 @@ public class TestGet {
   @Test
   public void testEvaluationTimestamp() throws IOException {
     Get query = new Get(ROW);
-    assertEquals(-1, query.getEvaluationTimestamp());
-    assertEquals(-1, ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP,
+      ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
     assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
-    for (long timestamp : new long[] { 0, 123456789L, Long.MAX_VALUE }) {
+    for (long timestamp : new long[] { 0, 123456789L, HConstants.LATEST_TIMESTAMP - 1,
+      HConstants.LATEST_TIMESTAMP }) {
       query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, query.getEvaluationTimestamp());
       assertEquals(timestamp, new Get(query).getEvaluationTimestamp());
       assertEquals(timestamp,
         ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
       assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
     }
+    assertTrue(query.getAttributesMap().isEmpty());
   }
 
   @Test

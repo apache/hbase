@@ -405,6 +405,12 @@ Scan scan = new Scan().setEvaluationTimestamp(recoveryTimestamp);
 Get get = new Get(rowKey).setEvaluationTimestamp(recoveryTimestamp);
 ```
 
+<Callout type="info">
+  Pass `HConstants.LATEST_TIMESTAMP` to `setEvaluationTimestamp` to clear the evaluation timestamp.
+  TTLs then use the current time, and the evaluation timestamp no longer excludes later cells.
+  `getEvaluationTimestamp()` returns `HConstants.LATEST_TIMESTAMP` when unset.
+</Callout>
+
 For point-in-time recovery into a separate table, the required workflow is:
 
 1. Clone a snapshot from at or before `T` into a separate recovery table, then immediately alter it to set `COMPACTION_ENABLED=false`. This prevents subsequent compactions from discarding cells that were valid at `T` but have since expired.
