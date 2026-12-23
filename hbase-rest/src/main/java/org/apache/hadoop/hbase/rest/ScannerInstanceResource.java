@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.rest;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Base64;
 import java.util.Objects;
 import org.apache.hadoop.hbase.Cell;
@@ -122,6 +123,8 @@ public class ScannerInstanceResource extends ResourceBase {
         servlet.getMetrics().incrementFailedGetRequests(1);
         return Response.status(Response.Status.GONE).type(MIMETYPE_TEXT).entity("Gone" + CRLF)
           .build();
+      } catch (UncheckedIOException e) {
+        return processScanFailure(e);
       } catch (IllegalArgumentException e) {
         Throwable t = e.getCause();
         if (t instanceof TableNotFoundException) {
@@ -214,7 +217,19 @@ public class ScannerInstanceResource extends ResourceBase {
       servlet.getMetrics().incrementFailedGetRequests(1);
       return Response.status(Response.Status.GONE).type(MIMETYPE_TEXT).entity("Gone" + CRLF)
         .build();
+    } catch (UncheckedIOException e) {
+      return processScanFailure(e);
     }
+  }
+
+  /**
+   * The rows read for the failed request are lost, so the scanner must not be used again. Otherwise
+   * a client that retries the request would silently miss them.
+   */
+  private Response processScanFailure(UncheckedIOException e) {
+    ScannerResource.delete(id);
+    servlet.getMetrics().incrementFailedGetRequests(1);
+    return processException(e);
   }
 
   @DELETE

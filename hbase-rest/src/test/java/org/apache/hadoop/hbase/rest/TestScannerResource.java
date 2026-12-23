@@ -28,6 +28,7 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import javax.xml.bind.JAXBContext;
@@ -36,7 +37,9 @@ import javax.xml.bind.Marshaller;
 import javax.xml.bind.Unmarshaller;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.CellUtil;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
@@ -45,8 +48,14 @@ import org.apache.hadoop.hbase.client.Connection;
 import org.apache.hadoop.hbase.client.ConnectionFactory;
 import org.apache.hadoop.hbase.client.Durability;
 import org.apache.hadoop.hbase.client.Put;
+import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
+import org.apache.hadoop.hbase.coprocessor.ObserverContext;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
+import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
+import org.apache.hadoop.hbase.coprocessor.RegionObserver;
+import org.apache.hadoop.hbase.regionserver.InternalScanner;
 import org.apache.hadoop.hbase.rest.client.Client;
 import org.apache.hadoop.hbase.rest.client.Cluster;
 import org.apache.hadoop.hbase.rest.client.Response;
@@ -69,6 +78,7 @@ public class TestScannerResource {
 
   private static final TableName TABLE = TableName.valueOf("TestScannerResource");
   private static final TableName TABLE_TO_BE_DISABLED = TableName.valueOf("ScannerResourceDisable");
+  private static final TableName TABLE_FAILING = TableName.valueOf("ScannerResourceFailing");
   private static final String NONEXISTENT_TABLE = "ThisTableDoesNotExist";
   private static final String CFA = "a";
   private static final String CFB = "b";
@@ -84,6 +94,27 @@ public class TestScannerResource {
   private static int expectedRows1;
   private static int expectedRows2;
   private static Configuration conf;
+
+  /** Fails scans of {@link #TABLE_FAILING} once they reach {@link #failingRow}. */
+  public static class FailingScanObserver implements RegionCoprocessor, RegionObserver {
+    private static volatile String failingRow;
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public boolean postScannerNext(ObserverContext<? extends RegionCoprocessorEnvironment> c,
+      InternalScanner s, List<Result> results, int limit, boolean hasNext) throws IOException {
+      for (Result result : results) {
+        if (Bytes.toString(result.getRow()).equals(failingRow)) {
+          throw new DoNotRetryIOException("Injected failure at " + failingRow);
+        }
+      }
+      return hasNext;
+    }
+  }
 
   static int insertData(Configuration conf, TableName tableName, String column, double prob)
     throws IOException {
@@ -193,6 +224,19 @@ public class TestScannerResource {
     tableDescriptorBuilder.setColumnFamily(columnFamilyDescriptor);
 
     admin.createTable(tableDescriptorBuilder.build());
+
+    try (Table table = TEST_UTIL.createTable(
+      TableDescriptorBuilder.newBuilder(TABLE_FAILING)
+        .setCoprocessor(FailingScanObserver.class.getName()).build(),
+      new byte[][] { Bytes.toBytes(CFA) }, conf)) {
+      for (String row : new String[] { "row1", "row2", "row3" }) {
+        // row1 fills a scan response, so that a range read takes more than one of them
+        int size =
+          row.equals("row1") ? (int) HConstants.DEFAULT_HBASE_CLIENT_SCANNER_MAX_RESULT_SIZE : 1;
+        table.put(new Put(Bytes.toBytes(row)).addColumn(Bytes.toBytes(CFA), Bytes.toBytes("1"),
+          new byte[size]));
+      }
+    }
   }
 
   @AfterAll
@@ -384,6 +428,77 @@ public class TestScannerResource {
     assertNotNull(scannerURI);
     response = client.get(scannerURI, Constants.MIMETYPE_PROTOBUF);
     assertEquals(410, response.getCode());
+  }
+
+  private static String createFailingTableScanner() throws IOException {
+    ScannerModel model = new ScannerModel();
+    model.setBatch(1);
+    model.setCaching(1);
+    Response response = client.put("/" + TABLE_FAILING + "/scanner", Constants.MIMETYPE_PROTOBUF,
+      model.createProtobufOutput());
+    assertEquals(201, response.getCode());
+    return response.getLocation();
+  }
+
+  private static void testScanFailure(String mimetype) throws IOException {
+    FailingScanObserver.failingRow = "row3";
+    String scannerURI = createFailingTableScanner();
+    assertEquals(200, client.get(scannerURI, mimetype).getCode());
+    assertEquals(200, client.get(scannerURI, mimetype).getCode());
+    // must not look like the end of the table
+    Response response = client.get(scannerURI, mimetype);
+    assertEquals(503, response.getCode());
+    assertTrue(Bytes.toString(response.getBody()).contains("Injected failure at row3"));
+    // retrying must not look like the end of the table either
+    assertEquals(404, client.get(scannerURI, mimetype).getCode());
+
+    FailingScanObserver.failingRow = null;
+    scannerURI = createFailingTableScanner();
+    for (int i = 0; i < 3; i++) {
+      assertEquals(200, client.get(scannerURI, mimetype).getCode());
+    }
+    assertEquals(204, client.get(scannerURI, mimetype).getCode());
+    assertEquals(200, client.delete(scannerURI).getCode());
+  }
+
+  @Test
+  public void testScanFailurePB() throws IOException {
+    testScanFailure(Constants.MIMETYPE_PROTOBUF);
+  }
+
+  @Test
+  public void testScanFailureBinary() throws IOException {
+    testScanFailure(Constants.MIMETYPE_BINARY);
+  }
+
+  @Test
+  public void testScanFailureInTheMiddleOfBatch() throws IOException {
+    FailingScanObserver.failingRow = "row3";
+    ScannerModel model = new ScannerModel();
+    model.setBatch(100);
+    model.setCaching(1);
+    Response response = client.put("/" + TABLE_FAILING + "/scanner", Constants.MIMETYPE_PROTOBUF,
+      model.createProtobufOutput());
+    assertEquals(201, response.getCode());
+    String scannerURI = response.getLocation();
+    assertEquals(503, client.get(scannerURI, Constants.MIMETYPE_PROTOBUF).getCode());
+    assertEquals(404, client.get(scannerURI, Constants.MIMETYPE_PROTOBUF).getCode());
+  }
+
+  @Test
+  public void testRowRangeFailure() throws IOException {
+    String range = "/" + TABLE_FAILING + "/row1,row4";
+    FailingScanObserver.failingRow = "row1";
+    assertEquals(503, client.get(range, Constants.MIMETYPE_PROTOBUF).getCode());
+    FailingScanObserver.failingRow = "row3";
+    assertEquals(503, client.get(range, Constants.MIMETYPE_PROTOBUF).getCode());
+
+    FailingScanObserver.failingRow = null;
+    Response response = client.get(range, Constants.MIMETYPE_PROTOBUF);
+    assertEquals(200, response.getCode());
+    CellSetModel model = new CellSetModel();
+    model.getObjectFromMessage(response.getBody());
+    assertEquals(3, countCellSet(model));
   }
 
   @Test

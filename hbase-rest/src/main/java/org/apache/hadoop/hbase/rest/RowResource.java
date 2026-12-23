@@ -122,7 +122,7 @@ public class RowResource extends ResourceBase {
       servlet.getMetrics().incrementSucessfulGetRequests(1);
       return Response.ok(model).build();
     } catch (Exception e) {
-      servlet.getMetrics().incrementFailedPutRequests(1);
+      servlet.getMetrics().incrementFailedGetRequests(1);
       return processException(e);
     }
   }
