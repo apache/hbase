@@ -89,6 +89,9 @@ public abstract class NormalUserScanQueryMatcher extends UserScanQueryMatcher {
       return returnCode;
     }
     long timestamp = cell.getTimestamp();
+    if (timestamp > evaluationTimestamp) {
+      return MatchCode.SKIP;
+    }
     byte typeByte = cell.getTypeByte();
     if (PrivateCellUtil.isDelete(typeByte)) {
       boolean includeDeleteMarker =

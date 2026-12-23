@@ -455,6 +455,7 @@ public class Get extends Query implements Row {
     }
     map.put("priority", getPriority());
     map.put("queryMetricsEnabled", queryMetricsEnabled);
+    map.put("evaluationTimestamp", getEvaluationTimestamp());
     return map;
   }
 
@@ -523,6 +524,12 @@ public class Get extends Query implements Row {
   @Override
   public Get setIsolationLevel(IsolationLevel level) {
     super.setIsolationLevel(level);
+    return this;
+  }
+
+  @Override
+  public Get setEvaluationTimestamp(long timestamp) {
+    super.setEvaluationTimestamp(timestamp);
     return this;
   }
 

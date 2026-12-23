@@ -52,11 +52,12 @@ public class TestOnlineLogRecord {
       + "    \"stopRow\": \"\\\\x00\\\\x00\\\\x01\\\\xC8\",\n" + "    \"limit\": -1,\n"
       + "    \"timeRange\": [\n" + "      0,\n" + "      9223372036854775807\n" + "    ],\n"
       + "    \"startRow\": \"\\\\x00\\\\x00\\\\x00{\",\n" + "    \"targetReplicaId\": -1,\n"
-      + "    \"batch\": -1,\n" + "    \"families\": {},\n" + "    \"priority\": -1,\n"
-      + "    \"storeOffset\": 0,\n" + "    \"queryMetricsEnabled\": false,\n"
-      + "    \"needCursorResult\": false,\n" + "    \"storeLimit\": -1,\n"
-      + "    \"cacheBlocks\": true,\n" + "    \"readType\": \"DEFAULT\",\n"
-      + "    \"allowPartialResults\": false,\n" + "    \"reversed\": false\n" + "  }\n" + "}";
+      + "    \"evaluationTimestamp\": 9223372036854775807,\n" + "    \"batch\": -1,\n"
+      + "    \"families\": {},\n" + "    \"priority\": -1,\n" + "    \"storeOffset\": 0,\n"
+      + "    \"queryMetricsEnabled\": false,\n" + "    \"needCursorResult\": false,\n"
+      + "    \"storeLimit\": -1,\n" + "    \"cacheBlocks\": true,\n"
+      + "    \"readType\": \"DEFAULT\",\n" + "    \"allowPartialResults\": false,\n"
+      + "    \"reversed\": false\n" + "  }\n" + "}";
     OnlineLogRecord o = new OnlineLogRecord(1, 2, 3, 4, 5, 6, null, null, null, null, null, null,
       null, 6, 7, 0, scan, Collections.emptyMap(), Collections.emptyMap());
     String actualOutput = o.toJsonPrettyPrint();

@@ -49,6 +49,34 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.ClientProtos;
 public class TestScan {
 
   @Test
+  public void testEvaluationTimestamp() throws IOException {
+    Scan query = new Scan();
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP,
+      ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
+    assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
+    for (long timestamp : new long[] { 0, 123456789L, HConstants.LATEST_TIMESTAMP - 1,
+      HConstants.LATEST_TIMESTAMP }) {
+      query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, query.getEvaluationTimestamp());
+      assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
+      assertEquals(timestamp,
+        ProtobufUtil.toScan(ProtobufUtil.toScan(query)).getEvaluationTimestamp());
+    }
+    assertTrue(query.getAttributesMap().isEmpty());
+  }
+
+  @Test
+  public void testEvaluationTimestampInMap() {
+    Scan query = new Scan();
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(123456789L);
+    assertEquals(123456789L, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP);
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+  }
+
+  @Test
   public void testAttributesSerialization() throws IOException {
     Scan scan = new Scan();
     scan.setAttribute("attribute1", Bytes.toBytes("value1"));

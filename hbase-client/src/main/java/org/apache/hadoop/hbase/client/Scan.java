@@ -835,6 +835,7 @@ public class Scan extends Query {
     }
     map.put("priority", getPriority());
     map.put("queryMetricsEnabled", queryMetricsEnabled);
+    map.put("evaluationTimestamp", getEvaluationTimestamp());
     return map;
   }
 
@@ -901,6 +902,12 @@ public class Scan extends Query {
   @Override
   public Scan setIsolationLevel(IsolationLevel level) {
     super.setIsolationLevel(level);
+    return this;
+  }
+
+  @Override
+  public Scan setEvaluationTimestamp(long timestamp) {
+    super.setEvaluationTimestamp(timestamp);
     return this;
   }
 
