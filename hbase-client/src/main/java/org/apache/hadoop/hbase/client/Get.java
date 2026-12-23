@@ -455,6 +455,7 @@ public class Get extends Query implements Row {
     }
     map.put("priority", getPriority());
     map.put("queryMetricsEnabled", queryMetricsEnabled);
+    map.put("evaluationTimestamp", getEvaluationTimestamp());
     return map;
   }
 

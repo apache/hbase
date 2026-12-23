@@ -835,6 +835,7 @@ public class Scan extends Query {
     }
     map.put("priority", getPriority());
     map.put("queryMetricsEnabled", queryMetricsEnabled);
+    map.put("evaluationTimestamp", getEvaluationTimestamp());
     return map;
   }
 

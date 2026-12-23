@@ -67,6 +67,16 @@ public class TestScan {
   }
 
   @Test
+  public void testEvaluationTimestampInMap() {
+    Scan query = new Scan();
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(123456789L);
+    assertEquals(123456789L, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP);
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+  }
+
+  @Test
   public void testAttributesSerialization() throws IOException {
     Scan scan = new Scan();
     scan.setAttribute("attribute1", Bytes.toBytes("value1"));
