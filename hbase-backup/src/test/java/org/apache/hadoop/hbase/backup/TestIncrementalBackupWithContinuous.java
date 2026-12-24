@@ -25,6 +25,7 @@ import static org.apache.hadoop.hbase.replication.regionserver.ReplicationMarker
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -39,20 +40,24 @@ import java.util.Set;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.backup.impl.BackupAdminImpl;
 import org.apache.hadoop.hbase.backup.impl.BackupManifest;
 import org.apache.hadoop.hbase.backup.impl.BackupSystemTable;
 import org.apache.hadoop.hbase.backup.util.BackupUtils;
+import org.apache.hadoop.hbase.client.Admin;
 import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.ResultScanner;
 import org.apache.hadoop.hbase.client.Scan;
 import org.apache.hadoop.hbase.client.Table;
+import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
 import org.apache.hadoop.hbase.tool.BulkLoadHFiles;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.CommonFSUtils;
+import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.HFileTestUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,6 +92,7 @@ public class TestIncrementalBackupWithContinuous extends TestBackupBase {
 
   @AfterEach
   public void afterTest() throws IOException {
+    deleteContinuousBackupReplicationPeerIfExists(TEST_UTIL.getAdmin());
     Path root = TEST_UTIL.getDataTestDirOnTestFS();
     Path backupWalDir = new Path(root, backupWalDirName);
     if (fs.exists(backupWalDir)) {
@@ -96,7 +102,147 @@ public class TestIncrementalBackupWithContinuous extends TestBackupBase {
     conf1.unset(CONTINUOUS_BACKUP_OFFSET_UPDATE_SIZE_THRESHOLD);
     conf1.unset(CONF_CONTINUOUS_BACKUP_WAL_DIR);
     conf1.setBoolean(REPLICATION_MARKER_ENABLED_KEY, REPLICATION_MARKER_ENABLED_DEFAULT);
-    deleteContinuousBackupReplicationPeerIfExists(TEST_UTIL.getAdmin());
+  }
+
+  @Test
+  public void testRecreatedTableWithLocalScope() throws Exception {
+    TableName source = TableName.valueOf("continuous_recreated_local");
+    List<TableName> tables = List.of(source);
+    try (Admin admin = TEST_UTIL.getConnection().getAdmin()) {
+      TEST_UTIL.createTable(source, famName).close();
+      TableDescriptor descriptor = admin.getDescriptor(source);
+      put(source, "A");
+      String oldFull = backupTables(BackupType.FULL, tables, BACKUP_ROOT_DIR, true);
+      putAndWaitForReplication(source, "A1");
+      admin.disableTable(source);
+      admin.deleteTable(source);
+      admin.createTable(descriptor);
+      put(source, "B");
+      assertEquals(Map.of("B", "value-B"), scan(source));
+      assertRequiresContinuousFullBackup(source, BACKUP_ROOT_DIR);
+      // An ordinary full backup does not re-enable replication for the new table.
+      String ordinaryFull = backupTables(BackupType.FULL, tables, BACKUP_ROOT_DIR);
+      assertRequiresContinuousFullBackup(source, BACKUP_ROOT_DIR);
+      String newFull = backupTables(BackupType.FULL, tables, BACKUP_ROOT_DIR, true);
+      putAndWaitForReplication(source, "C");
+      // Simulate a replication checkpoint that has not reached the new full backup.
+      try (BackupSystemTable systemTable = new BackupSystemTable(TEST_UTIL.getConnection())) {
+        BackupInfo full = systemTable.readBackupInfo(newFull);
+        long start = full.getStartTs();
+        try {
+          full.setStartTs(Long.MAX_VALUE);
+          systemTable.updateBackupInfo(full);
+          IOException e = assertThrows(IOException.class,
+            () -> backupTables(BackupType.INCREMENTAL, tables, BACKUP_ROOT_DIR, true));
+          assertTrue(e.getMessage().contains("Replication checkpoint")
+            && e.getMessage().contains(source.toString()), e::toString);
+        } finally {
+          full.setStartTs(start);
+          systemTable.updateBackupInfo(full);
+        }
+      }
+      String incremental = backupTables(BackupType.INCREMENTAL, tables, BACKUP_ROOT_DIR, true);
+      assertEquals(Map.of("B", "value-B", "C", "value-C"),
+        restore(BACKUP_ROOT_DIR, incremental, source, "local_copy"));
+      assertEquals(Map.of("A", "value-A"),
+        restore(BACKUP_ROOT_DIR, oldFull, source, "local_old_copy"));
+      try (BackupAdmin backupAdmin = getBackupAdmin()) {
+        assertEquals(1, backupAdmin.deleteBackups(new String[] { ordinaryFull }));
+        try (BackupSystemTable systemTable = new BackupSystemTable(TEST_UTIL.getConnection())) {
+          assertFalse(systemTable.getIncrementalBackupTableSet(BACKUP_ROOT_DIR).contains(source));
+        }
+        assertEquals(1, backupAdmin.deleteBackups(new String[] { newFull }));
+      }
+      assertRequiresContinuousFullBackup(source, BACKUP_ROOT_DIR);
+    }
+  }
+
+  @Test
+  public void testRecreatedTableCannotMixBackupModesAfterRollback() throws Exception {
+    TableName source = TableName.valueOf("continuous_recreated_rollback");
+    List<TableName> tables = List.of(source);
+    String root = BACKUP_ROOT_DIR + "-rollback";
+    String snapshot = "before-continuous-recreation";
+    try (Admin admin = TEST_UTIL.getConnection().getAdmin()) {
+      TEST_UTIL.createTable(source, famName).close();
+      TableDescriptor descriptor = admin.getDescriptor(source);
+      put(source, "A");
+      String oldFull = backupTables(BackupType.FULL, tables, root);
+      put(source, "A1");
+      admin.snapshot(snapshot, BackupSystemTable.getTableName(conf1));
+      admin.disableTable(source);
+      admin.deleteTable(source);
+      admin.createTable(descriptor);
+      put(source, "B");
+      admin.restoreBackupSystemTable(snapshot);
+      admin.deleteSnapshot(snapshot);
+      backupTables(BackupType.FULL, tables, root, true);
+      try (BackupSystemTable systemTable = new BackupSystemTable(TEST_UTIL.getConnection())) {
+        assertTrue(systemTable.getIncrementalBackupTableSet(root).contains(source));
+      }
+      IOException e =
+        assertThrows(IOException.class, () -> backupTables(BackupType.INCREMENTAL, tables, root));
+      assertTrue(
+        e.getMessage().contains("full backup") && e.getMessage().contains(source.toString()),
+        e::toString);
+      putAndWaitForReplication(source, "C");
+      String incremental = backupTables(BackupType.INCREMENTAL, tables, root, true);
+      assertEquals(Map.of("B", "value-B", "C", "value-C"),
+        restore(root, incremental, source, "rollback_copy"));
+      assertEquals(Map.of("A", "value-A"), restore(root, oldFull, source, "rollback_old_copy"));
+    }
+  }
+
+  @Test
+  public void testRecreatedTableRequiresContinuousFullBackup() throws Exception {
+    TableName source = TableName.valueOf("continuous_recreated");
+    List<TableName> tables = List.of(source);
+    try (Admin admin = TEST_UTIL.getConnection().getAdmin()) {
+      TEST_UTIL.createTable(source, famName).close();
+      put(source, "A");
+      String oldFull = backupTables(BackupType.FULL, tables, BACKUP_ROOT_DIR, true);
+      TableDescriptor descriptor = admin.getDescriptor(source);
+      putAndWaitForReplication(source, "A1");
+      admin.disableTable(source);
+      admin.deleteTable(source);
+      admin.createTable(descriptor);
+      putAndWaitForReplication(source, "B");
+      assertEquals(Map.of("B", "value-B"), scan(source));
+      assertRequiresContinuousFullBackup(source, BACKUP_ROOT_DIR);
+      String newRoot = BACKUP_ROOT_DIR + "-recreated";
+      String newFull = backupTables(BackupType.FULL, tables, newRoot, true);
+      assertRequiresContinuousFullBackup(source, BACKUP_ROOT_DIR);
+      putAndWaitForReplication(source, "C");
+      // A newer full backup in a different root must not move this root's WAL boundary.
+      backupTables(BackupType.FULL, tables, BACKUP_ROOT_DIR, true);
+      putAndWaitForReplication(source, "D");
+      String incremental = backupTables(BackupType.INCREMENTAL, tables, newRoot, true);
+      BackupManifest manifest =
+        HBackupFileSystem.getManifest(conf1, new Path(newRoot), incremental);
+      assertEquals(List.of(newFull, incremental), manifest.getDependentListByTable(source).stream()
+        .map(BackupManifest.BackupImage::getBackupId).toList());
+      assertEquals(Map.of("B", "value-B", "C", "value-C", "D", "value-D"),
+        restore(newRoot, incremental, source, "recreated_copy"));
+      assertEquals(Map.of("A", "value-A"),
+        restore(BACKUP_ROOT_DIR, oldFull, source, "recreated_old_copy"));
+    }
+  }
+
+  private void putAndWaitForReplication(TableName source, String key) throws Exception {
+    long start = EnvironmentEdgeManager.currentTime();
+    put(source, key);
+    ServerName server = TEST_UTIL.getRSForFirstRegionInTable(source).getServerName();
+    try (BackupSystemTable systemTable = new BackupSystemTable(TEST_UTIL.getConnection())) {
+      TEST_UTIL.waitFor(60000, 200,
+        () -> systemTable.getBackupCheckpointTimestamps().getOrDefault(server, 0L) >= start);
+    }
+  }
+
+  private void assertRequiresContinuousFullBackup(TableName source, String root) {
+    IOException e = assertThrows(IOException.class,
+      () -> backupTables(BackupType.INCREMENTAL, List.of(source), root, true));
+    assertTrue(e.getMessage().contains("continuous full backup")
+      && e.getMessage().contains(source.toString()), e::toString);
   }
 
   @Test
