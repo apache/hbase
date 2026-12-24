@@ -114,6 +114,21 @@ public final class X509Util {
     CLIENT_CONFIG_PREFIX + "truststore.type";
   public static final String TLS_CONFIG_CLIENT_TRUSTSTORE_PASSWORD =
     CLIENT_CONFIG_PREFIX + "truststore.password";
+  /**
+   * CA certificates as a PEM string, used in place of a truststore file. Named after Kafka's
+   * {@code ssl.truststore.certificates}.
+   */
+  public static final String TLS_CONFIG_CLIENT_TRUSTSTORE_CERTIFICATES =
+    CLIENT_CONFIG_PREFIX + "truststore.certificates";
+  /**
+   * Not supported: inline certificates exist for the client role only. The client rejects the
+   * unscoped form and the server rejects both forms, because each would otherwise be ignored there
+   * without a warning.
+   */
+  private static final String UNSUPPORTED_TRUSTSTORE_CERTIFICATES =
+    CONFIG_PREFIX + "truststore.certificates";
+  private static final String UNSUPPORTED_SERVER_TRUSTSTORE_CERTIFICATES =
+    SERVER_CONFIG_PREFIX + "truststore.certificates";
 
   public static final String TLS_CONFIG_SERVER_KEYSTORE_LOCATION =
     SERVER_CONFIG_PREFIX + "keystore.location";
@@ -242,6 +257,10 @@ public final class X509Util {
         .keyManager(createKeyManager(keyStoreLocation, keyStorePassword, keyStoreType));
     }
 
+    if (config.get(UNSUPPORTED_TRUSTSTORE_CERTIFICATES) != null) {
+      throw new IllegalArgumentException(UNSUPPORTED_TRUSTSTORE_CERTIFICATES
+        + " is not supported. Set " + TLS_CONFIG_CLIENT_TRUSTSTORE_CERTIFICATES + " instead.");
+    }
     TLSStore trustStore =
       TLSStore.resolve(config, CLIENT_CONFIG_PREFIX, CONFIG_PREFIX, TLSStore.Keys.RPC_TRUSTSTORE);
     String trustStoreLocation = trustStore.getLocation();
@@ -255,7 +274,10 @@ public final class X509Util {
       config.getBoolean(HBASE_CLIENT_NETTY_TLS_VERIFY_SERVER_HOSTNAME, true);
     boolean allowReverseDnsLookup = config.getBoolean(TLS_CONFIG_REVERSE_DNS_LOOKUP_ENABLED, true);
 
-    if (trustStoreLocation.isEmpty()) {
+    if (trustStore.getCertificates() != null) {
+      sslContextBuilder.trustManager(createTrustManagerFromPem(trustStore.getCertificates(),
+        sslCrlEnabled, sslOcspEnabled, verifyServerHostname, allowReverseDnsLookup));
+    } else if (trustStoreLocation.isEmpty()) {
       LOG.warn("Neither {} nor {} specified", TLS_CONFIG_CLIENT_TRUSTSTORE_LOCATION,
         TLS_CONFIG_TRUSTSTORE_LOCATION);
     } else {
@@ -327,6 +349,17 @@ public final class X509Util {
       .forServer(createKeyManager(keyStoreLocation, keyStorePassword, keyStoreType));
 
     configureOpenSslIfAvailable(sslContextBuilder, config);
+    // Inline PEM certificates are a client-only option. Without this check, the server form would
+    // silently replace the legacy truststore with no truststore at all, and the unscoped form
+    // would be ignored.
+    for (String key : new String[] { UNSUPPORTED_SERVER_TRUSTSTORE_CERTIFICATES,
+      UNSUPPORTED_TRUSTSTORE_CERTIFICATES }) {
+      if (config.get(key) != null) {
+        throw new IllegalArgumentException(
+          key + " is not supported on the server. Set " + TLS_CONFIG_SERVER_TRUSTSTORE_LOCATION
+            + " or " + TLS_CONFIG_TRUSTSTORE_LOCATION + " instead.");
+      }
+    }
     TLSStore trustStore =
       TLSStore.resolve(config, SERVER_CONFIG_PREFIX, CONFIG_PREFIX, TLSStore.Keys.RPC_TRUSTSTORE);
     String trustStoreLocation = trustStore.getLocation();
@@ -436,35 +469,59 @@ public final class X509Util {
       KeyStore ts = FileKeyStoreLoaderBuilderProvider.getBuilderForKeyStoreFileType(storeFileType)
         .setTrustStorePath(trustStoreLocation).setTrustStorePassword(trustStorePassword).build()
         .loadTrustStore();
-
-      PKIXBuilderParameters pbParams = new PKIXBuilderParameters(ts, new X509CertSelector());
-      if (crlEnabled || ocspEnabled) {
-        pbParams.setRevocationEnabled(true);
-        System.setProperty("com.sun.net.ssl.checkRevocation", "true");
-        if (crlEnabled) {
-          System.setProperty("com.sun.security.enableCRLDP", "true");
-        }
-        if (ocspEnabled) {
-          Security.setProperty("ocsp.enable", "true");
-        }
-      } else {
-        pbParams.setRevocationEnabled(false);
-      }
-
-      // Revocation checking is only supported with the PKIX algorithm
-      TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX");
-      tmf.init(new CertPathTrustManagerParameters(pbParams));
-
-      for (final TrustManager tm : tmf.getTrustManagers()) {
-        if (tm instanceof X509ExtendedTrustManager) {
-          return new HBaseTrustManager((X509ExtendedTrustManager) tm, verifyHostName,
-            allowReverseDnsLookup);
-        }
-      }
-      throw new TrustManagerException("Couldn't find X509TrustManager");
+      return createTrustManager(ts, crlEnabled, ocspEnabled, verifyHostName, allowReverseDnsLookup);
     } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
       throw new TrustManagerException(e);
     }
+  }
+
+  /**
+   * Creates a trust manager from CA certificates given as a PEM string instead of a file. See
+   * {@link #createTrustManager(String, char[], String, boolean, boolean, boolean, boolean)} for the
+   * other parameters.
+   * @param certificates one or more X.509 certificates in PEM format.
+   */
+  static X509TrustManager createTrustManagerFromPem(String certificates, boolean crlEnabled,
+    boolean ocspEnabled, boolean verifyHostName, boolean allowReverseDnsLookup)
+    throws TrustManagerException {
+    try {
+      return createTrustManager(PemReader.loadTrustStore(certificates), crlEnabled, ocspEnabled,
+        verifyHostName, allowReverseDnsLookup);
+    } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+      throw new TrustManagerException(
+        "Cannot load the certificates in " + TLS_CONFIG_CLIENT_TRUSTSTORE_CERTIFICATES + ": " + e,
+        e);
+    }
+  }
+
+  private static X509TrustManager createTrustManager(KeyStore ts, boolean crlEnabled,
+    boolean ocspEnabled, boolean verifyHostName, boolean allowReverseDnsLookup)
+    throws GeneralSecurityException, TrustManagerException {
+    PKIXBuilderParameters pbParams = new PKIXBuilderParameters(ts, new X509CertSelector());
+    if (crlEnabled || ocspEnabled) {
+      pbParams.setRevocationEnabled(true);
+      System.setProperty("com.sun.net.ssl.checkRevocation", "true");
+      if (crlEnabled) {
+        System.setProperty("com.sun.security.enableCRLDP", "true");
+      }
+      if (ocspEnabled) {
+        Security.setProperty("ocsp.enable", "true");
+      }
+    } else {
+      pbParams.setRevocationEnabled(false);
+    }
+
+    // Revocation checking is only supported with the PKIX algorithm
+    TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX");
+    tmf.init(new CertPathTrustManagerParameters(pbParams));
+
+    for (final TrustManager tm : tmf.getTrustManagers()) {
+      if (tm instanceof X509ExtendedTrustManager) {
+        return new HBaseTrustManager((X509ExtendedTrustManager) tm, verifyHostName,
+          allowReverseDnsLookup);
+      }
+    }
+    throw new TrustManagerException("Couldn't find X509TrustManager");
   }
 
   private static String[] getEnabledProtocols(Configuration config) {
