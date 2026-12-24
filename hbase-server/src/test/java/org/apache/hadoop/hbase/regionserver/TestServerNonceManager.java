@@ -96,6 +96,37 @@ public class TestServerNonceManager {
   }
 
   @Test
+  public void testHasOperationSucceeded() throws Exception {
+    ManualEnvironmentEdge edge = new ManualEnvironmentEdge();
+    EnvironmentEdgeManager.injectEdge(edge);
+    try {
+      ServerNonceManager nm = createManager(6);
+      ScheduledChore cleanup = nm.createCleanupScheduledChore(Mockito.mock(Stoppable.class));
+      edge.setValue(1);
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, NO_NONCE));
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, 1));
+      // Checking must not start the operation.
+      assertTrue(nm.startOperation(NO_NONCE, 1, createStoppable()));
+      // Must return right away for an operation in progress.
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, 1));
+      nm.endOperation(NO_NONCE, 1, false);
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, 1));
+      assertTrue(nm.startOperation(NO_NONCE, 1, createStoppable()));
+      nm.endOperation(NO_NONCE, 1, true);
+      assertTrue(nm.hasOperationSucceeded(NO_NONCE, 1));
+      assertFalse(nm.hasOperationSucceeded(1, 1));
+      nm.reportOperationFromWal(NO_NONCE, 2, 1);
+      assertTrue(nm.hasOperationSucceeded(NO_NONCE, 2));
+      edge.setValue(8);
+      cleanup.choreForTesting();
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, 1));
+      assertFalse(nm.hasOperationSucceeded(NO_NONCE, 2));
+    } finally {
+      EnvironmentEdgeManager.reset();
+    }
+  }
+
+  @Test
   public void testNoEndWithoutStart() {
     ServerNonceManager nm = createManager();
     try {
