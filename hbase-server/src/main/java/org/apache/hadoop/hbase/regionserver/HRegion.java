@@ -5013,14 +5013,23 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       success = true;
     } finally {
       // Call complete rather than completeAndWait because we probably had error if walKey != null
-      if (writeEntry != null) mvcc.complete(writeEntry);
-
-      if (locked) {
-        this.updatesLock.readLock().unlock();
+      try {
+        if (writeEntry != null && !writeEntry.isCompleted()) {
+          mvcc.complete(writeEntry);
+        }
+      } finally {
+        try {
+          if (locked) {
+            this.updatesLock.readLock().unlock();
+          }
+        } finally {
+          try {
+            releaseRowLocks(acquiredRowLocks);
+          } finally {
+            enableInterrupts();
+          }
+        }
       }
-      releaseRowLocks(acquiredRowLocks);
-
-      enableInterrupts();
 
       final int finalLastIndexExclusive =
         miniBatchOp != null ? miniBatchOp.getLastIndexExclusive() : batchOp.size();
