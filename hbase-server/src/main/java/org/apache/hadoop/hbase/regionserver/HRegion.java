@@ -4151,7 +4151,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
      * Starts the nonce operation for a mutation, if needed.
      * @return whether to proceed this mutation.
      */
-    private boolean startNonceOperation() throws IOException {
+    protected boolean startNonceOperation() throws IOException {
       if (
         region.rsServices == null || region.rsServices.getNonceManager() == null
           || nonce == HConstants.NO_NONCE
@@ -4545,18 +4545,16 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
         // For nonce operations
         if (canProceed && nonce != HConstants.NO_NONCE) {
-          boolean[] areAllIncrementsAndAppendsSuccessful = new boolean[] { true };
+          // Puts and Deletes count too, as a retry of a checkAndMutate does not apply them again
+          boolean[] areAllMutationsSuccessful = new boolean[] { true };
           visitBatchOperations(false, miniBatchOp.getLastIndexExclusive(), (int i) -> {
-            Mutation mutation = getMutation(i);
-            if (mutation instanceof Increment || mutation instanceof Append) {
-              if (retCodeDetails[i].getOperationStatusCode() != OperationStatusCode.SUCCESS) {
-                areAllIncrementsAndAppendsSuccessful[0] = false;
-                return false;
-              }
+            if (retCodeDetails[i].getOperationStatusCode() != OperationStatusCode.SUCCESS) {
+              areAllMutationsSuccessful[0] = false;
+              return false;
             }
             return true;
           });
-          endNonceOperation(areAllIncrementsAndAppendsSuccessful[0]);
+          endNonceOperation(areAllMutationsSuccessful[0]);
         }
 
         // See if the column families were consistent through the whole thing.
@@ -5197,6 +5195,16 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
           }
         }
 
+        // If an earlier attempt has applied this operation, the condition was met at that time. Do
+        // not check it again, the attempt itself may have changed the cells it reads. The attempt
+        // held the row lock until its nonce operation ended, so we will not miss it here.
+        if (hasNonceOperationSucceeded(nonceGroup, nonce)) {
+          Result r = getResultOfDuplicate(checkAndMutate.getAction(), nonceGroup, nonce);
+          this.checkAndMutateChecksPassed.increment();
+          return new CheckAndMutateResult(true, r)
+            .setMetrics(checkAndMutate.isQueryMetricsEnabled() ? new QueryMetrics(0) : null);
+        }
+
         // NOTE: We used to wait here until mvcc caught up: mvcc.await();
         // Supposition is that now all changes are done under row locks, then when we go to read,
         // we'll get the latest on this row.
@@ -5277,6 +5285,32 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     } finally {
       closeRegionOperation();
     }
+  }
+
+  private boolean hasNonceOperationSucceeded(long nonceGroup, long nonce) {
+    return rsServices != null && rsServices.getNonceManager() != null
+      && rsServices.getNonceManager().hasOperationSucceeded(nonceGroup, nonce);
+  }
+
+  /**
+   * Returns the result of an action that an earlier attempt with the same nonce has applied. The
+   * Increments and Appends go through the batch as duplicates, which turns them into Gets. Puts and
+   * Deletes are left out, applying them again could overwrite what others have written since.
+   */
+  private Result getResultOfDuplicate(Row action, long nonceGroup, long nonce) throws IOException {
+    List<Mutation> mutations = action instanceof RowMutations
+      ? ((RowMutations) action).getMutations()
+      : Collections.singletonList((Mutation) action);
+    Mutation[] incrementsAndAppends = mutations.stream()
+      .filter(m -> m instanceof Increment || m instanceof Append).toArray(Mutation[]::new);
+    return mergeResults(
+      batchMutate(new MutationBatchOperation(this, incrementsAndAppends, true, nonceGroup, nonce) {
+        @Override
+        protected boolean startNonceOperation() {
+          // Do not ask the nonce manager again, the nonce may have expired in the meantime
+          return false;
+        }
+      }));
   }
 
   private void checkMutationType(final Mutation mutation) throws DoNotRetryIOException {
@@ -8235,8 +8269,11 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   public Result mutateRow(RowMutations rm, long nonceGroup, long nonce) throws IOException {
     final List<Mutation> m = rm.getMutations();
-    OperationStatus[] statuses = batchMutate(m.toArray(new Mutation[0]), true, nonceGroup, nonce);
+    return mergeResults(batchMutate(m.toArray(new Mutation[0]), true, nonceGroup, nonce));
+  }
 
+  /** Merges the results of the Increment/Append operations, returns null if there are none */
+  private static Result mergeResults(OperationStatus[] statuses) {
     List<Result> results = new ArrayList<>();
     for (OperationStatus status : statuses) {
       if (status.getResult() != null) {
@@ -8248,7 +8285,6 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       return null;
     }
 
-    // Merge the results of the Increment/Append operations
     List<Cell> cells = new ArrayList<>();
     for (Result result : results) {
       if (result.rawCells() != null) {

@@ -19,6 +19,9 @@ package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -27,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.TableName;
@@ -34,6 +38,7 @@ import org.apache.hadoop.hbase.coprocessor.ObserverContext;
 import org.apache.hadoop.hbase.coprocessor.RegionCoprocessor;
 import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
 import org.apache.hadoop.hbase.coprocessor.RegionObserver;
+import org.apache.hadoop.hbase.regionserver.HRegion;
 import org.apache.hadoop.hbase.regionserver.MiniBatchOperationInProgress;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -66,6 +71,8 @@ public class TestAsyncTableNoncedRetry {
 
   private static final byte[] VALUE = Bytes.toBytes("value");
 
+  private static final byte[] VALUE2 = Bytes.toBytes("value2");
+
   private static AsyncConnection ASYNC_CONN;
 
   private byte[] row;
@@ -92,6 +99,33 @@ public class TestAsyncTableNoncedRetry {
       // We sleep when the last of the miniBatchOperation is executed
       if (CALLED.getAndIncrement() == miniBatchOperationCount - 1) {
         Threads.sleepWithoutInterrupt(SLEEP_TIME);
+      }
+    }
+  }
+
+  /** Handles the Increments itself and then fails the first batch */
+  public static final class BypassIncrementAndFailOnceCP
+    implements RegionObserver, RegionCoprocessor {
+
+    private final AtomicBoolean failed = new AtomicBoolean();
+
+    @Override
+    public Optional<RegionObserver> getRegionObserver() {
+      return Optional.of(this);
+    }
+
+    @Override
+    public Result preIncrementAfterRowLock(
+      ObserverContext<? extends RegionCoprocessorEnvironment> c, Increment increment) {
+      c.bypass();
+      return Result.EMPTY_RESULT;
+    }
+
+    @Override
+    public void preBatchMutate(ObserverContext<? extends RegionCoprocessorEnvironment> c,
+      MiniBatchOperationInProgress<Mutation> miniBatchOp) throws IOException {
+      if (failed.compareAndSet(false, true)) {
+        throw new IOException("Inject error");
       }
     }
   }
@@ -324,6 +358,126 @@ public class TestAsyncTableNoncedRetry {
     assertTrue(result.isSuccess());
     assertEquals(1L, Bytes.toLong(result.getResult().getValue(FAMILY, QUALIFIER)));
     assertArrayEquals(VALUE, result.getResult().getValue(FAMILY, QUALIFIER2));
+  }
+
+  private Result checkAndMutateWithRetry(CheckAndMutate checkAndMutate)
+    throws InterruptedException, ExecutionException {
+    assertEquals(0, CALLED.get());
+    AsyncTable<?> table = ASYNC_CONN.getTableBuilder(TABLE_NAME)
+      .setRpcTimeout(RPC_TIMEOUT, TimeUnit.MILLISECONDS).build();
+
+    miniBatchOperationCount = 1;
+    CheckAndMutateResult result = table.checkAndMutate(checkAndMutate).get();
+
+    // make sure we called twice and the result is still correct
+    assertTrue(result.isSuccess());
+    assertEquals(2, CALLED.get());
+    return result.getResult();
+  }
+
+  @Test
+  public void testIncrementInCheckAndMutateOnSameQualifier()
+    throws InterruptedException, ExecutionException {
+    Result result = checkAndMutateWithRetry(CheckAndMutate.newBuilder(row)
+      .ifNotExists(FAMILY, QUALIFIER).build(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L)));
+
+    assertEquals(1L, Bytes.toLong(result.getValue(FAMILY, QUALIFIER)));
+  }
+
+  @Test
+  public void testIncrementInCheckAndMutateOnSameQualifierWhenReturnResultsEqualsFalse()
+    throws InterruptedException, ExecutionException {
+    Result result =
+      checkAndMutateWithRetry(CheckAndMutate.newBuilder(row).ifNotExists(FAMILY, QUALIFIER)
+        .build(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L).setReturnResults(false)));
+
+    assertTrue(result.isEmpty());
+  }
+
+  @Test
+  public void testAppendInCheckAndMutateOnSameQualifier()
+    throws InterruptedException, ExecutionException {
+    Result result = checkAndMutateWithRetry(CheckAndMutate.newBuilder(row)
+      .ifNotExists(FAMILY, QUALIFIER).build(new Append(row).addColumn(FAMILY, QUALIFIER, VALUE)));
+
+    assertArrayEquals(VALUE, result.getValue(FAMILY, QUALIFIER));
+  }
+
+  @Test
+  public void testRowMutationsInCheckAndMutateOnSameQualifier()
+    throws InterruptedException, ExecutionException, IOException {
+    Result result =
+      checkAndMutateWithRetry(CheckAndMutate.newBuilder(row).ifNotExists(FAMILY, QUALIFIER)
+        .build(new RowMutations(row).add(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L))
+          .add(new Append(row).addColumn(FAMILY, QUALIFIER2, VALUE))));
+
+    assertEquals(1L, Bytes.toLong(result.getValue(FAMILY, QUALIFIER)));
+    assertArrayEquals(VALUE, result.getValue(FAMILY, QUALIFIER2));
+  }
+
+  // The tests below send the retry to the region directly, to control what happens before it.
+
+  private static HRegion getRegion(TableName tableName) {
+    miniBatchOperationCount = 0; // do not sleep
+    return TEST_UTIL.getHBaseCluster().getRegions(tableName).get(0);
+  }
+
+  @Test
+  public void testRetryAfterConditionNotMatched() throws IOException {
+    HRegion region = getRegion(TABLE_NAME);
+    CheckAndMutate checkAndMutate =
+      CheckAndMutate.newBuilder(row).ifEquals(FAMILY, QUALIFIER2, VALUE)
+        .build(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L));
+
+    assertFalse(region.checkAndMutate(checkAndMutate, 1, 1).isSuccess());
+    assertFalse(region.checkAndMutate(checkAndMutate, 1, 1).isSuccess());
+
+    // nothing has been applied for this nonce, so the condition still decides
+    region.put(new Put(row).addColumn(FAMILY, QUALIFIER2, VALUE));
+    CheckAndMutateResult result = region.checkAndMutate(checkAndMutate, 1, 1);
+    assertTrue(result.isSuccess());
+    assertEquals(1L, Bytes.toLong(result.getResult().getValue(FAMILY, QUALIFIER)));
+  }
+
+  private CheckAndMutate putAndIncrementIfNotExists() throws IOException {
+    return CheckAndMutate.newBuilder(row).ifNotExists(FAMILY, QUALIFIER2).queryMetricsEnabled(true)
+      .build(new RowMutations(row).add(new Put(row).addColumn(FAMILY, QUALIFIER2, VALUE))
+        .add(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L)));
+  }
+
+  @Test
+  public void testRetryAfterRowChanged() throws IOException {
+    HRegion region = getRegion(TABLE_NAME);
+    assertTrue(region.checkAndMutate(putAndIncrementIfNotExists(), 1, 2).isSuccess());
+
+    // another client changes the row before the retry arrives
+    region.put(new Put(row).addColumn(FAMILY, QUALIFIER2, VALUE2));
+    region.increment(new Increment(row).addColumn(FAMILY, QUALIFIER, 1L));
+
+    // the retry returns the result of the first attempt and does not change the row
+    CheckAndMutateResult result = region.checkAndMutate(putAndIncrementIfNotExists(), 1, 2);
+    assertTrue(result.isSuccess());
+    assertEquals(1L, Bytes.toLong(result.getResult().getValue(FAMILY, QUALIFIER)));
+    assertNotNull(result.getMetrics());
+    Result current = region.get(new Get(row));
+    assertArrayEquals(VALUE2, current.getValue(FAMILY, QUALIFIER2));
+    assertEquals(2L, Bytes.toLong(current.getValue(FAMILY, QUALIFIER)));
+  }
+
+  @Test
+  public void testRetryAfterFailureWithIncrementBypassed() throws IOException {
+    TableName tableName = TableName.valueOf("bypass");
+    TEST_UTIL.getAdmin()
+      .createTable(TableDescriptorBuilder.newBuilder(tableName)
+        .setColumnFamily(ColumnFamilyDescriptorBuilder.of(FAMILY))
+        .setCoprocessor(BypassIncrementAndFailOnceCP.class.getName()).build());
+    HRegion region = getRegion(tableName);
+    assertThrows(IOException.class,
+      () -> region.checkAndMutate(putAndIncrementIfNotExists(), 1, 3));
+
+    // the Put has not been applied, so the retry has to do it
+    assertTrue(region.checkAndMutate(putAndIncrementIfNotExists(), 1, 3).isSuccess());
+    assertArrayEquals(VALUE, region.get(new Get(row)).getValue(FAMILY, QUALIFIER2));
   }
 
   @Test

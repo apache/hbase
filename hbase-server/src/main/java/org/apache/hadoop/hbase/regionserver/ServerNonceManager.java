@@ -170,6 +170,26 @@ public class ServerNonceManager {
   }
 
   /**
+   * Checks whether the operation with such nonce has already succeeded, without starting it. Does
+   * not wait if the operation is in progress, as it has not succeeded yet.
+   * @param group Nonce group.
+   * @param nonce Nonce.
+   * @return true if the operation has already succeeded; false otherwise.
+   */
+  public boolean hasOperationSucceeded(long group, long nonce) {
+    if (nonce == HConstants.NO_NONCE) {
+      return false;
+    }
+    OperationContext ctx = nonces.get(new NonceKey(group, nonce));
+    if (ctx == null) {
+      return false;
+    }
+    synchronized (ctx) {
+      return ctx.getState() == OperationContext.DONT_PROCEED;
+    }
+  }
+
+  /**
    * Ends the operation started by startOperation.
    * @param group   Nonce group.
    * @param nonce   Nonce.
