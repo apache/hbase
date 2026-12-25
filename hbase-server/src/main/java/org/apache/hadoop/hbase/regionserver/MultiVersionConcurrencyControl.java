@@ -282,7 +282,7 @@ public class MultiVersionConcurrencyControl {
       this.completed = true;
     }
 
-    private boolean isCompleted() {
+    boolean isCompleted() {
       return this.completed;
     }
 
