@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -823,7 +824,7 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public Compression.Algorithm getCompressionType() {
       return getStringOrDefault(COMPRESSION_BYTES,
-        n -> Compression.Algorithm.valueOf(n.toUpperCase()), DEFAULT_COMPRESSION);
+        n -> Compression.Algorithm.valueOf(n.toUpperCase(Locale.ROOT)), DEFAULT_COMPRESSION);
     }
 
     /**
@@ -840,7 +841,7 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public DataBlockEncoding getDataBlockEncoding() {
       return getStringOrDefault(DATA_BLOCK_ENCODING_BYTES,
-        n -> DataBlockEncoding.valueOf(n.toUpperCase()), DataBlockEncoding.NONE);
+        n -> DataBlockEncoding.valueOf(n.toUpperCase(Locale.ROOT)), DataBlockEncoding.NONE);
     }
 
     /**
@@ -856,7 +857,7 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public IndexBlockEncoding getIndexBlockEncoding() {
       return getStringOrDefault(INDEX_BLOCK_ENCODING_BYTES,
-        n -> IndexBlockEncoding.valueOf(n.toUpperCase()), IndexBlockEncoding.NONE);
+        n -> IndexBlockEncoding.valueOf(n.toUpperCase(Locale.ROOT)), IndexBlockEncoding.NONE);
     }
 
     /**
@@ -886,19 +887,19 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public Compression.Algorithm getCompactionCompressionType() {
       return getStringOrDefault(COMPRESSION_COMPACT_BYTES,
-        n -> Compression.Algorithm.valueOf(n.toUpperCase()), getCompressionType());
+        n -> Compression.Algorithm.valueOf(n.toUpperCase(Locale.ROOT)), getCompressionType());
     }
 
     @Override
     public Compression.Algorithm getMajorCompactionCompressionType() {
       return getStringOrDefault(COMPRESSION_COMPACT_MAJOR_BYTES,
-        n -> Compression.Algorithm.valueOf(n.toUpperCase()), getCompactionCompressionType());
+        n -> Compression.Algorithm.valueOf(n.toUpperCase(Locale.ROOT)), getCompactionCompressionType());
     }
 
     @Override
     public Compression.Algorithm getMinorCompactionCompressionType() {
       return getStringOrDefault(COMPRESSION_COMPACT_MINOR_BYTES,
-        n -> Compression.Algorithm.valueOf(n.toUpperCase()), getCompactionCompressionType());
+        n -> Compression.Algorithm.valueOf(n.toUpperCase(Locale.ROOT)), getCompactionCompressionType());
     }
 
     /**
@@ -941,7 +942,7 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public MemoryCompactionPolicy getInMemoryCompaction() {
       return getStringOrDefault(IN_MEMORY_COMPACTION_BYTES,
-        n -> MemoryCompactionPolicy.valueOf(n.toUpperCase()), null);
+        n -> MemoryCompactionPolicy.valueOf(n.toUpperCase(Locale.ROOT)), null);
     }
 
     public ModifyableColumnFamilyDescriptor
@@ -1045,7 +1046,7 @@ public class ColumnFamilyDescriptorBuilder {
 
     @Override
     public BloomType getBloomFilterType() {
-      return getStringOrDefault(BLOOMFILTER_BYTES, n -> BloomType.valueOf(n.toUpperCase()),
+      return getStringOrDefault(BLOOMFILTER_BYTES, n -> BloomType.valueOf(n.toUpperCase(Locale.ROOT)),
         DEFAULT_BLOOMFILTER);
     }
 
@@ -1396,7 +1397,7 @@ public class ColumnFamilyDescriptorBuilder {
     @Override
     public MobCompactPartitionPolicy getMobCompactPartitionPolicy() {
       return getStringOrDefault(MOB_COMPACT_PARTITION_POLICY_BYTES,
-        n -> MobCompactPartitionPolicy.valueOf(n.toUpperCase()),
+        n -> MobCompactPartitionPolicy.valueOf(n.toUpperCase(Locale.ROOT)),
         DEFAULT_MOB_COMPACT_PARTITION_POLICY);
     }
 
