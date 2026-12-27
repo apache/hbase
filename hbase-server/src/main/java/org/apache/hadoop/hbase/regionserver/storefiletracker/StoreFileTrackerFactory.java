@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.regionserver.storefiletracker;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
@@ -95,7 +96,7 @@ public final class StoreFileTrackerFactory {
 
   public static Class<? extends StoreFileTracker> getTrackerClass(Configuration conf) {
     try {
-      Trackers tracker = Trackers.valueOf(getStoreFileTrackerName(conf).toUpperCase());
+      Trackers tracker = Trackers.valueOf(getStoreFileTrackerName(conf).toUpperCase(Locale.ROOT));
       return tracker.clazz;
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
@@ -105,7 +106,7 @@ public final class StoreFileTrackerFactory {
 
   public static Class<? extends StoreFileTracker> getTrackerClass(String trackerNameOrClass) {
     try {
-      Trackers tracker = Trackers.valueOf(trackerNameOrClass.toUpperCase());
+      Trackers tracker = Trackers.valueOf(trackerNameOrClass.toUpperCase(Locale.ROOT));
       return tracker.clazz;
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
@@ -160,7 +161,7 @@ public final class StoreFileTrackerFactory {
     String trackerName =
       Preconditions.checkNotNull(conf.get(configName), "config %s is not set", configName);
     try {
-      return Trackers.valueOf(trackerName.toUpperCase()).clazz
+      return Trackers.valueOf(trackerName.toUpperCase(Locale.ROOT)).clazz
         .asSubclass(StoreFileTrackerBase.class);
     } catch (IllegalArgumentException e) {
       // Fall back to them specifying a class name
