@@ -19,7 +19,10 @@ package org.apache.hadoop.hbase.ipc;
 
 import org.apache.yetus.audience.InterfaceAudience;
 
-@InterfaceAudience.Private
 @SuppressWarnings("serial")
-public class EmptyServiceNameException extends FatalConnectionException {
+@InterfaceAudience.Private
+public class UnknownServiceException extends FatalConnectionException {
+  public UnknownServiceException(final String msg) {
+    super(msg);
+  }
 }

@@ -362,19 +362,37 @@ public abstract class ServerRpcConnection implements Closeable {
     if (connectionHeaderRead) {
       processRequest(buf);
     } else {
-      processConnectionHeader(buf);
-      callCleanupIfNeeded();
-      this.connectionHeaderRead = true;
-      this.rpcServer.getRpcCoprocessorHost().preAuthorizeConnection(connectionHeader, addr);
+      try {
+        processConnectionHeader(buf);
+        callCleanupIfNeeded();
+        this.connectionHeaderRead = true;
+        this.rpcServer.getRpcCoprocessorHost().preAuthorizeConnection(connectionHeader, addr);
+      } catch (IOException e) {
+        doConnectionHeaderErrorResponse(e);
+        throw e;
+      }
       if (rpcServer.needAuthorization() && !authorizeConnection()) {
-        // Throw FatalConnectionException wrapping ACE so client does right thing and closes
-        // down the connection instead of trying to read non-existent retun.
+        // authorizeConnection already transmitted the AccessDeniedException with call id -1 to the
+        // client. Rethrow to tear down the connection.
         throw new AccessDeniedException("Connection from " + this + " for service "
           + connectionHeader.getServiceName() + " is unauthorized for user: " + ugi);
       }
       this.user = this.rpcServer.userProvider.create(this.ugi);
       this.rpcServer.getRpcCoprocessorHost().postAuthorizeConnection(
         this.user != null ? this.user.getName() : null, this.clientCertificateChain);
+    }
+  }
+
+  /**
+   * Transmits a connection level error response (call id -1) when rejecting a connection header so
+   * the client receives the underlying failure reason before disconnect.
+   */
+  private void doConnectionHeaderErrorResponse(IOException e) {
+    String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+    try {
+      doRespond(getErrorResponse(msg, e));
+    } catch (IOException | RuntimeException sendError) {
+      e.addSuppressed(sendError);
     }
   }
 
@@ -433,8 +451,8 @@ public abstract class ServerRpcConnection implements Closeable {
       }
     }
     String serviceName = connectionHeader.getServiceName();
-    if (serviceName == null) {
-      throw new EmptyServiceNameException();
+    if (serviceName.isEmpty()) {
+      throw new EmptyServiceNameException("Connection header has no service name");
     }
     this.service = RpcServer.getService(this.rpcServer.services, serviceName);
     if (this.service == null) {

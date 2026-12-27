@@ -24,6 +24,7 @@ import static org.apache.hadoop.hbase.security.HBaseKerberosUtils.getPrincipalFo
 import static org.apache.hadoop.hbase.security.HBaseKerberosUtils.loginKerberosPrincipal;
 import static org.apache.hadoop.hbase.security.HBaseKerberosUtils.setSecuredConfiguration;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.either;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,6 +56,8 @@ import org.apache.hadoop.hbase.ipc.RpcClient;
 import org.apache.hadoop.hbase.ipc.RpcClientFactory;
 import org.apache.hadoop.hbase.ipc.RpcServer;
 import org.apache.hadoop.hbase.ipc.RpcServerFactory;
+import org.apache.hadoop.hbase.ipc.UnsupportedCryptoException;
+import org.apache.hadoop.ipc.RemoteException;
 import org.apache.hadoop.minikdc.MiniKdc;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.apache.hadoop.security.UserGroupInformation.AuthenticationMethod;
@@ -195,14 +198,43 @@ public class AbstractTestSecureIPC {
 
     clientConf.set(User.HBASE_SECURITY_CONF_KEY, "simple");
     serverConf.setBoolean(RpcServer.FALLBACK_TO_INSECURE_CLIENT_AUTH, false);
-    IOException error =
-      assertThrows(IOException.class, () -> callRpcService(User.create(clientUgi)));
-    // server just closes the connection, so we could get broken pipe, or EOF, or connection closed,
-    // or socket exception
-    if (error.getMessage() == null || !error.getMessage().contains("Broken pipe")) {
-      assertThat(error, either(instanceOf(EOFException.class))
-        .or(instanceOf(ConnectionClosedException.class)).or(instanceOf(SocketException.class)));
+    // Retry across transient disconnect races (broken pipe, EOF, or socket reset) that can occur
+    // when the server closes the channel immediately after sending AccessDeniedException.
+    IOException error = null;
+    for (int i = 0; i < 10; i++) {
+      error = assertThrows(IOException.class, () -> callRpcService(User.create(clientUgi)));
+      if (
+        error instanceof RemoteException
+          && AccessDeniedException.class.getName().equals(((RemoteException) error).getClassName())
+      ) {
+        break;
+      }
+      if (error.getMessage() == null || !error.getMessage().contains("Broken pipe")) {
+        assertThat(error, either(instanceOf(EOFException.class))
+          .or(instanceOf(ConnectionClosedException.class)).or(instanceOf(SocketException.class)));
+      }
+      Thread.sleep(100);
     }
+    assertThat(error, instanceOf(RemoteException.class));
+    RemoteException remoteError = (RemoteException) error;
+    assertEquals(AccessDeniedException.class.getName(), remoteError.getClassName());
+    assertThat(remoteError.getMessage(), containsString("Authentication is required"));
+  }
+
+  /**
+   * Verifies that a client negotiating Crypto AES receives the server error when the server fails
+   * the connection header instead of answering it.
+   */
+  @TestTemplate
+  public void testConnectionHeaderErrorWithCryptoAES() throws Exception {
+    setRpcProtection("privacy", "privacy");
+    setCryptoAES("true", "true");
+    // The server can not set up a cipher for this key size, so it fails the connection header.
+    serverConf.setInt("hbase.rpc.crypto.encryption.aes.cipher.keySizeBits", 64);
+    Exception error = assertThrows(Exception.class, () -> callRpcService());
+    assertThat(error, instanceOf(RemoteException.class));
+    assertEquals(UnsupportedCryptoException.class.getName(),
+      ((RemoteException) error).getClassName());
   }
 
   @TestTemplate

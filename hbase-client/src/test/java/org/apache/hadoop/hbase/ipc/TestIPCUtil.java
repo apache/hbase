@@ -19,9 +19,12 @@ package org.apache.hadoop.hbase.ipc;
 
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -37,13 +40,18 @@ import org.apache.hadoop.hbase.net.Address;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.FutureUtils;
+import org.apache.hadoop.ipc.RemoteException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import org.apache.hbase.thirdparty.com.google.protobuf.ByteString;
 import org.apache.hbase.thirdparty.io.netty.channel.DefaultEventLoop;
 import org.apache.hbase.thirdparty.io.netty.channel.EventLoop;
 
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ConnectionHeaderResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.CryptoCipherMeta;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ExceptionResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.ResponseHeader;
 
 @Tag(ClientTests.TAG)
 @Tag(SmallTests.TAG)
@@ -175,5 +183,37 @@ public class TestIPCUtil {
     resp = ExceptionResponse.newBuilder()
       .setExceptionClassName("org.apache.hadoop.hbase.ipc.WhatEver").build();
     assertFalse(IPCUtil.isFatalConnectionException(resp));
+  }
+
+  @Test
+  public void testParseConnectionHeaderResponse() throws IOException {
+    ConnectionHeaderResponse resp = ConnectionHeaderResponse.newBuilder()
+      .setCryptoCipherMeta(CryptoCipherMeta.newBuilder().setTransformation("AES/CTR/NoPadding")
+        .setInKey(ByteString.copyFrom(new byte[16])).setOutKey(ByteString.copyFrom(new byte[16]))
+        .setInIv(ByteString.copyFrom(new byte[16])).setOutIv(ByteString.copyFrom(new byte[16])))
+      .build();
+    assertEquals(resp, IPCUtil.parseConnectionHeaderResponse(resp.toByteArray()));
+    // a reply whose first byte equals the length of the remainder is still not an error response
+    resp = ConnectionHeaderResponse.newBuilder()
+      .setCryptoCipherMeta(CryptoCipherMeta.newBuilder().setTransformation("1234567")).build();
+    assertEquals(resp.toByteArray()[0], resp.getSerializedSize() - 1);
+    assertEquals(resp, IPCUtil.parseConnectionHeaderResponse(resp.toByteArray()));
+    resp = ConnectionHeaderResponse.getDefaultInstance();
+    assertEquals(resp, IPCUtil.parseConnectionHeaderResponse(resp.toByteArray()));
+  }
+
+  @Test
+  public void testParseConnectionHeaderResponseWithError() throws IOException {
+    ResponseHeader header = ResponseHeader.newBuilder().setCallId(-1)
+      .setException(ExceptionResponse.newBuilder()
+        .setExceptionClassName(UnknownServiceException.class.getName())
+        .setStackTrace("no such service").setDoNotRetry(true))
+      .build();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    header.writeDelimitedTo(out);
+    RemoteException error = assertThrows(RemoteException.class,
+      () -> IPCUtil.parseConnectionHeaderResponse(out.toByteArray()));
+    assertEquals(UnknownServiceException.class.getName(), error.getClassName());
+    assertThat(error.unwrapRemoteException(), instanceOf(UnknownServiceException.class));
   }
 }

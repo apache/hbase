@@ -630,13 +630,14 @@ class BlockingRpcConnection extends RpcConnection implements Runnable {
       // read the ConnectionHeaderResponse from server
       int len = this.in.readInt();
       byte[] buff = new byte[len];
-      int readSize = this.in.read(buff);
+      this.in.readFully(buff);
       if (LOG.isDebugEnabled()) {
-        LOG.debug("Length of response for connection header:" + readSize);
+        LOG.debug("Length of response for connection header:" + len);
       }
 
+      // throws the remote exception if the server failed the connection header
       RPCProtos.ConnectionHeaderResponse connectionHeaderResponse =
-        RPCProtos.ConnectionHeaderResponse.parseFrom(buff);
+        IPCUtil.parseConnectionHeaderResponse(buff);
 
       // Get the CryptoCipherMeta, update the HBaseSaslRpcClient for Crypto Cipher
       if (connectionHeaderResponse.hasCryptoCipherMeta()) {

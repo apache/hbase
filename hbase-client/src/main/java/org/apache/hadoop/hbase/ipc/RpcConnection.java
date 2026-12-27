@@ -434,7 +434,12 @@ abstract class RpcConnection {
     if (responseHeader.hasException()) {
       ExceptionResponse exceptionResponse = responseHeader.getException();
       remoteExc = IPCUtil.createRemoteException(exceptionResponse);
-      if (IPCUtil.isFatalConnectionException(exceptionResponse)) {
+      // A remote exception on a negative call id without an active preamble call signals a
+      // connection level rejection. Treat it as fatal. Pending calls fail with the underlying
+      // rejection cause.
+      if (
+        IPCUtil.isFatalConnectionException(exceptionResponse) || (id < 0 && preambleCall == null)
+      ) {
         // Here we will cleanup all calls so do not need to fall back, just return.
         fatalConnectionErrorConsumer.accept(remoteExc);
         if (preambleCall != null) {
