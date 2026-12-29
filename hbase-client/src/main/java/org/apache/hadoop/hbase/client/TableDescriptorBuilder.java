@@ -346,15 +346,20 @@ public class TableDescriptorBuilder {
    * @return A clone of input
    */
   public static TableDescriptorBuilder newBuilder(final TableDescriptor desc) {
-    return new TableDescriptorBuilder(desc);
+    return newBuilder(desc.getTableName(), desc);
+  }
+
+  /** Copy the column families and settings of an existing descriptor under a new table name. */
+  public static TableDescriptorBuilder newBuilder(TableName name, TableDescriptor desc) {
+    return new TableDescriptorBuilder(name, desc);
   }
 
   private TableDescriptorBuilder(final TableName name) {
     this.desc = new ModifyableTableDescriptor(name);
   }
 
-  private TableDescriptorBuilder(final TableDescriptor desc) {
-    this.desc = new ModifyableTableDescriptor(desc);
+  private TableDescriptorBuilder(TableName name, TableDescriptor desc) {
+    this.desc = new ModifyableTableDescriptor(name, desc);
   }
 
   public TableDescriptorBuilder setCoprocessor(String className) throws IOException {

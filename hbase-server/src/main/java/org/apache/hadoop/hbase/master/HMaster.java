@@ -2530,17 +2530,22 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
     }
   }
 
-  @Override
-  public long createTable(final TableDescriptor tableDescriptor, final byte[][] splitKeys,
-    final long nonceGroup, final long nonce) throws IOException {
-    checkInitialized();
+  private TableDescriptor prepareTableDescriptor(TableDescriptor tableDescriptor)
+    throws IOException {
     TableDescriptor desc = getMasterCoprocessorHost().preCreateTableRegionsInfos(tableDescriptor);
     if (desc == null) {
       throw new IOException("Creation for " + tableDescriptor + " is canceled by CP");
     }
     String namespace = desc.getTableName().getNamespaceAsString();
     this.clusterSchemaService.getNamespace(namespace);
+    return desc;
+  }
 
+  @Override
+  public long createTable(final TableDescriptor tableDescriptor, final byte[][] splitKeys,
+    final long nonceGroup, final long nonce) throws IOException {
+    checkInitialized();
+    TableDescriptor desc = prepareTableDescriptor(tableDescriptor);
     RegionInfo[] newRegions = ModifyRegionUtils.createRegionInfos(desc, splitKeys);
     TableDescriptorChecker.sanityCheck(conf, desc);
 
@@ -3023,6 +3028,26 @@ public class HMaster extends HBaseServerBase<MasterRpcServices> implements Maste
         @Override
         protected String getDescription() {
           return "ModifyTableStoreFileTrackerProcedure";
+        }
+      });
+  }
+
+  public long cloneSnapshot(String snapshotName, TableDescriptor descriptor, long nonceGroup,
+    long nonce, boolean restoreAcl) throws IOException {
+    checkInitialized();
+    getSnapshotManager().checkSnapshotSupport();
+    TableDescriptor target = prepareTableDescriptor(descriptor);
+    return MasterProcedureUtil
+      .submitProcedure(new MasterProcedureUtil.NonceProcedureRunnable(this, nonceGroup, nonce) {
+        @Override
+        protected void run() throws IOException {
+          setProcId(
+            getSnapshotManager().cloneSnapshot(snapshotName, target, getNonceKey(), restoreAcl));
+        }
+
+        @Override
+        protected String getDescription() {
+          return "CloneSnapshotProcedure";
         }
       });
   }

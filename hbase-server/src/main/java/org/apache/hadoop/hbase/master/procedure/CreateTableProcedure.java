@@ -34,6 +34,7 @@ import org.apache.hadoop.hbase.client.TableState;
 import org.apache.hadoop.hbase.fs.ErasureCodingUtils;
 import org.apache.hadoop.hbase.master.MasterCoprocessorHost;
 import org.apache.hadoop.hbase.master.MasterFileSystem;
+import org.apache.hadoop.hbase.master.MasterServices;
 import org.apache.hadoop.hbase.procedure2.ProcedureStateSerializer;
 import org.apache.hadoop.hbase.procedure2.ProcedureSuspendedException;
 import org.apache.hadoop.hbase.procedure2.ProcedureUtil;
@@ -282,53 +283,53 @@ public class CreateTableProcedure extends AbstractStateMachineTableProcedure<Cre
       return false;
     }
 
-    // check that we have at least 1 CF
-    if (tableDescriptor.getColumnFamilyCount() == 0) {
-      setFailure("master-create-table", new DoNotRetryIOException(
-        "Table " + getTableName().toString() + " should have at least one column family."));
-      return false;
-    }
-
-    int regionReplicationCount = tableDescriptor.getRegionReplication();
-    if (regionReplicationCount > MAX_REGION_REPLICATION) {
-      setFailure("master-create-table", new IllegalArgumentException(
-        "Region Replication cannot exceed " + MAX_REGION_REPLICATION + "."));
-      return false;
-    }
-
     try {
-      ModifyRegionUtils.checkForEncodedNameCollisions(newRegions,
-        env.getAssignmentManager().getRegionStates());
-    } catch (DoNotRetryIOException e) {
+      checkTableCreation(env.getMasterServices(), tableDescriptor, newRegions);
+    } catch (DoNotRetryIOException | IllegalArgumentException e) {
       setFailure("master-create-table", e);
       return false;
     }
+    return true;
+  }
+
+  /** Mandatory checks for both table creation and cloning with a caller-supplied schema. */
+  public static void checkTableCreation(MasterServices master, TableDescriptor tableDescriptor,
+    List<RegionInfo> newRegions) throws IOException {
+    TableName tableName = tableDescriptor.getTableName();
+    if (tableDescriptor.getColumnFamilyCount() == 0) {
+      throw new DoNotRetryIOException(
+        "Table " + tableName + " should have at least one column family.");
+    }
+    if (tableDescriptor.getRegionReplication() > MAX_REGION_REPLICATION) {
+      throw new IllegalArgumentException(
+        "Region Replication cannot exceed " + MAX_REGION_REPLICATION + ".");
+    }
+
+    ModifyRegionUtils.checkForEncodedNameCollisions(newRegions,
+      master.getAssignmentManager().getRegionStates());
 
     if (!tableName.isSystemTable()) {
       // do not check rs group for system tables as we may block the bootstrap.
       Supplier<String> forWhom = () -> "table " + tableName;
-      RSGroupInfo rsGroupInfo = MasterProcedureUtil.checkGroupExists(
-        env.getMasterServices().getRSGroupInfoManager()::getRSGroup,
-        tableDescriptor.getRegionServerGroup(), forWhom);
+      RSGroupInfo rsGroupInfo =
+        MasterProcedureUtil.checkGroupExists(master.getRSGroupInfoManager()::getRSGroup,
+          tableDescriptor.getRegionServerGroup(), forWhom);
       if (rsGroupInfo == null) {
         // we do not set rs group info on table, check if we have one on namespace
         String namespace = tableName.getNamespaceAsString();
-        NamespaceDescriptor nd = env.getMasterServices().getClusterSchema().getNamespace(namespace);
+        NamespaceDescriptor nd = master.getClusterSchema().getNamespace(namespace);
         forWhom = () -> "table " + tableName + "(inherit from namespace)";
-        rsGroupInfo = MasterProcedureUtil.checkGroupExists(
-          env.getMasterServices().getRSGroupInfoManager()::getRSGroup,
-          MasterProcedureUtil.getNamespaceGroup(nd), forWhom);
+        rsGroupInfo =
+          MasterProcedureUtil.checkGroupExists(master.getRSGroupInfoManager()::getRSGroup,
+            MasterProcedureUtil.getNamespaceGroup(nd), forWhom);
       }
       MasterProcedureUtil.checkGroupNotEmpty(rsGroupInfo, forWhom);
     }
 
     // check for store file tracker configurations
-    StoreFileTrackerValidationUtils.checkForCreateTable(env.getMasterConfiguration(),
-      tableDescriptor);
+    StoreFileTrackerValidationUtils.checkForCreateTable(master.getConfiguration(), tableDescriptor);
 
     CustomCellTieredUtils.checkForModifyTable(tableDescriptor);
-
-    return true;
   }
 
   private void preCreate(final MasterProcedureEnv env) throws IOException, InterruptedException {

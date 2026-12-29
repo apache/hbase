@@ -17,6 +17,8 @@
  */
 package org.apache.hadoop.hbase.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.io.IOException;
 import org.apache.hadoop.hbase.NamespaceDescriptor;
 import org.apache.hadoop.hbase.TableName;
@@ -51,6 +53,20 @@ public class CloneSnapshotFromClientNormalTestBase extends CloneSnapshotFromClie
 
   private void verifyReplicasCameOnline(TableName tableName) throws IOException {
     SnapshotTestingUtils.verifyReplicasCameOnline(tableName, admin, numReplicas);
+  }
+
+  @TestTemplate
+  public void testCloneWithTableDescriptor() throws IOException, InterruptedException {
+    TableName clone = TableName.valueOf(getValidMethodName());
+    TableDescriptor source = admin.getSnapshotTableDescriptor(snapshotName1);
+    int replicas = numReplicas == 1 ? 3 : 1;
+    TableDescriptor target = TableDescriptorBuilder.newBuilder(clone, source)
+      .setCompactionEnabled(false).setRegionReplication(replicas).build();
+    admin.cloneSnapshot(snapshotName1, target);
+    assertEquals(target, admin.getDescriptor(clone));
+    SnapshotTestingUtils.verifyReplicasCameOnline(clone, admin, replicas);
+    verifyRowCount(TEST_UTIL, clone, snapshot1Rows);
+    TEST_UTIL.deleteTable(clone);
   }
 
   @TestTemplate

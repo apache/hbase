@@ -48,7 +48,10 @@ import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.Stoppable;
+import org.apache.hadoop.hbase.TableExistsException;
 import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.ColumnFamilyDescriptor;
+import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.client.TableState;
@@ -64,11 +67,13 @@ import org.apache.hadoop.hbase.master.WorkerAssigner;
 import org.apache.hadoop.hbase.master.cleaner.HFileCleaner;
 import org.apache.hadoop.hbase.master.cleaner.HFileLinkCleaner;
 import org.apache.hadoop.hbase.master.procedure.CloneSnapshotProcedure;
+import org.apache.hadoop.hbase.master.procedure.CreateTableProcedure;
 import org.apache.hadoop.hbase.master.procedure.MasterProcedureEnv;
 import org.apache.hadoop.hbase.master.procedure.MasterProcedureUtil;
 import org.apache.hadoop.hbase.master.procedure.RestoreSnapshotProcedure;
 import org.apache.hadoop.hbase.master.procedure.SnapshotProcedure;
 import org.apache.hadoop.hbase.master.procedure.SnapshotVerifyProcedure;
+import org.apache.hadoop.hbase.mob.MobUtils;
 import org.apache.hadoop.hbase.procedure.MasterProcedureManager;
 import org.apache.hadoop.hbase.procedure.Procedure;
 import org.apache.hadoop.hbase.procedure.ProcedureCoordinator;
@@ -77,6 +82,7 @@ import org.apache.hadoop.hbase.procedure.ZKProcedureCoordinator;
 import org.apache.hadoop.hbase.procedure2.ProcedureEvent;
 import org.apache.hadoop.hbase.procedure2.ProcedureExecutor;
 import org.apache.hadoop.hbase.procedure2.ProcedureSuspendedException;
+import org.apache.hadoop.hbase.regionserver.storefiletracker.StoreFileTrackerFactory;
 import org.apache.hadoop.hbase.regionserver.storefiletracker.StoreFileTrackerValidationUtils;
 import org.apache.hadoop.hbase.security.AccessDeniedException;
 import org.apache.hadoop.hbase.security.User;
@@ -84,8 +90,10 @@ import org.apache.hadoop.hbase.security.access.AccessChecker;
 import org.apache.hadoop.hbase.security.access.SnapshotScannerHDFSAclCleaner;
 import org.apache.hadoop.hbase.security.access.SnapshotScannerHDFSAclHelper;
 import org.apache.hadoop.hbase.snapshot.ClientSnapshotDescriptionUtils;
+import org.apache.hadoop.hbase.snapshot.CorruptedSnapshotException;
 import org.apache.hadoop.hbase.snapshot.HBaseSnapshotException;
 import org.apache.hadoop.hbase.snapshot.RestoreSnapshotException;
+import org.apache.hadoop.hbase.snapshot.RestoreSnapshotHelper;
 import org.apache.hadoop.hbase.snapshot.SnapshotCreationException;
 import org.apache.hadoop.hbase.snapshot.SnapshotDescriptionUtils;
 import org.apache.hadoop.hbase.snapshot.SnapshotDoesNotExistException;
@@ -107,6 +115,8 @@ import org.slf4j.LoggerFactory;
 import org.apache.hbase.thirdparty.com.google.common.util.concurrent.ThreadFactoryBuilder;
 
 import org.apache.hadoop.hbase.shaded.protobuf.ProtobufUtil;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.AccessControlProtos.TablePermission;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.AccessControlProtos.UsersAndPermissions.UserPermissions;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos.NameStringPair;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos.ProcedureDescription;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.SnapshotProtos.SnapshotDescription;
@@ -187,7 +197,7 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
 
   // Restore map, with table name as key, procedure ID as value.
   // The map is always accessed and modified under the object lock using synchronized.
-  // restoreSnapshot()/cloneSnapshot() will insert a procedure ID in the map.
+  // restoreSnapshot() and submitCloneSnapshot() record the procedure ID here.
   //
   // TODO: just as the Apache HBase 1.x implementation, this map would not survive master
   // restart/failover. This is just a stopgap implementation until implementation of taking
@@ -900,71 +910,163 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
     }
   }
 
-  /**
-   * Clone the specified snapshot. The clone will fail if the destination table has a snapshot or
-   * restore in progress.
-   * @param reqSnapshot       Snapshot Descriptor from request
-   * @param tableName         table to clone
-   * @param snapshot          Snapshot Descriptor
-   * @param snapshotTableDesc Table Descriptor
-   * @param nonceKey          unique identifier to prevent duplicated RPC
-   * @return procId the ID of the clone snapshot procedure
-   */
-  private long cloneSnapshot(final SnapshotDescription reqSnapshot, final TableName tableName,
-    final SnapshotDescription snapshot, final TableDescriptor snapshotTableDesc,
-    final NonceKey nonceKey, final boolean restoreAcl, final String customSFT) throws IOException {
-    MasterCoprocessorHost cpHost = master.getMasterCoprocessorHost();
-    TableDescriptor htd = TableDescriptorBuilder.copy(tableName, snapshotTableDesc);
-    org.apache.hadoop.hbase.client.SnapshotDescription snapshotPOJO = null;
-    if (cpHost != null) {
-      snapshotPOJO = ProtobufUtil.createSnapshotDesc(snapshot);
-      cpHost.preCloneSnapshot(snapshotPOJO, htd);
+  private SnapshotDescription readSnapshotInfo(FileSystem fs, SnapshotDescription request)
+    throws IOException {
+    Path dir = SnapshotDescriptionUtils.getCompletedSnapshotDir(request, rootDir);
+    if (!fs.exists(dir)) {
+      throw new SnapshotDoesNotExistException(ProtobufUtil.createSnapshotDesc(request));
     }
-    long procId;
-    try {
-      procId = cloneSnapshot(snapshot, htd, nonceKey, restoreAcl, customSFT);
-    } catch (IOException e) {
-      LOG.error("Exception occurred while cloning the snapshot " + snapshot.getName() + " as table "
-        + tableName.getNameAsString(), e);
-      throw e;
-    }
-    LOG.info("Clone snapshot=" + snapshot.getName() + " as table=" + tableName);
+    return SnapshotDescriptionUtils.readSnapshotInfo(fs, dir);
+  }
 
-    if (cpHost != null) {
-      cpHost.postCloneSnapshot(snapshotPOJO, htd);
+  private SnapshotManifest openSnapshot(FileSystem fs, SnapshotDescription snapshot)
+    throws IOException {
+    Path dir = SnapshotDescriptionUtils.getCompletedSnapshotDir(snapshot, rootDir);
+    SnapshotManifest manifest = SnapshotManifest.open(master.getConfiguration(), fs, dir, snapshot);
+    if (
+      manifest.getTableDescriptor() == null || manifest.getRegionManifests() == null
+        || manifest.getRegionManifests().isEmpty()
+    ) {
+      throw new CorruptedSnapshotException("Incomplete snapshot manifest: " + snapshot.getName());
     }
+    return manifest;
+  }
+
+  /** Read the schema from the completed snapshot with the same access checks as listSnapshots. */
+  public TableDescriptor getSnapshotTableDescriptor(String snapshotName) throws IOException {
+    SnapshotDescription request = SnapshotDescription.newBuilder().setName(snapshotName).build();
+    ClientSnapshotDescriptionUtils.assertSnapshotRequestIsValid(request);
+    FileSystem fs = master.getMasterFileSystem().getFileSystem();
+    SnapshotDescription snapshot = readSnapshotInfo(fs, request);
+    MasterCoprocessorHost cpHost = master.getMasterCoprocessorHost();
+    org.apache.hadoop.hbase.client.SnapshotDescription desc =
+      ProtobufUtil.createSnapshotDesc(snapshot);
+    cpHost.preListSnapshot(desc);
+    SnapshotManifest manifest = openSnapshot(fs, snapshot);
+    cpHost.postListSnapshot(desc);
+    return manifest.getTableDescriptor();
+  }
+
+  /** Clone into a new table only. Never restore over an existing table. */
+  public long cloneSnapshot(String snapshotName, TableDescriptor descriptor, NonceKey nonceKey,
+    boolean restoreAcl) throws IOException {
+    TableName tableName = descriptor.getTableName();
+    SnapshotDescription request = SnapshotDescription.newBuilder().setName(snapshotName)
+      .setTable(tableName.getNameAsString()).build();
+    ClientSnapshotDescriptionUtils.assertSnapshotRequestIsValid(request);
+    if (master.getTableDescriptors().exists(tableName)) {
+      throw new TableExistsException(tableName);
+    }
+
+    FileSystem fs = master.getMasterFileSystem().getFileSystem();
+    SnapshotDescription snapshot = readSnapshotInfo(fs, request);
+    SnapshotManifest manifest = openSnapshot(fs, snapshot);
+
+    // Persist the store file tracker in case the cluster default changes later.
+    TableDescriptor target =
+      StoreFileTrackerFactory.updateWithTrackerConfigs(master.getConfiguration(), descriptor);
+
+    // HBase never assigns the synthetic MOB region to a RegionServer.
+    List<RegionInfo> regions = manifest.getRegionManifests().stream()
+      .map(region -> ProtobufUtil.toRegionInfo(region.getRegionInfo()))
+      .filter(region -> !MobUtils.isMobRegionInfo(region))
+      .map(region -> RestoreSnapshotHelper.cloneRegionInfo(tableName, region)).toList();
+
+    // A caller-supplied schema is subject to the same policies as a new table.
+    MasterCoprocessorHost cpHost = master.getMasterCoprocessorHost();
+    RegionInfo[] initialRegions = regions.toArray(RegionInfo[]::new);
+    cpHost.preCreateTable(target, initialRegions);
+    TableDescriptorChecker.sanityCheck(master.getConfiguration(), target);
+    CreateTableProcedure.checkTableCreation(master, target, regions);
+
+    // Check clone permissions before comparing the source and target families.
+    org.apache.hadoop.hbase.client.SnapshotDescription desc =
+      ProtobufUtil.createSnapshotDesc(snapshot);
+    cpHost.preCloneSnapshot(desc, target);
+    TableDescriptor source = manifest.getTableDescriptor();
+    checkCloneFamilies(snapshotName, source, target);
+
+    // Verify the entire snapshot, including families omitted from the clone.
+    SnapshotReferenceUtil.verifySnapshot(master.getConfiguration(), fs, manifest);
+
+    // Stop tracking completed snapshot and restore operations.
+    cleanupSentinels();
+
+    // Prevent old grants from taking effect if an omitted family is added back.
+    if (restoreAcl && snapshot.hasUsersAndPermissions()) {
+      snapshot = filterSnapshotAcl(snapshot, source, target);
+    }
+
+    long procId = submitCloneSnapshot(snapshot, target, nonceKey, restoreAcl, null);
+    cpHost.postCloneSnapshot(desc, target);
+    cpHost.postCreateTable(target, initialRegions);
     return procId;
   }
 
-  /**
-   * Clone the specified snapshot into a new table. The operation will fail if the destination table
-   * has a snapshot or restore in progress.
-   * @param snapshot        Snapshot Descriptor
-   * @param tableDescriptor Table Descriptor of the table to create
-   * @param nonceKey        unique identifier to prevent duplicated RPC
-   * @return procId the ID of the clone snapshot procedure
-   */
-  synchronized long cloneSnapshot(final SnapshotDescription snapshot,
-    final TableDescriptor tableDescriptor, final NonceKey nonceKey, final boolean restoreAcl,
-    final String customSFT) throws HBaseSnapshotException {
+  private static void checkCloneFamilies(String snapshotName, TableDescriptor source,
+    TableDescriptor target) throws RestoreSnapshotException {
+    boolean matched = false;
+    for (ColumnFamilyDescriptor family : target.getColumnFamilies()) {
+      ColumnFamilyDescriptor original = source.getColumnFamily(family.getName());
+      if (original == null) {
+        continue;
+      }
+      matched = true;
+      // Cloning links the original HFiles, so reads still need to resolve MOB references.
+      if (original.isMobEnabled() && !family.isMobEnabled()) {
+        throw new RestoreSnapshotException("Cannot disable MOB for column family "
+          + family.getNameAsString() + " when cloning snapshot " + snapshotName);
+      }
+    }
+    if (!matched) {
+      throw new RestoreSnapshotException("Table " + target.getTableName()
+        + " must share at least one column family with snapshot " + snapshotName);
+    }
+  }
+
+  // Keep only grants for families shared by the two schemas. Table grants apply to all families.
+  private static SnapshotDescription filterSnapshotAcl(SnapshotDescription snapshot,
+    TableDescriptor source, TableDescriptor target) {
+    SnapshotDescription.Builder clone = snapshot.toBuilder();
+    for (UserPermissions.Builder user : clone.getUsersAndPermissionsBuilder()
+      .getUserPermissionsBuilderList()) {
+      for (int i = user.getPermissionsCount() - 1; i >= 0; i--) {
+        TablePermission permission = user.getPermissions(i).getTablePermission();
+        if (!permission.hasFamily()) {
+          continue;
+        }
+        byte[] family = permission.getFamily().toByteArray();
+        if (!source.hasColumnFamily(family) || !target.hasColumnFamily(family)) {
+          user.removePermissions(i);
+        }
+      }
+    }
+    return clone.build();
+  }
+
+  /** Keep the conflict checks and procedure registration under the same lock. */
+  private synchronized long submitCloneSnapshot(SnapshotDescription snapshot,
+    TableDescriptor tableDescriptor, NonceKey nonceKey, boolean restoreAcl, String customSFT)
+    throws RestoreSnapshotException {
     TableName tableName = tableDescriptor.getTableName();
 
-    // make sure we aren't running a snapshot on the same table
     if (isTableTakingAnySnapshot(tableName)) {
-      throw new RestoreSnapshotException("Snapshot in progress on the restore table=" + tableName);
+      String msg = "Snapshot in progress on the restore table=" + tableName;
+      LOG.error("Cannot clone snapshot={}. {}", snapshot.getName(), msg);
+      throw new RestoreSnapshotException(msg);
     }
-
-    // make sure we aren't running a restore on the same table
     if (isRestoringTable(tableName)) {
-      throw new RestoreSnapshotException("Restore already in progress on the table=" + tableName);
+      String msg = "Restore already in progress on the table=" + tableName;
+      LOG.error("Cannot clone snapshot={}. {}", snapshot.getName(), msg);
+      throw new RestoreSnapshotException(msg);
     }
 
     try {
-      long procId = master.getMasterProcedureExecutor().submitProcedure(
-        new CloneSnapshotProcedure(master.getMasterProcedureExecutor().getEnvironment(),
-          tableDescriptor, snapshot, restoreAcl, customSFT),
-        nonceKey);
-      this.restoreTableToProcIdMap.put(tableName, procId);
+      ProcedureExecutor<MasterProcedureEnv> executor = master.getMasterProcedureExecutor();
+      long procId = executor.submitProcedure(new CloneSnapshotProcedure(executor.getEnvironment(),
+        tableDescriptor, snapshot, restoreAcl, customSFT), nonceKey);
+      restoreTableToProcIdMap.put(tableName, procId);
+      LOG.info("Clone snapshot={} as table={}", snapshot.getName(), tableName);
       return procId;
     } catch (Exception e) {
       String msg = "Couldn't clone the snapshot="
@@ -981,20 +1083,8 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
   public long restoreOrCloneSnapshot(final SnapshotDescription reqSnapshot, final NonceKey nonceKey,
     final boolean restoreAcl, String customSFT) throws IOException {
     FileSystem fs = master.getMasterFileSystem().getFileSystem();
-    Path snapshotDir = SnapshotDescriptionUtils.getCompletedSnapshotDir(reqSnapshot, rootDir);
-
-    // check if the snapshot exists
-    if (!fs.exists(snapshotDir)) {
-      LOG.error("A Snapshot named '" + reqSnapshot.getName() + "' does not exist.");
-      throw new SnapshotDoesNotExistException(ProtobufUtil.createSnapshotDesc(reqSnapshot));
-    }
-
-    // Get snapshot info from file system. The reqSnapshot is a "fake" snapshotInfo with
-    // just the snapshot "name" and table name to restore. It does not contains the "real" snapshot
-    // information.
-    SnapshotDescription snapshot = SnapshotDescriptionUtils.readSnapshotInfo(fs, snapshotDir);
-    SnapshotManifest manifest =
-      SnapshotManifest.open(master.getConfiguration(), fs, snapshotDir, snapshot);
+    SnapshotDescription snapshot = readSnapshotInfo(fs, reqSnapshot);
+    SnapshotManifest manifest = openSnapshot(fs, snapshot);
     TableDescriptor snapshotTableDesc = manifest.getTableDescriptor();
     TableName tableName = TableName.valueOf(reqSnapshot.getTable());
 
@@ -1007,14 +1097,22 @@ public class SnapshotManager extends MasterProcedureManager implements Stoppable
     // Verify snapshot validity
     SnapshotReferenceUtil.verifySnapshot(master.getConfiguration(), fs, manifest);
 
-    // Execute the restore/clone operation
-    long procId;
     if (master.getTableDescriptors().exists(tableName)) {
-      procId =
-        restoreSnapshot(reqSnapshot, tableName, snapshot, snapshotTableDesc, nonceKey, restoreAcl);
-    } else {
-      procId = cloneSnapshot(reqSnapshot, tableName, snapshot, snapshotTableDesc, nonceKey,
-        restoreAcl, customSFT);
+      return restoreSnapshot(reqSnapshot, tableName, snapshot, snapshotTableDesc, nonceKey,
+        restoreAcl);
+    }
+
+    // Clone into a new table using the snapshot's schema.
+    TableDescriptor target = TableDescriptorBuilder.copy(tableName, snapshotTableDesc);
+    MasterCoprocessorHost cpHost = master.getMasterCoprocessorHost();
+    org.apache.hadoop.hbase.client.SnapshotDescription desc = null;
+    if (cpHost != null) {
+      desc = ProtobufUtil.createSnapshotDesc(snapshot);
+      cpHost.preCloneSnapshot(desc, target);
+    }
+    long procId = submitCloneSnapshot(snapshot, target, nonceKey, restoreAcl, customSFT);
+    if (cpHost != null) {
+      cpHost.postCloneSnapshot(desc, target);
     }
     return procId;
   }

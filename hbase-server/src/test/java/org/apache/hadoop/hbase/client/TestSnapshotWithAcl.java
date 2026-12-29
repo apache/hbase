@@ -38,6 +38,12 @@ public class TestSnapshotWithAcl extends SnapshotWithAclTestBase {
   }
 
   @Override
+  protected void cloneSnapshot(String snapshotName, TableDescriptor descriptor, boolean restoreAcl)
+    throws Exception {
+    TEST_UTIL.getAdmin().cloneSnapshot(snapshotName, descriptor, restoreAcl);
+  }
+
+  @Override
   protected void restoreSnapshot(String snapshotName, boolean takeFailSafeSnapshot,
     boolean restoreAcl) throws Exception {
     TEST_UTIL.getAdmin().restoreSnapshot(snapshotName, takeFailSafeSnapshot, restoreAcl);

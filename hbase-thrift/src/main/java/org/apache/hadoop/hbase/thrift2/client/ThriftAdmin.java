@@ -913,6 +913,17 @@ public class ThriftAdmin implements Admin {
   }
 
   @Override
+  public TableDescriptor getSnapshotTableDescriptor(String snapshotName) throws IOException {
+    throw new NotImplementedException("getSnapshotTableDescriptor not supported in ThriftAdmin");
+  }
+
+  @Override
+  public Future<Void> cloneSnapshotAsync(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) throws IOException {
+    throw new NotImplementedException("cloneSnapshotAsync not supported in ThriftAdmin");
+  }
+
+  @Override
   public Future<Void> cloneSnapshotAsync(String snapshotName, TableName tableName, boolean cloneAcl,
     String customSFT) throws IOException, TableExistsException, RestoreSnapshotException {
     throw new NotImplementedException("cloneSnapshotAsync not supported in ThriftAdmin");

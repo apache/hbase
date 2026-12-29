@@ -44,6 +44,15 @@ public class TestSnapshotWithAclAsyncAdmin extends SnapshotWithAclTestBase {
   }
 
   @Override
+  protected void cloneSnapshot(String snapshotName, TableDescriptor descriptor, boolean restoreAcl)
+    throws Exception {
+    try (AsyncConnection conn =
+      ConnectionFactory.createAsyncConnection(TEST_UTIL.getConfiguration()).get()) {
+      conn.getAdmin().cloneSnapshot(snapshotName, descriptor, restoreAcl).get();
+    }
+  }
+
+  @Override
   protected void restoreSnapshot(String snapshotName, boolean takeFailSafeSnapshot,
     boolean restoreAcl) throws Exception {
     try (AsyncConnection conn =

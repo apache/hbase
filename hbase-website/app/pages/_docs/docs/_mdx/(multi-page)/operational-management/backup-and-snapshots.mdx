@@ -179,6 +179,23 @@ $ ./bin/hbase shell
 hbase> clone_snapshot 'myTableSnapshot-122112', 'myNewTestTable'
 ```
 
+#### Clone with a custom table descriptor
+
+A RegionServer can request compaction as soon as it opens a region. If you need to preserve historical cells during recovery, disable compaction in the clone's descriptor before any region opens.
+
+```java
+TableDescriptor source = admin.getSnapshotTableDescriptor("myTableSnapshot-122112");
+TableDescriptor target = TableDescriptorBuilder
+    .newBuilder(TableName.valueOf("recovery"), source)
+    .setCompactionEnabled(false)
+    .build();
+admin.cloneSnapshot("myTableSnapshot-122112", target);
+```
+
+The snapshot retains the schema it had when you took it, even if you later changed or deleted the source table. The target table must be new. Its descriptor must include at least one column family from the snapshot.
+
+Only column families with matching names inherit snapshot data. For example, if the snapshot contains `a` and `b` and the target contains `a` and `c`, the clone keeps `a`, skips `b` and creates an empty `c`.
+
 ### Restore a snapshot
 
 The restore operation requires the table to be disabled, and the table will be restored to the state at the time when the snapshot was taken, changing both data and schema if required.

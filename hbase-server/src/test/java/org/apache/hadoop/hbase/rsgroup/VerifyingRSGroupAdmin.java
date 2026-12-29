@@ -587,6 +587,17 @@ public class VerifyingRSGroupAdmin implements Admin, Closeable {
     admin.restoreSnapshot(snapshotName, takeFailSafeSnapshot, restoreAcl);
   }
 
+  @Override
+  public TableDescriptor getSnapshotTableDescriptor(String snapshotName) throws IOException {
+    return admin.getSnapshotTableDescriptor(snapshotName);
+  }
+
+  @Override
+  public Future<Void> cloneSnapshotAsync(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) throws IOException {
+    return admin.cloneSnapshotAsync(snapshotName, descriptor, restoreAcl);
+  }
+
   public Future<Void> cloneSnapshotAsync(String snapshotName, TableName tableName,
     boolean restoreAcl, String customSFT)
     throws IOException, TableExistsException, RestoreSnapshotException {
