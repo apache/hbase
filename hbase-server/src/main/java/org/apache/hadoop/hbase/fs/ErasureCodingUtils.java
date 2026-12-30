@@ -53,7 +53,7 @@ public final class ErasureCodingUtils {
     DistributedFileSystem dfs = getDfs(conf);
     checkAvailable(dfs, policy);
 
-    // Enable the policy on a test directory. Try writing ot it to ensure that HDFS allows it
+    // Enable the policy on a test directory. Try writing to it to ensure that HDFS allows it
     // This acts as a safeguard against topology issues (not enough nodes for policy, etc) and
     // anything else. This is otherwise hard to validate more directly.
     Path globalTempDir = new Path(conf.get(HConstants.HBASE_DIR), HConstants.HBASE_TEMP_DIRECTORY);

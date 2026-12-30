@@ -194,7 +194,7 @@ public class TestRaceWhenCreatingReplicationSource {
 
       @Override
       public String explainFailure() throws Exception {
-        return "Replication has not catched up";
+        return "Replication has not caught up";
       }
     });
     try (WALStreamReader reader =

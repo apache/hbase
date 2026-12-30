@@ -716,7 +716,7 @@ public abstract class TestBasicWALEntryStream extends WALEntryStreamTestBase {
     appendToLogAndSync();
 
     log.rollWriter();
-    // wait until the previous WAL file is cleanly closed, so later we can aleays see
+    // wait until the previous WAL file is cleanly closed, so later we can always see
     // RETRY_IMMEDIATELY instead of RETRY. The wait here is necessary because the closing of a WAL
     // writer is asynchronouns
     TEST_UTIL.waitFor(30000, () -> fs.getClient().isFileClosed(logQueue.getQueue(fakeWalGroupId)

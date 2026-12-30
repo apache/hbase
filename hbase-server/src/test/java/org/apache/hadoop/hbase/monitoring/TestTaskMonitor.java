@@ -181,7 +181,7 @@ public class TestTaskMonitor {
       MonitoredRPCHandler rpcHandler = tm.createRPCStatus("Rpc task" + i);
       rpcHandlers.add(rpcHandler);
     }
-    // Create rpc opertions
+    // Create rpc operations
     byte[] row = new byte[] { 0x01 };
     Mutation m = new Put(row);
     Query q = new Scan();

@@ -447,7 +447,7 @@ public class RestoreSnapshotProcedure
       // By removing also the regions to restore (the ones present both in the snapshot
       // and in the current state) we ensure that no extra fields are present in META
       // e.g. with a simple add addRegionToMeta() the splitA and splitB attributes
-      // not overwritten/removed, so you end up with old informations
+      // not overwritten/removed, so you end up with old information
       // that are not correct after the restore.
       if (regionsToRemove != null) {
         regionStateStore.deleteRegions(regionsToRemove);

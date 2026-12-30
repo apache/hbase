@@ -357,7 +357,7 @@ public class TestExpressionParser {
     ExpressionNode node = null;
     try {
       node = parser.parse("\u0027&\"|\u002b&\u003f");
-      fail("Excpetion must be thrown as there are special characters without quotes");
+      fail("Exception must be thrown as there are special characters without quotes");
     } catch (ParseException e) {
     }
     node = parser.parse(CellVisibility.quote("\u0027") + "&" + CellVisibility.quote("\"") + "|"
@@ -377,7 +377,7 @@ public class TestExpressionParser {
     try {
       node = parser.parse(CellVisibility.quote("\u0027&\\") + "|"
         + CellVisibility.quote("\u002b" + "&" + "\\") + CellVisibility.quote("$$\""));
-      fail("Excpetion must be thrown as there is not operator");
+      fail("Exception must be thrown as there is not operator");
     } catch (ParseException e) {
     }
     node = parser.parse(CellVisibility.quote("\u0027" + "&" + "\\") + "|"
@@ -398,7 +398,7 @@ public class TestExpressionParser {
     try {
       node = parser.parse(
         CellVisibility.quote("\u002b&\\") + "|" + CellVisibility.quote("\u0027&\\") + "&" + "\"$$");
-      fail("Excpetion must be thrown as there is no end quote");
+      fail("Exception must be thrown as there is no end quote");
     } catch (ParseException e) {
     }
   }

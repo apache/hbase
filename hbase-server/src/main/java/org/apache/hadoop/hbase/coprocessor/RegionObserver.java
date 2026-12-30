@@ -1479,7 +1479,7 @@ public interface RegionObserver {
    * {@link org.apache.hadoop.hbase.coprocessor.ObserverContext#bypass()} has no effect in this
    * hook.
    * @param ctx    the environment provided by the region server
-   * @param fs     fileystem to read from
+   * @param fs     filesystem to read from
    * @param p      path to the file
    * @param in     {@link FSDataInputStreamWrapper}
    * @param size   Full size of the file
@@ -1502,7 +1502,7 @@ public interface RegionObserver {
   /**
    * Called after the creation of Reader for a store file.
    * @param ctx    the environment provided by the region server
-   * @param fs     fileystem to read from
+   * @param fs     filesystem to read from
    * @param p      path to the file
    * @param in     {@link FSDataInputStreamWrapper}
    * @param size   Full size of the file

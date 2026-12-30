@@ -84,7 +84,7 @@ import org.apache.hbase.thirdparty.org.apache.commons.collections4.CollectionUti
  * acknowledges if regions are online after movement while noAck mode is best effort mode that
  * improves performance but will still move on if region is stuck/not moved. Motivation behind noAck
  * mode being RS shutdown where even if a Region is stuck, upon shutdown master will move it
- * anyways. This can also be used by constructiong an Object using the builder and then calling
+ * anyways. This can also be used by constructing an Object using the builder and then calling
  * {@link #load()} or {@link #unload()} methods for the desired operations.
  */
 @InterfaceAudience.Public

@@ -60,7 +60,7 @@ public class TestCellSkipListSet {
     assertTrue(kv.equals(first));
     assertTrue(Bytes.equals(kv.getValueArray(), kv.getValueOffset(), kv.getValueLength(),
       first.getValueArray(), first.getValueOffset(), first.getValueLength()));
-    // Now try overwritting
+    // Now try overwriting
     byte[] overwriteValue = Bytes.toBytes("overwrite");
     KeyValue overwrite = new KeyValue(bytes, bytes, bytes, overwriteValue);
     this.csls.add(overwrite);

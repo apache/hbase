@@ -536,7 +536,7 @@ public abstract class AbstractFSWAL<W extends WriterBase> implements WAL {
     this.remoteFs = remoteFs;
     this.remoteWALDir = remoteWALDir;
 
-    // Here we only crate archive dir, without wal dir. This is to make sure that our fencing way
+    // Here we only create archive dir, without wal dir. This is to make sure that our fencing way
     // takes effect. See HBASE-29797 for more details.
     if (!fs.exists(this.walArchiveDir)) {
       if (!fs.mkdirs(this.walArchiveDir)) {

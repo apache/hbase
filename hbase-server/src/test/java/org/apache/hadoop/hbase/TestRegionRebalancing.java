@@ -146,7 +146,7 @@ public class TestRegionRebalancing {
       assertRegionsAreBalanced();
 
       // start two more region servers - total of 4
-      LOG.info("Readding third server="
+      LOG.info("Re-adding third server="
         + UTIL.getHBaseCluster().startRegionServer().getRegionServer().getServerName());
       LOG.info("Added fourth server="
         + UTIL.getHBaseCluster().startRegionServer().getRegionServer().getServerName());

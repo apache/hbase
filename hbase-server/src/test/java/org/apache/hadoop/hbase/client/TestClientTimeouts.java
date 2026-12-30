@@ -146,7 +146,7 @@ public class TestClientTimeouts {
       Message returnType) throws ServiceException {
       invokations.getAndIncrement();
       if (ThreadLocalRandom.current().nextFloat() < CHANCE_OF_TIMEOUT) {
-        // throw a ServiceException, becuase that is the only exception type that
+        // throw a ServiceException, because that is the only exception type that
         // {@link ProtobufRpcEngine} throws. If this RpcEngine is used with a different
         // "actual" type, this may not properly mimic the underlying RpcEngine.
         throw new ServiceException(new SocketTimeoutException("fake timeout"));

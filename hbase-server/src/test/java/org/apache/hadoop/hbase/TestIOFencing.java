@@ -62,7 +62,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.WALProtos.CompactionDes
 
 /**
  * Test for the case where a regionserver going down has enough cycles to do damage to regions that
- * have actually been assigned elsehwere.
+ * have actually been assigned elsewhere.
  * <p>
  * If we happen to assign a region before it fully done with in its old location -- i.e. it is on
  * two servers at the same time -- all can work fine until the case where the region on the dying
@@ -77,7 +77,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.WALProtos.CompactionDes
  * <p>
  * What we will do below is do an explicit check for existence on the files listed in the region
  * that has had some files removed because of a compaction. This sort of hurry's along and makes
- * certain what is a chance occurance.
+ * certain what is a chance occurrence.
  */
 @Tag(MiscTests.TAG)
 @Tag(LargeTests.TAG)

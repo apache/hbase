@@ -281,9 +281,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   public static final String DEFAULT_REGION_STORAGE_POLICY = "NONE";
 
   /**
-   * This is for for using HRegion as a local storage, where we may put the recovered edits in a
-   * special place. Once this is set, we will only replay the recovered edits under this directory
-   * and ignore the original replay directory configs.
+   * This is for using HRegion as a local storage, where we may put the recovered edits in a special
+   * place. Once this is set, we will only replay the recovered edits under this directory and
+   * ignore the original replay directory configs.
    */
   public static final String SPECIAL_RECOVERED_EDITS_DIR =
     "hbase.hregion.special.recovered.edits.dir";
@@ -1698,7 +1698,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * don't service any more calls. This method could take some time to execute, so don't call it
    * from a time-sensitive thread.
    * @param abort          true if server is aborting (only during testing)
-   * @param ignoreStatus   true if ignore the status (wont be showed on task list)
+   * @param ignoreStatus   true if ignore the status (won't be showed on task list)
    * @param isGracefulStop true if region is being closed during graceful stop and the blocks in the
    *                       BucketCache should not be evicted.
    * @return Vector of all the storage files that the HRegion's component HStores make use of. It's
@@ -4315,7 +4315,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
             }
           }
           cellPairs.add(new Pair<>(currentValue, newCell));
-          // Add to results to get returned to the Client. If null, cilent does not want results.
+          // Add to results to get returned to the Client. If null, client does not want results.
           if (results != null) {
             results.add(newCell);
           }
@@ -5580,9 +5580,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
    * <p>
    * But to help relieve memory pressure, at least manage our own heap size flushing if are in
    * excess of per-region limits. Flushing, though, we have to be careful and avoid using the
-   * regionserver/wal sequenceid. Its running on a different line to whats going on in here in this
+   * regionserver/wal sequenceid. Its running on a different line to what's going on in here in this
    * region context so if we crashed replaying these edits, but in the midst had a flush that used
-   * the regionserver wal with a sequenceid in excess of whats going on in here in this region and
+   * the regionserver wal with a sequenceid in excess of what's going on in here in this region and
    * with its split editlogs, then we could miss edits the next time we go to recover. So, we have
    * to flush inline, using seqids that make sense in a this single region context only -- until we
    * online.
@@ -5615,7 +5615,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
         WALSplitUtil.getSplitEditFilesSorted(walFS, wrongRegionWALDir);
       seqId = Math.max(seqId, replayRecoveredEditsForPaths(minSeqIdForTheRegion, walFS,
         filesUnderWrongRegionWALDir, reporter, regionDir));
-      // This is to ensure backwards compatability with HBASE-20723 where recovered edits can appear
+      // This is to ensure backwards compatibility with HBASE-20723 where recovered edits can appear
       // under the root dir even if walDir is set.
       NavigableSet<Path> filesUnderRootDir = Collections.emptyNavigableSet();
       if (!regionWALDir.equals(regionDir)) {
@@ -5848,7 +5848,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
             // Check this edit is for me. Also, guard against writing the special
             // METACOLUMN info such as HBASE::CACHEFLUSH entries
             if (WALEdit.isMetaEditFamily(cell)) {
-              // if region names don't match, skipp replaying compaction marker
+              // if region names don't match, skip replaying compaction marker
               if (!checkRowWithinBoundary) {
                 // this is a special edit, we should handle it
                 CompactionDescriptor compaction = WALEdit.getCompaction(cell);
@@ -6173,7 +6173,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
             // snapshot with x, and later received another prepare snapshot with y (where x < y),
             // when we see flush commit for y, we will drop snapshot for x, and can also drop all
             // the memstore edits if everything in memstore is < y. This is the usual case for
-            // RS crash + recovery where we might see consequtive prepare flush wal markers.
+            // RS crash + recovery where we might see consecutive prepare flush wal markers.
             // Otherwise, this will cause more memory to be used in secondary replica until a
             // further prapare + commit flush is seen and replayed.
           }
@@ -7144,7 +7144,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   /**
    * Get an exclusive ( write lock ) lock on a given row.
    * @param row Which row to lock.
-   * @return A locked RowLock. The lock is exclusive and already aqquired.
+   * @return A locked RowLock. The lock is exclusive and already acquired.
    */
   public RowLock getRowLock(byte[] row) throws IOException {
     return getRowLock(row, false);
@@ -7164,7 +7164,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
   // will be override in tests
   protected RowLock getRowLockInternal(byte[] row, boolean readLock, RowLock prevRowLock)
     throws IOException {
-    // create an object to use a a key in the row lock map
+    // create an object to use as a key in the row lock map
     HashedBytes rowKey = new HashedBytes(row);
 
     RowLockContext rowLockContext = null;
@@ -8308,7 +8308,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       // the HeapMemoryManager uses -0.0 to signal a problem asking the JVM,
       // so we could just do the calculation below and we'll get a 0.
       // treating it as a special case analogous to no HMM instead so that it can be
-      // programatically treated different from using <1% of heap.
+      // programmatically treated different from using <1% of heap.
       final float occupancy = rsServices.getHeapMemoryManager().getHeapOccupancyPercent();
       if (occupancy != HeapMemoryManager.HEAP_OCCUPANCY_ERROR_VALUE) {
         stats.setHeapOccupancy((int) (occupancy * 100));

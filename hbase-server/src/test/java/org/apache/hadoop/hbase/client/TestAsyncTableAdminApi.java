@@ -425,7 +425,7 @@ public class TestAsyncTableAdminApi extends TestAsyncAdminBase {
   @TestTemplate
   public void testIsTableAvailableWithInexistantTable() throws Exception {
     final TableName newTableName = TableName.valueOf(tableName.getNameAsString() + "_new");
-    // test for inexistant table
+    // test for non-existent table
     assertFalse(admin.isTableAvailable(newTableName).get());
   }
 }

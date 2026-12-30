@@ -123,7 +123,7 @@ public class TestClientScannerTimeouts {
 
     table.getRegionLocator().getAllRegionLocations();
 
-    // reset again incase the creation/population caused anything to trigger
+    // reset again in case the creation/population caused anything to trigger
     RSRpcServicesWithScanTimeout.reset();
   }
 

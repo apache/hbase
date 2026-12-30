@@ -295,7 +295,7 @@ public class TestSnapshotMetadata {
     admin.restoreSnapshot(snapshotNameAsString);
     admin.enableTable(originalTableName);
 
-    // verify that the descrption is reverted
+    // verify that the description is reverted
     try (Table original = UTIL.getConnection().getTable(originalTableName)) {
       assertEquals(originalTableDescriptor, admin.getDescriptor(originalTableName));
       assertEquals(originalTableDescriptor, original.getDescriptor());

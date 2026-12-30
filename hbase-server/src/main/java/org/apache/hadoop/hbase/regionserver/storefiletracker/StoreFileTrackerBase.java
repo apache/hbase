@@ -278,7 +278,7 @@ abstract class StoreFileTrackerBase implements StoreFileTracker {
           org.apache.hadoop.hbase.shaded.protobuf.generated.FSProtos.Reference.parseFrom(in));
       }
       // Else presume Writables. Need to reset the stream since it didn't start w/ pb.
-      // We won't bother rewriting thie Reference as a pb since Reference is transitory.
+      // We won't bother rewriting this Reference as a pb since Reference is transitory.
       in.reset();
       Reference r = new Reference();
       DataInputStream dis = new DataInputStream(in);

@@ -140,7 +140,7 @@ public class TestCoprocessorWhitelistMasterObserver extends SecureTestUtil {
     UTIL.waitUntilAllRegionsAssigned(TEST_TABLE);
     Connection connection = ConnectionFactory.createConnection(conf);
     Admin admin = connection.getAdmin();
-    // disable table so we do not actually try loading non-existant
+    // disable table so we do not actually try loading non-existent
     // coprocessor file
     admin.disableTable(TEST_TABLE);
     Table t = connection.getTable(TEST_TABLE);

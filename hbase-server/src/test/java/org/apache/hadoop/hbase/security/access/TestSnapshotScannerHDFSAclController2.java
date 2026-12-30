@@ -140,7 +140,7 @@ public class TestSnapshotScannerHDFSAclController2 {
       // delete
       admin.disableTable(table);
       admin.deleteTable(table);
-      LOG.info("Before scan of shapshot! {}", table);
+      LOG.info("Before scan of snapshot! {}", table);
       TestHDFSAclHelper.canUserScanSnapshot(TEST_UTIL, grantUser, snapshot, -1);
 
       // restore snapshot and restore acl

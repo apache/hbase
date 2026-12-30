@@ -56,7 +56,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.LockServiceProtos.LockS
  * <li>Call {@link #unlock}.</li>
  * <li>Lock times out on master: Can happen because of network issues, GC pauses, etc. Worker thread
  * will call the given abortable as soon as it detects such a situation.</li>
- * <li>Fail to contact master: If worker thread can not contact mater and thus fails to send
+ * <li>Fail to contact master: If worker thread can not contact master and thus fails to send
  * heartbeat before the timeout expires, it assumes that lock is lost and calls the abortable.</li>
  * <li>Worker thread is interrupted.</li>
  * </ul>
