@@ -450,6 +450,8 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   private final AtomicInteger majorInProgress = new AtomicInteger(0);
   private final AtomicInteger minorInProgress = new AtomicInteger(0);
+  private final AtomicInteger mobMajorInProgress = new AtomicInteger(0);
+  private final AtomicInteger mobMinorInProgress = new AtomicInteger(0);
 
   //
   // Context: During replay we want to ensure that we do not lose any data. So, we
@@ -8493,7 +8495,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     (2 * ClassSize.REENTRANT_LOCK) + // lock, updatesLock
     MultiVersionConcurrencyControl.FIXED_SIZE // mvcc
     + 2 * ClassSize.TREEMAP // maxSeqIdInStores, replicationScopes
-    + 2 * ClassSize.ATOMIC_INTEGER // majorInProgress, minorInProgress
+    + 4 * ClassSize.ATOMIC_INTEGER // major and minor compactions, overall and MOB only
     + ClassSize.STORE_SERVICES // store services
     + StoreHotnessProtector.FIXED_SIZE;
 
@@ -8884,17 +8886,32 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
 
   @Override
   public CompactionState getCompactionState() {
-    boolean hasMajor = majorInProgress.get() > 0, hasMinor = minorInProgress.get() > 0;
+    return compactionState(majorInProgress.get() > 0, minorInProgress.get() > 0);
+  }
+
+  CompactionState getMobCompactionState() {
+    return compactionState(mobMajorInProgress.get() > 0, mobMinorInProgress.get() > 0);
+  }
+
+  private static CompactionState compactionState(boolean hasMajor, boolean hasMinor) {
     return (hasMajor
       ? (hasMinor ? CompactionState.MAJOR_AND_MINOR : CompactionState.MAJOR)
       : (hasMinor ? CompactionState.MINOR : CompactionState.NONE));
   }
 
-  public void reportCompactionRequestStart(boolean isMajor) {
+  void reportCompactionRequestStart(boolean isMajor, boolean isMob) {
     (isMajor ? majorInProgress : minorInProgress).incrementAndGet();
+    if (isMob) {
+      (isMajor ? mobMajorInProgress : mobMinorInProgress).incrementAndGet();
+    }
   }
 
-  public void reportCompactionRequestEnd(boolean isMajor, int numFiles, long filesSizeCompacted) {
+  void reportCompactionRequestEnd(boolean isMajor, boolean isMob, int numFiles,
+    long filesSizeCompacted) {
+    if (isMob) {
+      int mobCount = (isMajor ? mobMajorInProgress : mobMinorInProgress).decrementAndGet();
+      assert mobCount >= 0;
+    }
     int newValue = (isMajor ? majorInProgress : minorInProgress).decrementAndGet();
 
     // metrics

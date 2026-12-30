@@ -20,16 +20,16 @@ package org.apache.hadoop.hbase.client;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * Currently, there are only two compact types: {@code NORMAL} means do store files compaction, and
- * {@code MOB} means do MOB files compaction.
+ * {@code NORMAL} applies to any column family. {@code MOB} restricts compaction requests and
+ * compaction state queries to MOB-enabled column families.
  * <p>
- * {@code MOB} compactions target only MOB-enabled column families directly on the servers. Requests
- * fail if a specified family is not MOB-enabled or if the table has no MOB-enabled families.
+ * {@code MOB} compaction requests go directly to the hosting RegionServers and fail if a specified
+ * family is not MOB-enabled or if the table has no MOB-enabled families.
  * <p>
- * Only a major compaction rewrites the MOB files themselves. A minor compaction requested with
- * {@code MOB} is an ordinary minor compaction of the MOB-enabled column families: it may merge some
- * of their store files, which hold the references to MOB cells, and leaves the MOB files as they
- * are. Use {@code majorCompact} to compact MOB files.
+ * A minor compaction requested with {@code MOB} follows the usual compaction policy for each
+ * MOB-enabled store. If the policy selects all store files in that store, the compaction may also
+ * rewrite the MOB files they reference. Use {@code majorCompact} to explicitly request a major
+ * compaction.
  */
 @InterfaceAudience.Public
 public enum CompactType {

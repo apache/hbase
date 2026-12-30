@@ -1731,6 +1731,8 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
       builder.setRegionInfo(ProtobufUtil.toRegionInfo(info));
       if (request.hasCompactionState() && request.getCompactionState()) {
         builder.setCompactionState(ProtobufUtil.createCompactionState(region.getCompactionState()));
+        builder.setMobCompactionState(
+          ProtobufUtil.createCompactionState(region.getMobCompactionState()));
       }
       builder.setSplittable(region.isSplittable());
       builder.setMergeable(region.isMergeable());

@@ -1476,7 +1476,8 @@ public interface Admin extends Abortable, Closeable {
   /**
    * Get the current compaction state of a table. It could be in a compaction, or none.
    * @param tableName   table to examine
-   * @param compactType {@link org.apache.hadoop.hbase.client.CompactType}
+   * @param compactType {@link CompactType#NORMAL} includes all column families, while
+   *                    {@link CompactType#MOB} includes only MOB-enabled column families
    * @return the current compaction state
    * @throws IOException if a remote or network exception occurs
    */

@@ -1564,7 +1564,8 @@ public class HStore
       LOG.debug(this + " is initiating " + (request.isMajor() ? "major" : "minor") + " compaction"
         + (request.isAllFiles() ? " (all files)" : ""));
     }
-    this.region.reportCompactionRequestStart(request.isMajor());
+    this.region.reportCompactionRequestStart(request.isMajor(),
+      getColumnFamilyDescriptor().isMobEnabled());
     return Optional.of(compaction);
   }
 
@@ -1621,7 +1622,8 @@ public class HStore
   }
 
   private void finishCompactionRequest(CompactionRequestImpl cr) {
-    this.region.reportCompactionRequestEnd(cr.isMajor(), cr.getFiles().size(), cr.getSize());
+    this.region.reportCompactionRequestEnd(cr.isMajor(), getColumnFamilyDescriptor().isMobEnabled(),
+      cr.getFiles().size(), cr.getSize());
     if (cr.isOffPeak()) {
       offPeakCompactionTracker.set(false);
       cr.setOffPeak(false);
