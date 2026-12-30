@@ -148,7 +148,7 @@ public class TestHMobStore {
     TableDescriptor td =
       TableDescriptorBuilder.newBuilder(TableName.valueOf(table)).setColumnFamily(cfd).build();
 
-    // Setting up tje Region and Store
+    // Setting up the Region and Store
     Path basedir = new Path(DIR + methodName);
     Path tableDir = CommonFSUtils.getTableDir(basedir, td.getTableName());
     String logName = "logs";

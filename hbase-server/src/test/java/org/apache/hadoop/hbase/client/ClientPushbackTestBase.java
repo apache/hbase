@@ -106,7 +106,7 @@ public abstract class ClientPushbackTestBase {
     p.addColumn(family, qualifier, Bytes.toBytes("value1"));
     mutate(p);
 
-    // get the current load on RS. Hopefully memstore isn't flushed since we wrote the the data
+    // get the current load on RS. Hopefully memstore isn't flushed since we wrote the data
     int load = (int) ((region.getMemStoreHeapSize() * 100) / flushSizeBytes);
     LOG.debug("Done writing some data to " + tableName);
 

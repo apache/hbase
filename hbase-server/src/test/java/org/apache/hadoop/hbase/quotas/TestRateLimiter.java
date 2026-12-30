@@ -323,7 +323,7 @@ public class TestRateLimiter {
     assertEquals(limit, avgLimiter.getAvailable());
     assertEquals(limit, fixLimiter.getAvailable());
 
-    // after 100 millseconds, it should be able to execute limit as well
+    // after 100 milliseconds, it should be able to execute limit as well
     testEdge.incValue(100);
 
     assertEquals(0, avgLimiter.getWaitIntervalMs(limit));
@@ -364,13 +364,13 @@ public class TestRateLimiter {
     assertEquals((limit - (limit / 2)), avgLimiter.getAvailable());
     assertEquals((limit - (limit / 2)), fixLimiter.getAvailable());
 
-    // after 100 millseconds, both should not be able to execute the limit
+    // after 100 milliseconds, both should not be able to execute the limit
     testEdge.incValue(100);
 
     assertNotEquals(0, avgLimiter.getWaitIntervalMs(limit));
     assertNotEquals(0, fixLimiter.getWaitIntervalMs(limit));
 
-    // after 500 millseconds, average interval limiter should be able to execute the limit
+    // after 500 milliseconds, average interval limiter should be able to execute the limit
     testEdge.incValue(500);
     assertEquals(0, avgLimiter.getWaitIntervalMs(limit));
     assertNotEquals(0, fixLimiter.getWaitIntervalMs(limit));
@@ -379,7 +379,7 @@ public class TestRateLimiter {
     assertEquals(limit, avgLimiter.getAvailable());
     assertEquals((limit - (limit / 2)), fixLimiter.getAvailable());
 
-    // after 500 millseconds, both should be able to execute
+    // after 500 milliseconds, both should be able to execute
     testEdge.incValue(500);
     assertEquals(0, avgLimiter.getWaitIntervalMs(limit));
     assertEquals(0, fixLimiter.getWaitIntervalMs(limit));

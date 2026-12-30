@@ -100,7 +100,7 @@ public class TestTags {
 
   private void resetCoprocessorFlags() throws InterruptedException {
     TestCoprocessorForTags.checkTagPresence = false;
-    // to avoid data race, here we sleep for a little while before reseting tags
+    // to avoid data race, here we sleep for a little while before resetting tags
     Thread.sleep(100);
     TestCoprocessorForTags.tags.clear();
   }

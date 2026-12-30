@@ -132,7 +132,7 @@ public interface WAL extends Closeable, WALFileLengthProvider {
   long appendMarker(RegionInfo info, WALKeyImpl key, WALEdit edits) throws IOException;
 
   /**
-   * updates the seuence number of a specific store. depending on the flag: replaces current seq
+   * updates the sequence number of a specific store. depending on the flag: replaces current seq
    * number if the given seq id is bigger, or even if it is lower than existing one
    */
   void updateStore(byte[] encodedRegionName, byte[] familyName, Long sequenceid,

@@ -97,10 +97,10 @@ public class TestFileIOEngine {
       int len = (int) Math.floor(Math.random() * 100) + 1;
       long offset = (long) Math.floor(Math.random() * TOTAL_CAPACITY % (TOTAL_CAPACITY - len));
       if (i < boundaryStartPositions.size()) {
-        // make the boundary start positon
+        // make the boundary start position
         offset = boundaryStartPositions.get(i);
       } else if ((i - boundaryStartPositions.size()) < boundaryStopPositions.size()) {
-        // make the boundary stop positon
+        // make the boundary stop position
         offset = boundaryStopPositions.get(i - boundaryStartPositions.size()) - len + 1;
       } else if (i % 2 == 0) {
         // make the cross-files block writing/reading

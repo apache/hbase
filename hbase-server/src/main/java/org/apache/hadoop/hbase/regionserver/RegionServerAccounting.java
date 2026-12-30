@@ -49,7 +49,7 @@ public class RegionServerAccounting {
 
   // encoded region name -> Pair -> read count as first, write count as second.
   // when region close and target rs is the current server, we will put an entry,
-  // and will remove it when reigon open after recover them.
+  // and will remove it when region open after recover them.
   private ConcurrentMap<String, Pair<Long, Long>> retainedRegionRWRequestsCnt;
 
   public RegionServerAccounting(Configuration conf) {
@@ -169,7 +169,7 @@ public class RegionServerAccounting {
       // 'hbase.regionserver.offheap.global.memstore.size'
       // 2) If the global memstore heap size is greater than the configured onheap
       // global memstore limit 'hbase.regionserver.global.memstore.size'.
-      // We do this to avoid OOME incase of scenarios where the heap is occupied with
+      // We do this to avoid OOME in case of scenarios where the heap is occupied with
       // lot of onheap references to the cells in memstore
       if (getGlobalMemStoreOffHeapSize() >= globalMemStoreLimit) {
         // Indicates that global memstore size is above the configured

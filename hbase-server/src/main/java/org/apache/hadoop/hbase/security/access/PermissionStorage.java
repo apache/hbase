@@ -143,7 +143,7 @@ public final class PermissionStorage {
     }
     int idx2 = ArrayUtils.indexOf(qual, delimiter, idx + 1);
     if (idx2 < 0) {
-      // no qualifer
+      // no qualifier
       builder.withFamily(Arrays.copyOfRange(qual, idx + 1, qual.length));
     } else {
       builder.withFamily(Arrays.copyOfRange(qual, idx + 1, idx2))

@@ -66,7 +66,7 @@ public class ExpressionParser {
           break;
         case DOUBLE_QUOTES:
           int labelOffset = ++index;
-          // We have to rewrite the expression within double quotes as incase of expressions
+          // We have to rewrite the expression within double quotes as in case of expressions
           // with escape characters we may have to avoid them as the original expression did
           // not have them
           List<Byte> list = new ArrayList<>();
@@ -146,7 +146,7 @@ public class ExpressionParser {
   private void processCloseParan(Stack<ExpressionNode> expStack, String expS, int index)
     throws ParseException {
     if (expStack.size() < 2) {
-      // When ) comes we expect atleast a ( node and another leaf/non leaf node
+      // When ) comes we expect at least a ( node and another leaf/non leaf node
       // in stack.
       throw new ParseException();
     } else {

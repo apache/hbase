@@ -209,7 +209,7 @@ public class TestReplicaWithCluster {
           try {
             Thread.sleep(META_SCAN_TIMEOUT_IN_MILLISEC - 50);
           } catch (InterruptedException ie) {
-            // Ingore
+            // Ignore
           }
         }
 

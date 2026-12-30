@@ -126,7 +126,7 @@ public abstract class RegionSplitPolicy extends Configured {
    * {@link HRegionFileSystem#splitStoreFile(org.apache.hadoop.hbase.client.RegionInfo, String, HStoreFile, byte[], boolean, RegionSplitPolicy)}
    * we are not creating the split reference if split row does not lie inside the StoreFile range.
    * But in some use cases we may need to create the split reference even when the split row does
-   * not lie inside the StoreFile range. This method can be used to decide, whether to skip the the
+   * not lie inside the StoreFile range. This method can be used to decide, whether to skip the
    * StoreFile range check or not.
    * <p>
    * This method is not for general use. It is a mechanism put in place by Phoenix local indexing to

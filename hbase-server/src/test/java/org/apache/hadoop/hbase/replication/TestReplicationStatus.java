@@ -104,7 +104,7 @@ public class TestReplicationStatus extends TestReplicationBase {
         "failed to get ReplicationLoadSink.TimeStampsOfLastAppliedOp");
     }
 
-    // Stop rs1, then the queue of rs1 will be transfered to rs0
+    // Stop rs1, then the queue of rs1 will be transferred to rs0
     HRegionServer hrs = UTIL1.getHBaseCluster().getRegionServer(1);
     hrs.stop("Stop RegionServer");
     while (hrs.isAlive()) {

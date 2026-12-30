@@ -84,7 +84,7 @@ public interface RpcCallContext {
 
   /**
    * The size of response cells that have been accumulated so far. This along with the corresponding
-   * increment call is used to ensure that multi's or scans dont get too excessively large
+   * increment call is used to ensure that multi's or scans don't get too excessively large
    */
   long getResponseCellSize();
 

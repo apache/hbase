@@ -42,7 +42,7 @@ import org.slf4j.LoggerFactory;
  * returned by {@link HStoreFile#getHDFSBlockDistribution()}.
  * <p>
  * Once the backing FSDataInputStream is closed, we should not expect the distribution result to
- * change anymore. This is ok becuase the initialReader's InputStream is only closed when the
+ * change anymore. This is ok because the initialReader's InputStream is only closed when the
  * StoreFile itself is closed, at which point nothing will be querying getHDFSBlockDistribution
  * anymore. If/When the StoreFile is reopened, a new {@link InputStreamBlockDistribution} will be
  * created for the new initialReader.

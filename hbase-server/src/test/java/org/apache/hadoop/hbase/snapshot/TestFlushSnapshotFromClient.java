@@ -262,12 +262,12 @@ public class TestFlushSnapshotFromClient {
       }
     } while (fail);
 
-    // snapshot the non-existant table
+    // snapshot the non-existent table
     try {
       admin.snapshot("fail", tableName, SnapshotType.FLUSH);
       fail("Snapshot succeeded even though there is not table.");
     } catch (SnapshotCreationException e) {
-      LOG.info("Correctly failed to snapshot a non-existant table:" + e.getMessage());
+      LOG.info("Correctly failed to snapshot a non-existent table:" + e.getMessage());
     }
   }
 

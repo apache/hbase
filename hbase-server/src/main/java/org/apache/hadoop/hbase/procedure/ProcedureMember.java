@@ -187,7 +187,7 @@ public class ProcedureMember implements Closeable {
   }
 
   /**
-   * Shutdown the threadpool, and wait for upto timeoutMs millis before bailing
+   * Shutdown the threadpool, and wait for up to timeoutMs millis before bailing
    * @param timeoutMs timeout limit in millis
    * @return true if successfully, false if bailed due to timeout.
    */

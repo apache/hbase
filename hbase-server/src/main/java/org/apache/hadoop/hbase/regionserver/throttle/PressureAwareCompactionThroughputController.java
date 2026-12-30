@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * <li>In normal hours, the max throughput is tuned between
  * {@value #HBASE_HSTORE_COMPACTION_MAX_THROUGHPUT_LOWER_BOUND} and
  * {@value #HBASE_HSTORE_COMPACTION_MAX_THROUGHPUT_HIGHER_BOUND}, using the formula &quot;lower +
- * (higer - lower) * compactionPressure&quot;, where compactionPressure is in range [0.0, 1.0]</li>
+ * (higher - lower) * compactionPressure&quot;, where compactionPressure is in range [0.0, 1.0]</li>
  * </ul>
  * @see org.apache.hadoop.hbase.regionserver.HStore#getCompactionPressure()
  */

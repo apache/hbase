@@ -99,7 +99,7 @@ public class TestForeignExceptionDispatcher {
 
     assertTrue(monitor.hasException(), "Monitor didn't get timeout");
 
-    // verify that that we propagated the error
+    // verify that we propagated the error
     Mockito.verify(listener1).receive(Mockito.any());
     Mockito.verify(listener2).receive(Mockito.any());
   }

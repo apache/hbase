@@ -274,7 +274,7 @@ public class HFilePrettyPrinter extends Configured implements Tool {
     return 0;
   }
 
-  // HBASE-22561 introduces boolean checkRootDir for WebUI specificly
+  // HBASE-22561 introduces boolean checkRootDir for WebUI specifically
   public int processFile(Path file, boolean checkRootDir) throws IOException {
     if (verbose) {
       out.println("Scanning -> " + file);
