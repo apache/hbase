@@ -824,7 +824,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     protected Connection connection;
 
     /**
-     * Note that all subclasses of this class must provide a public contructor that has the exact
+     * Note that all subclasses of this class must provide a public constructor that has the exact
      * same list of arguments.
      */
     Test(final Configuration conf, final TestOptions options, final Status status) {

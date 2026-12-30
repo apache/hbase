@@ -160,7 +160,7 @@ public class MasterAddressTracker extends ZKNodeTracker {
    * Get master address. Use this instead of {@link #getMasterAddress()} if you do not have an
    * instance of this tracker in your context.
    * @param zkw ZKWatcher to use
-   * @return ServerName stored in the the master address znode or null if no znode present.
+   * @return ServerName stored in the master address znode or null if no znode present.
    * @throws KeeperException if a ZooKeeper operation fails
    * @throws IOException     if the address of the ZooKeeper master cannot be retrieved
    */
@@ -189,8 +189,8 @@ public class MasterAddressTracker extends ZKNodeTracker {
    * Get master info port. Use this instead of {@link #getMasterInfoPort()} if you do not have an
    * instance of this tracker in your context.
    * @param zkw ZKWatcher to use
-   * @return master info port in the the master address znode or null if no znode present. // TODO
-   *         can't return null for 'int' return type. non-static verison returns 0
+   * @return master info port in the master address znode or null if no znode present. // TODO can't
+   *         return null for 'int' return type. non-static version returns 0
    * @throws KeeperException if a ZooKeeper operation fails
    * @throws IOException     if the address of the ZooKeeper master cannot be retrieved
    */
@@ -219,7 +219,7 @@ public class MasterAddressTracker extends ZKNodeTracker {
    * if you do not have an instance of this tracker in your context.
    * @param zkw ZKWatcher to use
    * @param sn  ServerName of the backup master
-   * @return backup master info port in the the master address znode or 0 if no znode present.
+   * @return backup master info port in the master address znode or 0 if no znode present.
    * @throws KeeperException if a ZooKeeper operation fails
    * @throws IOException     if the address of the ZooKeeper master cannot be retrieved
    */

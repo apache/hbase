@@ -223,7 +223,7 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
    * offset. Also advances the position of the ByteBuff by the given length.
    * @param dst    the byte[] to which the ByteBuff's content is to be copied
    * @param offset within the current array
-   * @param length upto which the bytes to be copied
+   * @param length up to which the bytes to be copied
    */
   public abstract void get(byte[] dst, int offset, int length);
 
@@ -233,7 +233,7 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
    * @param sourceOffset the offset in this ByteBuff from where the copy should happen
    * @param dst          the byte[] to which the ByteBuff's content is to be copied
    * @param offset       within the current array
-   * @param length       upto which the bytes to be copied
+   * @param length       up to which the bytes to be copied
    */
   public abstract void get(int sourceOffset, byte[] dst, int offset, int length);
 
@@ -248,7 +248,7 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
    * Copies from the given byte[] to this ByteBuff
    * @param src    source byte array
    * @param offset the position in the byte array from which the copy should be done
-   * @param length the length upto which the copy should happen
+   * @param length the length up to which the copy should happen
    * @return this ByteBuff
    */
   public abstract ByteBuff put(byte[] src, int offset, int length);
@@ -267,7 +267,7 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
   /** Returns the byte[] if the underlying BB has single BB and hasArray true */
   public abstract byte[] array();
 
-  /** Returns the arrayOffset of the byte[] incase of a single BB backed ByteBuff */
+  /** Returns the arrayOffset of the byte[] in case of a single BB backed ByteBuff */
   public abstract int arrayOffset();
 
   /**
@@ -360,7 +360,7 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
    * marker of {@code out} but not change the position maker for this ByteBuff
    * @param out          the ByteBuffer to which the copy has to happen
    * @param sourceOffset the offset in the ByteBuff from which the elements has to be copied
-   * @param length       the length in this ByteBuff upto which the elements has to be copied
+   * @param length       the length in this ByteBuff up to which the elements has to be copied
    */
   public abstract void get(ByteBuffer out, int sourceOffset, int length);
 
@@ -438,10 +438,10 @@ public abstract class ByteBuff implements HBaseReferenceCounted {
    * Compares two ByteBuffs
    * @param buf1 the first ByteBuff
    * @param o1   the offset in the first ByteBuff from where the compare has to happen
-   * @param len1 the length in the first ByteBuff upto which the compare has to happen
+   * @param len1 the length in the first ByteBuff up to which the compare has to happen
    * @param buf2 the second ByteBuff
    * @param o2   the offset in the second ByteBuff from where the compare has to happen
-   * @param len2 the length in the second ByteBuff upto which the compare has to happen
+   * @param len2 the length in the second ByteBuff up to which the compare has to happen
    * @return Positive if buf1 is bigger than buf2, 0 if they are equal, and negative if buf1 is
    *         smaller than buf2.
    */

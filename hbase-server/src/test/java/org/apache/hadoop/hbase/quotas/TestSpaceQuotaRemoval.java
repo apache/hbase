@@ -149,7 +149,7 @@ public class TestSpaceQuotaRemoval {
     String ns2 = ns1 + "test";
     NamespaceDescriptor nsd2 = helper.createNamespace(ns2);
 
-    // Do puts until we violate space policy on table tn1 in namesapce ns1
+    // Do puts until we violate space policy on table tn1 in namespace ns1
     final TableName tn1 = helper.writeUntilViolationAndVerifyViolationInNamespace(ns1, policy, put);
 
     // Do puts until we violate space policy on table tn2 in namespace ns2

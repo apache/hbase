@@ -230,7 +230,7 @@ public class TestColumnFamilyDescriptorBuilder {
 
   /**
    * Test for verifying the ColumnFamilyDescriptorBuilder's default values so that backward
-   * compatibility with hbase-1.x can be mantained (see HBASE-24981).
+   * compatibility with hbase-1.x can be maintained (see HBASE-24981).
    */
   @Test
   public void testDefaultBuilder() {

@@ -97,7 +97,7 @@ public final class CommonFSUtils {
    * Compare path component of the Path URI; e.g. if hdfs://a/b/c and /a/b/c, it will compare the
    * '/a/b/c' part. If you passed in 'hdfs://a/b/c and b/c, it would return true. Does not consider
    * schema; i.e. if schemas different but path or subpath matches, the two will equate.
-   * @param pathToSearch Path we will be trying to match agains against
+   * @param pathToSearch Path we will be trying to match against
    * @param pathTail     what to match
    * @return True if <code>pathTail</code> is tail on the path of <code>pathToSearch</code>
    */
@@ -180,7 +180,7 @@ public final class CommonFSUtils {
    * </ol>
    * @param fs        {@link FileSystem} on which to write the file
    * @param path      {@link Path} to the file to write
-   * @param perm      intial permissions
+   * @param perm      initial permissions
    * @param overwrite Whether or not the created file should be overwritten.
    * @return output stream to the created file
    * @throws IOException if the file cannot be created
@@ -201,7 +201,7 @@ public final class CommonFSUtils {
    * </ol>
    * @param fs                {@link FileSystem} on which to write the file
    * @param path              {@link Path} to the file to write
-   * @param perm              intial permissions
+   * @param perm              initial permissions
    * @param overwrite         Whether or not the created file should be overwritten.
    * @param isRecursiveCreate recursively create parent directories
    * @return output stream to the created file
@@ -229,7 +229,7 @@ public final class CommonFSUtils {
    *                         which to use
    * @param permssionConfKey property key in the configuration to use when finding the permission
    * @return the permission to use when creating a new file on the fs. If special permissions are
-   *         not specified in the configuration, then the default permissions on the the fs will be
+   *         not specified in the configuration, then the default permissions on the fs will be
    *         returned.
    */
   public static FsPermission getFilePermissions(final FileSystem fs, final Configuration conf,
@@ -244,7 +244,7 @@ public final class CommonFSUtils {
         if (mask == null) {
           return FsPermission.getFileDefault();
         }
-        // appy the umask
+        // apply the umask
         FsPermission umask = new FsPermission(mask);
         return perm.applyUMask(umask);
       } catch (IllegalArgumentException e) {

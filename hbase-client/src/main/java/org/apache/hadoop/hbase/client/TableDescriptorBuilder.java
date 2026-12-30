@@ -169,7 +169,7 @@ public class TableDescriptorBuilder {
   public static final String NORMALIZER_TARGET_REGION_SIZE_MB = "NORMALIZER_TARGET_REGION_SIZE_MB";
   private static final Bytes NORMALIZER_TARGET_REGION_SIZE_MB_KEY =
     new Bytes(Bytes.toBytes(NORMALIZER_TARGET_REGION_SIZE_MB));
-  // TODO: Keeping backward compatability with HBASE-25651 change. Can be removed in later version
+  // TODO: Keeping backward compatibility with HBASE-25651 change. Can be removed in later version
   @InterfaceAudience.Private
   @Deprecated
   public static final String NORMALIZER_TARGET_REGION_SIZE = "NORMALIZER_TARGET_REGION_SIZE";
@@ -342,7 +342,7 @@ public class TableDescriptorBuilder {
 
   /**
    * Copy all values, families, and name from the input.
-   * @param desc The desciptor to copy
+   * @param desc The descriptor to copy
    * @return A clone of input
    */
   public static TableDescriptorBuilder newBuilder(final TableDescriptor desc) {
@@ -959,7 +959,7 @@ public class TableDescriptorBuilder {
     }
 
     /**
-     * Returns the maximum size upto which a region can grow to after which a region split is
+     * Returns the maximum size up to which a region can grow to after which a region split is
      * triggered. The region size is represented by the size of the biggest store file in that
      * region.
      * @return max hregion size for table, -1 if not set.
@@ -971,7 +971,7 @@ public class TableDescriptorBuilder {
     }
 
     /**
-     * Sets the maximum size upto which a region can grow to after which a region split is
+     * Sets the maximum size up to which a region can grow to after which a region split is
      * triggered. The region size is represented by the size of the biggest store file in that
      * region, i.e. If the biggest store file grows beyond the maxFileSize, then the region split is
      * triggered. This defaults to a value of 256 MB.
@@ -1214,7 +1214,7 @@ public class TableDescriptorBuilder {
      * obj passed is an instance of ModifyableTableDescriptor, if yes then the contents of the
      * descriptors are compared.
      * @param obj The object to compare
-     * @return true if the contents of the the two descriptors exactly match
+     * @return true if the contents of the two descriptors exactly match
      * @see java.lang.Object#equals(java.lang.Object)
      */
     @Override
@@ -1393,7 +1393,7 @@ public class TableDescriptorBuilder {
 
     /**
      * Add coprocessor to values Map
-     * @param specStr The Coprocessor specification all in in one String
+     * @param specStr The Coprocessor specification all in one String
      * @return Returns <code>this</code>
      */
     private ModifyableTableDescriptor setCoprocessorToMap(final String specStr) {
@@ -1526,7 +1526,7 @@ public class TableDescriptorBuilder {
   }
 
   /**
-   * This method is mostly intended for internal use. However, it it also relied on by hbase-shell
+   * This method is mostly intended for internal use. However, it is also relied on by hbase-shell
    * for backwards compatibility.
    */
   private static Optional<CoprocessorDescriptor> toCoprocessorDescriptor(String spec) {

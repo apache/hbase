@@ -200,7 +200,7 @@ fetch from Jira 100%|███████████████████�
 
 ### Run a Report
 
-With a database populated with branch information, the build-in reports can be
+With a database populated with branch information, the built-in reports can be
 run.
 
 `--report-new-for-release-line`

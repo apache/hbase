@@ -189,7 +189,7 @@ public interface MetricsRegionServerWrapper {
   long getStoreFileIndexSize();
 
   /**
-   * Get the size (in bytes) of of the static indexes including the roots.
+   * Get the size (in bytes) of the static indexes including the roots.
    */
   long getTotalStaticIndexSize();
 
@@ -219,7 +219,7 @@ public interface MetricsRegionServerWrapper {
   long getNumMutationsWithoutWAL();
 
   /**
-   * Ammount of data in the memstore but not in the WAL because mutations explicitly had their WAL
+   * Amount of data in the memstore but not in the WAL because mutations explicitly had their WAL
    * turned off.
    */
   long getDataInMemoryWithoutWAL();

@@ -225,7 +225,7 @@ public class TestZKProcedureControllers {
       Mockito.eq(operationName), Mockito.anyString(), Mockito.eq(memberData));
 
     assertEquals(expected.size(), dataFromMembers.size(),
-      "Incorrect number of members returnd data");
+      "Incorrect number of members returned data");
     for (byte[] result : dataFromMembers) {
       assertArrayEquals(memberData, result, "Incorrect data from member");
     }

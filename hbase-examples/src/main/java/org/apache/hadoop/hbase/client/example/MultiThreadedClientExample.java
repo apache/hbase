@@ -273,7 +273,7 @@ public class MultiThreadedClientExample extends Configured implements Tool {
         byte[] rk = Bytes.toBytes(ThreadLocalRandom.current().nextLong());
         Scan s = new Scan().withStartRow(rk);
 
-        // This filter will keep the values from being sent accross the wire.
+        // This filter will keep the values from being sent across the wire.
         // This is good for counting or other scans that are checking for
         // existence and don't rely on the value.
         s.setFilter(new KeyOnlyFilter());

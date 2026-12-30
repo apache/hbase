@@ -20,8 +20,8 @@ package org.apache.hadoop.hbase.replication.regionserver;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * Class that handles the recovered source of a replication stream, which is transfered from another
- * dead region server. This will be closed when all logs are pushed to peer cluster.
+ * Class that handles the recovered source of a replication stream, which is transferred from
+ * another dead region server. This will be closed when all logs are pushed to peer cluster.
  */
 @InterfaceAudience.Private
 public class RecoveredReplicationSource extends ReplicationSource {

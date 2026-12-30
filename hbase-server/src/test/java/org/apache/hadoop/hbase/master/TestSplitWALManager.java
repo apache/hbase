@@ -253,7 +253,7 @@ public class TestSplitWALManager {
     assertEquals(1, splitWALManager.getWALsToSplit(metaServer, false).size());
     // There should be archiveFileCount + 1 WALs after SplitWALProcedure finish
     assertEquals(archiveFileCount + 1, walFS.listStatus(walArchivePath).length,
-      "Splitted WAL files should be archived");
+      "Split WAL files should be archived");
   }
 
   @Test

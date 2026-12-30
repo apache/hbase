@@ -169,7 +169,7 @@ public class MultiThreadedUpdater extends MultiThreadedWriterBase {
               try {
                 get = dataGenerator.beforeGet(rowKeyBase, get);
               } catch (Exception e) {
-                // Ideally wont happen
+                // Ideally won't happen
                 LOG.warn("Failed to modify the get from the load generator  = ["
                   + Bytes.toString(get.getRow()) + "], column family = [" + Bytes.toString(cf)
                   + "]", e);

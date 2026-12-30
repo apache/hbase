@@ -326,7 +326,7 @@ public class RegionCoprocessorHost
         Class<?> clazz = env.getInstance().getClass();
         for (;;) {
           if (clazz == Object.class) {
-            // we dont need to look postScannerFilterRow into Object class
+            // we don't need to look postScannerFilterRow into Object class
             break; // break the inner loop
           }
           try {
@@ -1530,7 +1530,7 @@ public class RegionCoprocessorHost
   }
 
   /**
-   * @param fs   fileystem to read from
+   * @param fs   filesystem to read from
    * @param p    path to the file
    * @param in   {@link FSDataInputStreamWrapper}
    * @param size Full size of the file
@@ -1554,7 +1554,7 @@ public class RegionCoprocessorHost
   }
 
   /**
-   * @param fs     fileystem to read from
+   * @param fs     filesystem to read from
    * @param p      path to the file
    * @param in     {@link FSDataInputStreamWrapper}
    * @param size   Full size of the file

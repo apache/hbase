@@ -775,7 +775,7 @@ public class TestThriftHBaseServiceHandler {
    * should reset the ConnectionCache timeout for the scanner's connection.
    */
   @Disabled
-  @Test // Flakey. Diasabled by HBASE-24079. Renable with Fails with HBASE-24083.
+  @Test // Flakey. Disabled by HBASE-24079. Re-enable with Fails with HBASE-24083.
   // Caused by: java.util.concurrent.RejectedExecutionException:
   // Task org.apache.hadoop.hbase.client.ResultBoundedCompletionService$QueueingFuture@e385431
   // rejected from java.util.concurrent.ThreadPoolExecutor@ 52b027d[Terminated, pool size = 0,
@@ -1663,7 +1663,7 @@ public class TestThriftHBaseServiceHandler {
     List<TNamespaceDescriptor> namespaceDescriptors = handler.listNamespaceDescriptors();
     // should have 3 namespace, default hbase and testDDLOpertionsNamespace
     assertTrue(namespaceDescriptors.size() == 3);
-    // modify namesapce
+    // modify namespace
     namespaceDescriptor.putToConfiguration("kye3", "value3");
     handler.modifyNamespace(namespaceDescriptor);
     // get namespace

@@ -51,7 +51,7 @@ public class TsvImporterMapper extends Mapper<LongWritable, Text, ImmutableBytes
   /** Timestamp for all inserted rows */
   protected long ts;
 
-  /** Column seperator */
+  /** Column separator */
   private String separator;
 
   /** Should skip bad lines */

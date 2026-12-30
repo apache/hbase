@@ -510,7 +510,7 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
     }
     get.setTimeRange(0, latestTs + 1);
     // In case of Put operation we set to read all versions. This was done to consider the case
-    // where columns are added with TS other than the Mutation TS. But normally this wont be the
+    // where columns are added with TS other than the Mutation TS. But normally this won't be the
     // case with Put. There no need to get all versions but get latest version only.
     if (!diffCellTsFromOpTs && request == OpType.PUT) {
       get.readVersions(1);

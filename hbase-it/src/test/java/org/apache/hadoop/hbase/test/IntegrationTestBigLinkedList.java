@@ -130,8 +130,8 @@ import org.apache.hbase.thirdparty.org.apache.commons.cli.ParseException;
 /**
  * <p>
  * This is an integration test borrowed from goraci, written by Keith Turner, which is in turn
- * inspired by the Accumulo test called continous ingest (ci). The original source code can be found
- * here:
+ * inspired by the Accumulo test called continuous ingest (ci). The original source code can be
+ * found here:
  * <ul>
  * <li>https://github.com/keith-turner/goraci</li>
  * <li>https://github.com/enis/goraci/</li>

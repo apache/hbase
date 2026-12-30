@@ -750,7 +750,7 @@ public class TestBucketCacheRefCnt {
    * 3. Thread3 invoking {@link BucketCache#getBlock} with the same {@link BlockCacheKey},
    *    which returned Block1, the {@link RefCnt} of Block1 is 2.
    * 4. Thread1 continues caching block1,but finding that {@link BucketCache.RAMCache#remove}
-   *    returning false, so invoking {@link BucketCache#blockEvicted} to free the the Block1
+   *    returning false, so invoking {@link BucketCache#blockEvicted} to free the Block1
    *    directly which {@link RefCnt} is 2 and the Block1 is still used by Thread3.
    * </pre>
    */

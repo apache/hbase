@@ -27,7 +27,7 @@ import org.apache.yetus.audience.InterfaceStability;
  * This class gives you the ability to change the max versions and TTL options before opening a
  * scanner for a Store. And also gives you some information for the scan.
  * <p>
- * Changing max versions, min versins, KeepDeletedCells, and TTL are usually safe even for
+ * Changing max versions, min versions, KeepDeletedCells, and TTL are usually safe even for
  * flush/compaction, so here we provide a way to do it for you. If you want to do other complicated
  * operations such as filtering, please wrap the {@link InternalScanner} in the {@code preCompact}
  * and {@code preFlush} methods in {@link org.apache.hadoop.hbase.coprocessor.RegionObserver}.

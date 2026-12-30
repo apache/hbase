@@ -62,7 +62,7 @@ public class MetricsSink {
   }
 
   /**
-   * Convience method to change metrics when a batch of operations are applied.
+   * Convenience method to change metrics when a batch of operations are applied.
    */
   public void applyBatch(long batchSize) {
     mss.incrAppliedBatches(1);
@@ -70,7 +70,7 @@ public class MetricsSink {
   }
 
   /**
-   * Convience method to change metrics when a batch of operations are applied.
+   * Convenience method to change metrics when a batch of operations are applied.
    * @param batchSize total number of mutations that are applied/replicated
    * @param hfileSize total number of hfiles that are applied/replicated
    */

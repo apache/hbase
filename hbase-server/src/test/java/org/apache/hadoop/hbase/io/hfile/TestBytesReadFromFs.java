@@ -356,7 +356,7 @@ public class TestBytesReadFromFs {
     if (bloomBlock.getNextBlockOnDiskSize() > 0) {
       bytesRead += HFileBlock.headerSize(true);
     }
-    // Asser that the block read is a bloom block
+    // Assert that the block read is a bloom block
     assertEquals(bloomBlock.getBlockType(), BlockType.BLOOM_CHUNK);
     bloomBlock.release();
 

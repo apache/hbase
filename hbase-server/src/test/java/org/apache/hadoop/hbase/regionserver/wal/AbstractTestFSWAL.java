@@ -352,7 +352,7 @@ public abstract class AbstractTestFSWAL {
     // clear test data
     flushRegion(wal, hri1.getEncodedNameAsBytes(), t1.getColumnFamilyNames());
     wal.rollWriter(true);
-    // add edits for three familes
+    // add edits for three families
     addEdits(wal, hri3, t3, 2, mvcc, scopes3, cf1);
     addEdits(wal, hri3, t3, 2, mvcc, scopes3, cf2);
     addEdits(wal, hri3, t3, 2, mvcc, scopes3, cf3);

@@ -197,7 +197,7 @@ public abstract class HBaseReplicationEndpoint extends BaseReplicationEndpoint
    * Get the list of all the region servers from the specified peer
    * @return list of region server addresses or an empty list if the slave is unavailable
    */
-  // will be overrided in tests so protected
+  // will be overridden in tests so protected
   protected Collection<ServerName> fetchPeerAddresses() {
     try {
       return FutureUtils.get(connect().getAdmin().getRegionServers(true));

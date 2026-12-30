@@ -218,9 +218,9 @@ public class TestProcedureMember {
 
   /**
    * Fail correctly if coordinator aborts the procedure. The subprocedure will not interrupt a
-   * running {@link Subprocedure#acquireBarrier()} -- prepare needs to finish first, and the the
-   * abort is checked. Thus, the {@link Subprocedure#acquireBarrier()} should succeed but later get
-   * rolled back via {@link Subprocedure#cleanup}.
+   * running {@link Subprocedure#acquireBarrier()} -- prepare needs to finish first, and the abort
+   * is checked. Thus, the {@link Subprocedure#acquireBarrier()} should succeed but later get rolled
+   * back via {@link Subprocedure#cleanup}.
    */
   @Test
   public void testCoordinatorAbort() throws Exception {

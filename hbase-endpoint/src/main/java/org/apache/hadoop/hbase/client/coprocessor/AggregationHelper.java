@@ -88,7 +88,7 @@ public final class AggregationHelper {
    * @throws IOException Either we couldn't instantiate the method object, or "parseFrom" failed.
    */
   @SuppressWarnings({ "unchecked", "TypeParameterUnusedInFormals" })
-  // Used server-side too by Aggregation Coprocesor Endpoint. Undo this interdependence. TODO.
+  // Used server-side too by Aggregation Coprocessor Endpoint. Undo this interdependence. TODO.
   public static <T extends Message> T getParsedGenericInstance(Class<?> runtimeClass, int position,
     ByteString b) throws IOException {
     Type type = runtimeClass.getGenericSuperclass();

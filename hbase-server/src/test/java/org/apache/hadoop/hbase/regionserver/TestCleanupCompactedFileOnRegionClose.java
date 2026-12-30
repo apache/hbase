@@ -86,7 +86,7 @@ public class TestCleanupCompactedFileOnRegionClose {
     }
     assertEquals(refSFCount, region.getStoreFileList(new byte[][] { familyNameBytes }).size());
 
-    // add a delete, to test wether we end up with an inconsistency post region close
+    // add a delete, to test whether we end up with an inconsistency post region close
     Delete delete = new Delete(Bytes.toBytes(refSFCount - 1));
     table.delete(delete);
     util.flush(tableName);
@@ -121,7 +121,7 @@ public class TestCleanupCompactedFileOnRegionClose {
     assertEquals(refSFCount + 1, ((HStore) region.getStore(familyNameBytes)).getStoreEngine()
       .getStoreFileManager().getCompactedfiles().size());
 
-    // close then open the region to determine wether compacted storefiles get cleaned up on close
+    // close then open the region to determine whether compacted storefiles get cleaned up on close
     hBaseAdmin.unassign(region.getRegionInfo().getRegionName(), false);
     hBaseAdmin.assign(region.getRegionInfo().getRegionName());
     util.waitUntilNoRegionsInTransition(10000);

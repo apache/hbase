@@ -405,7 +405,7 @@ public class TestByteBuffAllocator {
     assertEquals(getHeapAllocationRatio(HEAP, alloc1), 0.0f, 1e-6);
 
     // Check duplicated heap allocator, say even if we passed (HEAP, HEAP, alloc1), it will only
-    // caculate the allocation from (HEAP, alloc1).
+    // calculate the allocation from (HEAP, alloc1).
     HEAP.allocate(1024);
     alloc1.allocate(1024);
     assertEquals(getHeapAllocationRatio(HEAP, HEAP, alloc1), 1024f / (1024f + 2048f), 1e-6);
@@ -422,7 +422,7 @@ public class TestByteBuffAllocator {
     assertEquals(1, singleBuff.getCheckRefCountCalls());
     assertEquals(0, singleBuff.getRefCntCalls());
     singleBuff = new TrackingSingleByteBuff(() -> {
-      // do nothing, just so we dont use NONE recycler
+      // do nothing, just so we don't use NONE recycler
     }, ByteBuffer.allocate(1));
     singleBuff.get();
     assertEquals(1, singleBuff.getCheckRefCountCalls());
@@ -434,7 +434,7 @@ public class TestByteBuffAllocator {
     assertEquals(1, multiBuff.getCheckRefCountCalls());
     assertEquals(0, multiBuff.getRefCntCalls());
     multiBuff = new TrackingMultiByteBuff(() -> {
-      // do nothing, just so we dont use NONE recycler
+      // do nothing, just so we don't use NONE recycler
     }, ByteBuffer.allocate(1));
     multiBuff.get();
     assertEquals(1, multiBuff.getCheckRefCountCalls());

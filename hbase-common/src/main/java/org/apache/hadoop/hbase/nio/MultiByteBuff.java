@@ -257,7 +257,7 @@ public class MultiByteBuff extends ByteBuff {
       return ByteBufferUtils.toShort(item, offsetInItem);
     }
     if (items.length - 1 == itemIndex) {
-      // means cur item is the last one and we wont be able to read a int. Throw exception
+      // means cur item is the last one and we won't be able to read a int. Throw exception
       throw new BufferUnderflowException();
     }
     ByteBuffer nextItem = items[itemIndex + 1];
@@ -291,7 +291,7 @@ public class MultiByteBuff extends ByteBuff {
       return ByteBufferUtils.toInt(item, offsetInItem);
     }
     if (items.length - 1 == itemIndex) {
-      // means cur item is the last one and we wont be able to read a int. Throw exception
+      // means cur item is the last one and we won't be able to read a int. Throw exception
       throw new BufferUnderflowException();
     }
     int l = 0;
@@ -310,7 +310,7 @@ public class MultiByteBuff extends ByteBuff {
       return ByteBufferUtils.toShort(item, offsetInItem);
     }
     if (items.length - 1 == itemIndex) {
-      // means cur item is the last one and we wont be able to read a short. Throw exception
+      // means cur item is the last one and we won't be able to read a short. Throw exception
       throw new BufferUnderflowException();
     }
     ByteBuffer nextItem = items[itemIndex + 1];
@@ -335,7 +335,7 @@ public class MultiByteBuff extends ByteBuff {
       return ByteBufferUtils.toLong(item, offsetInItem);
     }
     if (items.length - 1 == itemIndex) {
-      // means cur item is the last one and we wont be able to read a long. Throw exception
+      // means cur item is the last one and we won't be able to read a long. Throw exception
       throw new BufferUnderflowException();
     }
     long l = 0;
@@ -459,7 +459,7 @@ public class MultiByteBuff extends ByteBuff {
     ByteBuffer markedItem = this.items[this.markedItemIndex];
     markedItem.reset();
     this.curItem = markedItem;
-    // All items after the marked position upto the current item should be reset to 0
+    // All items after the marked position up to the current item should be reset to 0
     for (int i = this.curItemIndex; i > this.markedItemIndex; i--) {
       this.items[i].position(0);
     }
@@ -482,7 +482,7 @@ public class MultiByteBuff extends ByteBuff {
   }
 
   /**
-   * Returns true if there are elements between the current position and the limt
+   * Returns true if there are elements between the current position and the limit
    * @return true if there are elements, false otherwise
    */
   @Override
@@ -502,7 +502,7 @@ public class MultiByteBuff extends ByteBuff {
     checkRefCount();
     if (this.curItem.remaining() == 0) {
       if (items.length - 1 == this.curItemIndex) {
-        // means cur item is the last one and we wont be able to read a long. Throw exception
+        // means cur item is the last one and we won't be able to read a long. Throw exception
         throw new BufferUnderflowException();
       }
       this.curItemIndex++;
@@ -727,7 +727,7 @@ public class MultiByteBuff extends ByteBuff {
    * @param destOffset the position in this MBB to which the copy should happen
    * @param src        the src MBB
    * @param srcOffset  the offset in the src MBB from where the elements should be read
-   * @param length     the length upto which the copy should happen
+   * @param length     the length up to which the copy should happen
    * @throws BufferUnderflowException If there are fewer than length bytes remaining in src
    *                                  ByteBuff.
    * @throws BufferOverflowException  If there is insufficient available space in this MBB for
@@ -1089,7 +1089,7 @@ public class MultiByteBuff extends ByteBuff {
    * @param out          the ByteBuffer to which the copy has to happen, its position will be
    *                     advanced.
    * @param sourceOffset the offset in the MBB from which the elements has to be copied
-   * @param length       the length in the MBB upto which the elements has to be copied
+   * @param length       the length in the MBB up to which the elements has to be copied
    */
   @Override
   public void get(ByteBuffer out, int sourceOffset, int length) {
@@ -1112,7 +1112,7 @@ public class MultiByteBuff extends ByteBuff {
 
   /**
    * Copy the content from this MBB to a byte[] based on the given offset and length the position
-   * from where the copy should start the length upto which the copy has to be done
+   * from where the copy should start the length up to which the copy has to be done
    * @return byte[] with the copied contents from this MBB.
    */
   @Override

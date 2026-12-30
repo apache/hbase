@@ -41,7 +41,7 @@ import org.slf4j.LoggerFactory;
 /**
  * This filter provides protection against cross site request forgery (CSRF) attacks for REST APIs.
  * Enabling this filter on an endpoint results in the requirement of all client to send a particular
- * (configurable) HTTP header with every request. In the absense of this header the filter will
+ * (configurable) HTTP header with every request. In the absence of this header the filter will
  * reject the attempt as a bad request.
  */
 @InterfaceAudience.Public

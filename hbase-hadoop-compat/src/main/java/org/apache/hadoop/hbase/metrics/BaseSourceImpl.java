@@ -152,7 +152,7 @@ public class BaseSourceImpl implements BaseSource, MetricsSource {
   /**
    * Decrease the value of a named gauge.
    * @param gaugeName The name of the gauge.
-   * @param delta     the ammount to subtract from a gauge value.
+   * @param delta     the amount to subtract from a gauge value.
    */
   @Override
   public void decGauge(String gaugeName, long delta) {
@@ -163,7 +163,7 @@ public class BaseSourceImpl implements BaseSource, MetricsSource {
   /**
    * Increment a named counter by some value.
    * @param key   the name of the counter
-   * @param delta the ammount to increment
+   * @param delta the amount to increment
    */
   @Override
   public void incCounters(String key, long delta) {

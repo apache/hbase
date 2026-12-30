@@ -38,7 +38,7 @@ public class BinaryComponentComparator extends ByteArrayComparable {
   /**
    * Constructor
    * @param value  value of the component
-   * @param offset offset of the component from begining
+   * @param offset offset of the component from beginning
    */
   public BinaryComponentComparator(byte[] value, int offset) {
     super(value);

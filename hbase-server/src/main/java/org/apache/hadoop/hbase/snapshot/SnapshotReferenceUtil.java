@@ -318,7 +318,7 @@ public final class SnapshotReferenceUtil {
    * @param fs          {@link FileSystem}
    * @param snapshotDir {@link Path} to the Snapshot directory
    * @throws IOException if an error occurred while scanning the directory
-   * @return the names of hfiles in the specified snaphot
+   * @return the names of hfiles in the specified snapshot
    */
   public static Set<String> getHFileNames(final Configuration conf, final FileSystem fs,
     final Path snapshotDir) throws IOException {
@@ -333,7 +333,7 @@ public final class SnapshotReferenceUtil {
    * @param snapshotDir  {@link Path} to the Snapshot directory
    * @param snapshotDesc the {@link SnapshotDescription} of the snapshot to inspect
    * @throws IOException if an error occurred while scanning the directory
-   * @return the names of hfiles in the specified snaphot
+   * @return the names of hfiles in the specified snapshot
    */
   private static Set<String> getHFileNames(final Configuration conf, final FileSystem fs,
     final Path snapshotDir, final SnapshotDescription snapshotDesc) throws IOException {

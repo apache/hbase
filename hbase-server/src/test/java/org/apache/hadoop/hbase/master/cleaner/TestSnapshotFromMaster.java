@@ -407,7 +407,7 @@ public class TestSnapshotFromMaster {
     // enable compactions now
     admin.modifyTable(td);
 
-    // renable the table so we can compact the regions
+    // re-enable the table so we can compact the regions
     admin.enableTable(TABLE_NAME);
 
     // compact the files so we get some archived files for the table we just snapshotted

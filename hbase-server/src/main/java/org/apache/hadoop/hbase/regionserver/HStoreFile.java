@@ -434,7 +434,7 @@ public class HStoreFile implements StoreFile {
     byte[] b = metadataMap.get(MAX_SEQ_ID_KEY);
     if (b != null) {
       // By convention, if halfhfile, top half has a sequence number > bottom
-      // half. Thats why we add one in below. Its done for case the two halves
+      // half. That's why we add one in below. Its done for case the two halves
       // are ever merged back together --rare. Without it, on open of store,
       // since store files are distinguished by sequence id, the one half would
       // subsume the other.
@@ -484,7 +484,7 @@ public class HStoreFile implements StoreFile {
         this.majorCompaction.set(mc);
       }
     } else {
-      // Presume it is not major compacted if it doesn't explicity say so
+      // Presume it is not major compacted if it doesn't explicitly say so
       // HFileOutputFormat explicitly sets the major compacted key.
       this.majorCompaction = new AtomicBoolean(false);
     }

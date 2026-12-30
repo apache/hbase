@@ -561,7 +561,7 @@ public class StoreFileInfo implements Configurable {
    * sequenceId of the file. At read time, the sequenceId is copied onto all of the cells returned
    * so that they can be properly sorted relative to other cells in other files. Further, when
    * opening multiple files for scan, the sequence id is used to ensusre that the bulkload file's
-   * scanner is porperly sorted amongst the other scanners. Non-bulkloaded files get their
+   * scanner is properly sorted amongst the other scanners. Non-bulkloaded files get their
    * sequenceId from the MAX_MEMSTORE_TS_KEY since those go through the memstore and have true
    * sequenceIds.
    */

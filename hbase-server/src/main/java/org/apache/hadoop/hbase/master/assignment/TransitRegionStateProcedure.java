@@ -103,7 +103,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProto
  * guarantee that the region will finally be on the target server. If this is important for you, you
  * should check whether the region is on the target server after the procedure is finished.
  * </p>
- * Altenatively, for trying retaining assignments, the
+ * Alternatively, for trying retaining assignments, the
  * <b>hbase.master.scp.retain.assignment.force</b> option can be used together with
  * <b>hbase.master.scp.retain.assignment</b>.
  * <p/>

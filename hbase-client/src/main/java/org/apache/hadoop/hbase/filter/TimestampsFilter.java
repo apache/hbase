@@ -118,7 +118,7 @@ public class TimestampsFilter extends FilterBase implements HintingFilter {
 
   /**
    * Pick the next cell that the scanner should seek to. Since this can skip any number of cells any
-   * of which can be a delete this can resurect old data. The method will only be used if canHint
+   * of which can be a delete this can resurrect old data. The method will only be used if canHint
    * was set to true while creating the filter.
    * @throws IOException This will never happen.
    */

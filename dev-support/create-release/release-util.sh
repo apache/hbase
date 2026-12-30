@@ -17,7 +17,7 @@
 # limitations under the License.
 #
 
-# Source this file if you want to use any of its utiilty (also useful
+# Source this file if you want to use any of its utility (also useful
 # testing the below functions). Do "$ . ./release-util.sh" and then
 # you can do stuff like call the CHANGES updating function
 # update_releasenotes:

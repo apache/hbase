@@ -313,7 +313,7 @@ public final class WALSplitUtil {
           Matcher m = EDITFILES_NAME_PATTERN.matcher(p.getName());
           result = walFS.isFile(p) && m.matches();
           // Skip the file whose name ends with RECOVERED_LOG_TMPFILE_SUFFIX,
-          // because it means splitwal thread is writting this file.
+          // because it means splitwal thread is writing this file.
           if (p.getName().endsWith(RECOVERED_LOG_TMPFILE_SUFFIX)) {
             result = false;
           }

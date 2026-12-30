@@ -35,7 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * This Chore, every time it runs, will clear the unsused HFiles in the data folder.
+ * This Chore, every time it runs, will clear the unused HFiles in the data folder.
  */
 @InterfaceAudience.Private
 public class BrokenStoreFileCleaner extends ScheduledChore {

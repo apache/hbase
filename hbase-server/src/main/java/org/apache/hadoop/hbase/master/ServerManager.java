@@ -865,7 +865,7 @@ public class ServerManager implements ConfigurationObserver {
       this.master.getConfiguration().getLong(WAIT_ON_REGIONSERVERS_INTERVAL, 1500);
     final long timeout =
       this.master.getConfiguration().getLong(WAIT_ON_REGIONSERVERS_TIMEOUT, 4500);
-    // Min is not an absolute; just a friction making us wait longer on server checkin.
+    // Min is not an absolute; just a friction making us wait longer on server check-in.
     int minToStart = getMinToStart();
     int maxToStart =
       this.master.getConfiguration().getInt(WAIT_ON_REGIONSERVERS_MAXTOSTART, Integer.MAX_VALUE);
@@ -1065,7 +1065,7 @@ public class ServerManager implements ConfigurationObserver {
     Set<ServerName> destServers = new HashSet<>();
     onlineServers.forEach((sn, sm) -> {
       if (sm.getLastReportTimestamp() > 0) {
-        // This means we have already called regionServerReport at leaset once, then let's include
+        // This means we have already called regionServerReport at least once, then let's include
         // this server for region assignment. This is an optimization to avoid assigning regions to
         // an uninitialized server. See HBASE-25032 for more details.
         destServers.add(sn);

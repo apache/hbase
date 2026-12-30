@@ -79,7 +79,7 @@ public class TestDrainReplicationQueuesForStandBy extends SyncReplicationTestBas
 
       @Override
       public String explainFailure() throws Exception {
-        return "Replication has not been catched up yet";
+        return "Replication has not been caught up yet";
       }
     });
     // transit cluster1 to DA and cluster2 to S, then we will start replicating from cluster1 to
@@ -102,7 +102,7 @@ public class TestDrainReplicationQueuesForStandBy extends SyncReplicationTestBas
 
       @Override
       public String explainFailure() throws Exception {
-        return "Replication has not been catched up yet";
+        return "Replication has not been caught up yet";
       }
     });
     HRegion region2 = UTIL2.getMiniHBaseCluster().getRegions(TABLE_NAME).get(0);

@@ -70,7 +70,7 @@ public class MemcachedBlockCache implements BlockCache {
                                                         // spec
 
   // Config key for what memcached servers to use.
-  // They should be specified in a comma sperated list with ports.
+  // They should be specified in a comma separated list with ports.
   // like:
   //
   // host1:11211,host3:8080,host4:11211

@@ -104,7 +104,7 @@ public class SimpleMasterProcedureManager extends MasterProcedureManager {
       this.done = true;
     } catch (InterruptedException e) {
       ForeignException ee =
-        new ForeignException("Interrupted while waiting for procdure to finish", e);
+        new ForeignException("Interrupted while waiting for procedure to finish", e);
       monitor.receive(ee);
       Thread.currentThread().interrupt();
     } catch (ForeignException e) {

@@ -120,7 +120,7 @@ public class TestZstdDictionarySplitMerge {
     assertNotNull(regionA);
     assertNotNull(regionB);
 
-    // major compact before merging otherwise the regions are not mergable
+    // major compact before merging otherwise the regions are not mergeable
     TEST_UTIL.compact(tableName, true);
     admin.reopenTableRegions(tableName);
 

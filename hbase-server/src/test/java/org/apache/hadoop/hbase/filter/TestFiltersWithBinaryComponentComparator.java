@@ -49,7 +49,7 @@ public class TestFiltersWithBinaryComponentComparator {
 
   /**
    * See https://issues.apache.org/jira/browse/HBASE-22969 - for need of BinaryComponentComparator
-   * The descrption on jira should also help you in understanding tests implemented in this class
+   * The description on jira should also help you in understanding tests implemented in this class
    */
 
   private final static HBaseTestingUtil TEST_UTIL = new HBaseTestingUtil();

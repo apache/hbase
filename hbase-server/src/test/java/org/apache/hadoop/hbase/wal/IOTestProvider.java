@@ -57,7 +57,7 @@ import org.slf4j.LoggerFactory;
  * <li><em>fileroll</em> : roll requests will result in creating a new file on the underlying
  * filesystem.</li>
  * </ul>
- * Additionally, the special cases "all" and "none" are recognized. If ommited, the value defaults
+ * Additionally, the special cases "all" and "none" are recognized. If omitted, the value defaults
  * to "all." Behavior is undefined if "all" or "none" are paired with additional values. Behavior is
  * also undefined if values not listed above are included.
  * <p>
@@ -66,7 +66,7 @@ import org.slf4j.LoggerFactory;
  * <p>
  * Note that in the case of allowing "append" operations but not allowing "fileroll", the returned
  * WAL will just keep writing to the same file. This won't avoid all costs associated with file
- * management over time, becaue the data set size may result in additional HDFS block allocations.
+ * management over time, because the data set size may result in additional HDFS block allocations.
  */
 @InterfaceAudience.Private
 public class IOTestProvider implements WALProvider {
@@ -159,7 +159,7 @@ public class IOTestProvider implements WALProvider {
 
     private final boolean doFileRolls;
 
-    // Used to differntiate between roll calls before and after we finish construction.
+    // Used to differentiate between roll calls before and after we finish construction.
     private final boolean initialized;
 
     /**

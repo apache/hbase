@@ -219,10 +219,10 @@ public class VisibilityUtils {
   /**
    * Extracts and partitions the visibility tags and nonVisibility Tags
    * @param cell       - the cell for which we would extract and partition the visibility and non
-   *                   visibility tags - all the visibilty tags of type TagType.VISIBILITY_TAG_TYPE
+   *                   visibility tags - all the visibility tags of type TagType.VISIBILITY_TAG_TYPE
    *                   would be added to this list
    * @param nonVisTags - all the non visibility tags would be added to this list
-   * @return - the serailization format of the tag. Can be null if no tags are found or if there is
+   * @return - the serialization format of the tag. Can be null if no tags are found or if there is
    *         no visibility tag found
    */
   public static Byte extractAndPartitionTags(ExtendedCell cell, List<Tag> visTags,
@@ -364,7 +364,7 @@ public class VisibilityUtils {
   }
 
   /**
-   * This will sort the passed labels in ascending oder and then will write one after the other to
+   * This will sort the passed labels in ascending order and then will write one after the other to
    * the passed stream. Unsorted label ordinals Stream where to write the labels. When IOE during
    * writes to Stream.
    */

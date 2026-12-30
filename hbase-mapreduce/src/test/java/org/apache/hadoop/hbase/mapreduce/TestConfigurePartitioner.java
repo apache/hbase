@@ -108,7 +108,7 @@ public class TestConfigurePartitioner {
     // verify that TotalOrderPartitioner.setPartitionFile() is called.
     String partitionPathString = conf.get("mapreduce.totalorderpartitioner.path");
     assertNotNull(partitionPathString);
-    // Make sure the partion file is in foo1234's home directory, and that
+    // Make sure the partition file is in foo1234's home directory, and that
     // the file exists.
     assertTrue(partitionPathString.startsWith(fooHomeDirectory.toString()));
     assertTrue(fs.exists(new Path(partitionPathString)));

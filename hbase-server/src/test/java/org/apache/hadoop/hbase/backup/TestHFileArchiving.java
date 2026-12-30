@@ -394,7 +394,7 @@ public class TestHFileArchiving {
     // then archive the region
     HFileArchiver.archiveRegion(UTIL.getConfiguration(), fs, region.getRegionInfo());
 
-    // and check to make sure the region directoy got deleted
+    // and check to make sure the region directory got deleted
     assertFalse(fs.exists(regionDir), "Region directory (" + regionDir + "), still exists.");
 
     UTIL.deleteTable(tableName);
@@ -661,7 +661,7 @@ public class TestHFileArchiving {
           HFileArchiver.archiveRegion(conf, fs, rootDir, sourceRegionDir.getParent(),
             sourceRegionDir);
 
-          // The archiver succeded, the file is no longer in the original location
+          // The archiver succeeded, the file is no longer in the original location
           // but it's in the archive location.
           LOG.debug("hfile=" + fid + " should be in the archive");
           assertTrue(fs.exists(archiveFile));

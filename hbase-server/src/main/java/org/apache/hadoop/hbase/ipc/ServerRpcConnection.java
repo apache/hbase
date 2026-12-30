@@ -368,7 +368,7 @@ public abstract class ServerRpcConnection implements Closeable {
       this.rpcServer.getRpcCoprocessorHost().preAuthorizeConnection(connectionHeader, addr);
       if (rpcServer.needAuthorization() && !authorizeConnection()) {
         // Throw FatalConnectionException wrapping ACE so client does right thing and closes
-        // down the connection instead of trying to read non-existent retun.
+        // down the connection instead of trying to read non-existent return.
         throw new AccessDeniedException("Connection from " + this + " for service "
           + connectionHeader.getServiceName() + " is unauthorized for user: " + ugi);
       }

@@ -347,7 +347,7 @@ public class TestWALProcedureStore {
     }
 
     // Test Load 1
-    // Restart the store (avoid cleaning up the files, to check the rebuilded trackers)
+    // Restart the store (avoid cleaning up the files, to check the rebuilt trackers)
     htu.getConfiguration().setBoolean(WALProcedureStore.EXEC_WAL_CLEANUP_ON_LOAD_CONF_KEY, false);
     LoadCounter loader = new LoadCounter();
     storeRestart(loader);
@@ -478,7 +478,7 @@ public class TestWALProcedureStore {
       corruptLog(logs[i], 4);
     }
 
-    // Restart the store (avoid cleaning up the files, to check the rebuilded trackers)
+    // Restart the store (avoid cleaning up the files, to check the rebuilt trackers)
     htu.getConfiguration().setBoolean(WALProcedureStore.EXEC_WAL_CLEANUP_ON_LOAD_CONF_KEY, false);
     final LoadCounter loader = new LoadCounter();
     storeRestart(loader);

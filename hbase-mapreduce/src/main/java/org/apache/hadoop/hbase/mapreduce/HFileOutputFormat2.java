@@ -849,7 +849,7 @@ public class HFileOutputFormat2 extends FileOutputFormat<ImmutableBytesWritable,
    * Runs inside the task to deserialize column family to bloom filter type map from the
    * configuration.
    * @param conf to read the serialized values from
-   * @return a map from column family to the the configured bloom filter type
+   * @return a map from column family to the configured bloom filter type
    */
   @InterfaceAudience.Private
   static Map<byte[], BloomType> createFamilyBloomTypeMap(Configuration conf) {
@@ -866,7 +866,7 @@ public class HFileOutputFormat2 extends FileOutputFormat<ImmutableBytesWritable,
    * Runs inside the task to deserialize column family to bloom filter param map from the
    * configuration.
    * @param conf to read the serialized values from
-   * @return a map from column family to the the configured bloom filter param
+   * @return a map from column family to the configured bloom filter param
    */
   @InterfaceAudience.Private
   static Map<byte[], String> createFamilyBloomParamMap(Configuration conf) {

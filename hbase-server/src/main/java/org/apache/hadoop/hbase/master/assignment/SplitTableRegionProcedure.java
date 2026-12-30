@@ -305,7 +305,7 @@ public class SplitTableRegionProcedure
         case SPLIT_TABLE_REGION_CLOSE_PARENT_REGION:
           addChildProcedure(createUnassignProcedures(env));
           // createUnassignProcedures() can throw out IOException. If this happens,
-          // it wont reach state SPLIT_TABLE_REGIONS_CHECK_CLOSED_REGION and no parent regions
+          // it won't reach state SPLIT_TABLE_REGIONS_CHECK_CLOSED_REGION and no parent regions
           // is closed as all created UnassignProcedures are rolled back. If it rolls back with
           // state SPLIT_TABLE_REGION_CLOSE_PARENT_REGION, no need to call openParentRegion(),
           // otherwise, it will result in OpenRegionProcedure for an already open region.
@@ -771,7 +771,7 @@ public class SplitTableRegionProcedure
       }
     }
     if (nbFiles == 0) {
-      // no file needs to be splitted.
+      // no file needs to be split.
       return new Pair<>(Collections.emptyList(), Collections.emptyList());
     }
     // Max #threads is the smaller of the number of storefiles or the default max determined above.

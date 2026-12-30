@@ -527,7 +527,7 @@ public class TestHRegion {
           region.put(p2);
           long expectedSize = sizeOfOnePut * 3;
           assertEquals(expectedSize, region.getMemStoreDataSize());
-          // Do a successful flush. It will clear the snapshot only. Thats how flushes work.
+          // Do a successful flush. It will clear the snapshot only. That's how flushes work.
           // If already a snapshot, we clear it else we move the memstore to be snapshot and flush
           // it
           region.flush(true);
@@ -1531,7 +1531,7 @@ public class TestHRegion {
     ctx.startThreads();
 
     // Now attempt to close the region from another thread. Prior to HBASE-12565
-    // this would cause the in-progress batchMutate operation to to fail with
+    // this would cause the in-progress batchMutate operation to fail with
     // exception because it use to release and re-acquire the close-guard lock
     // between batches. Caller then didn't get status indicating which writes succeeded.
     // We now expect this thread to block until the batchMutate call finishes.
@@ -3559,7 +3559,7 @@ public class TestHRegion {
     get.setFilter(new ValueFilter(CompareOperator.EQUAL, new SubstringComparator("value")));
     res = region.get(get);
     // When use value filter, the oldest version should still gone from user view and it
-    // should only return one key vaule
+    // should only return one key value
     assertEquals(1, res.size());
     assertTrue(CellUtil.matchingValue(new KeyValue(row1, fam1, col1, value2), res.rawCells()[0]));
     assertEquals(ts + 3, res.rawCells()[0].getTimestamp());

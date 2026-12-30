@@ -78,7 +78,7 @@ import org.apache.hbase.thirdparty.com.google.common.collect.Sets;
  * </ul>
  * </p>
  * <p>
- * The implementation of this feature is as followings:
+ * The implementation of this feature is as follows:
  * <ul>
  * <li>For common directories such as 'data' and 'archive', set other permission to '--x' to make
  * everyone have the permission to access the directory.</li>

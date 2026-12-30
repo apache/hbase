@@ -40,7 +40,7 @@ import org.slf4j.MDC;
  * <p>
  * Event handlers have an {@link EventType}. {@link EventType} is a list of ALL handler event types.
  * We need to keep a full list in one place -- and as enums is a good shorthand for an
- * implemenations -- because event handlers can be passed to executors when they are to be run
+ * implementations -- because event handlers can be passed to executors when they are to be run
  * asynchronously. The hbase executor, see ExecutorService, has a switch for passing event type to
  * executor.
  * <p>
@@ -167,7 +167,7 @@ public abstract class EventHandler implements Runnable, Comparable<EventHandler>
   }
 
   /**
-   * Event implementations should override thie class to provide an informative name about what
+   * Event implementations should override this class to provide an informative name about what
    * event they are handling. For example, event-specific information such as which region or server
    * is being processed should be included if possible.
    */

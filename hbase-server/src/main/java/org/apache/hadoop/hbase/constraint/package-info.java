@@ -52,7 +52,7 @@
  * <p/>
  * <h2><a name="concurrency">Concurrency and Atomicity</a></h2> Currently, no attempts at enforcing
  * correctness in a multi-threaded scenario when modifying a constraint, via
- * {@link org.apache.hadoop.hbase.constraint.Constraints}, to the the
+ * {@link org.apache.hadoop.hbase.constraint.Constraints}, to the
  * {@link org.apache.hadoop.hbase.client.TableDescriptorBuilder}. This is particularly important
  * when adding a constraint(s) to the {@link org.apache.hadoop.hbase.client.TableDescriptorBuilder}
  * as it first retrieves the next priority from a custom value set in the descriptor, adds each
@@ -101,7 +101,7 @@
  * <ol>
  * <li>All changes made via {@link org.apache.hadoop.hbase.constraint.Constraints} will make
  * modifications to the {@link org.apache.hadoop.hbase.client.TableDescriptor} for a given table. As
- * such, the usual renabling of tables should be used for propagating changes to the table. When at
+ * such, the usual re-enabling of tables should be used for propagating changes to the table. When at
  * all possible, Constraints should be added to the table before the table is created.</li>
  * <li>Constraints are run in the order that they are added to a table. This has implications for
  * what order constraints should be added to a table.</li>

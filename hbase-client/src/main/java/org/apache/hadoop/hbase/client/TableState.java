@@ -41,7 +41,7 @@ public class TableState {
     ENABLING;
 
     /**
-     * Covert from PB version of State
+     * Convert from PB version of State
      * @param state convert from
      */
     public static State convert(HBaseProtos.TableState.State state) {
@@ -66,7 +66,7 @@ public class TableState {
     }
 
     /**
-     * Covert to PB version of State
+     * Convert to PB version of State
      */
     public HBaseProtos.TableState.State convert() {
       HBaseProtos.TableState.State state;
@@ -168,14 +168,14 @@ public class TableState {
   }
 
   /**
-   * Covert to PB version of TableState
+   * Convert to PB version of TableState
    */
   public HBaseProtos.TableState convert() {
     return HBaseProtos.TableState.newBuilder().setState(this.state.convert()).build();
   }
 
   /**
-   * Covert from PB version of TableState
+   * Convert from PB version of TableState
    * @param tableName  table this state of
    * @param tableState convert from
    */

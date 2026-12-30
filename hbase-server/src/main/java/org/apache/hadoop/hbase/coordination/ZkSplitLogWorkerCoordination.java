@@ -328,7 +328,7 @@ public class ZkSplitLogWorkerCoordination extends ZKListener implements SplitLog
    * This method is also used to periodically heartbeat the task progress by transitioning the node
    * from OWNED to OWNED.
    * <p>
-   * @param isFirstTime   shows whther it's the first attempt.
+   * @param isFirstTime   shows whether it's the first attempt.
    * @param zkw           zk wathcer
    * @param server        name
    * @param task          to own

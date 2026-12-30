@@ -218,7 +218,7 @@ public class TestRetainAssignmentOnRestart extends AbstractTestRestartCluster {
       assertEquals(oldServer.getAddress(), currentServer.getAddress(), entry.getKey().toString());
 
       if (deadRS.getPort() == oldServer.getPort()) {
-        // Restarted RS start code wont be same
+        // Restarted RS start code won't be same
         assertNotEquals(oldServer.getStartcode(), currentServer.getStartcode());
       } else {
         assertEquals(oldServer.getStartcode(), currentServer.getStartcode());
@@ -290,7 +290,7 @@ public class TestRetainAssignmentOnRestart extends AbstractTestRestartCluster {
       assertEquals(oldServer.getAddress(), currentServer.getAddress(), entry.getKey().toString());
 
       if (deadRS.getPort() == oldServer.getPort()) {
-        // Restarted RS start code wont be same
+        // Restarted RS start code won't be same
         assertNotEquals(oldServer.getStartcode(), currentServer.getStartcode());
       } else {
         assertEquals(oldServer.getStartcode(), currentServer.getStartcode());
