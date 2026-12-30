@@ -174,7 +174,7 @@ public class TestSimpleRequestController {
     assertEquals(ReturnCode.INCLUDE, acceptCode);
     checker.notifyFinal(acceptCode, LOC1, maxHeapSizePerRequest);
 
-    // the sn server reachs the limit.
+    // the sn server reaches the limit.
     for (int i = 0; i != 10; ++i) {
       ReturnCode code = checker.canTakeOperation(LOC1, maxHeapSizePerRequest);
       assertNotEquals(ReturnCode.INCLUDE, code);
@@ -219,7 +219,7 @@ public class TestSimpleRequestController {
       checker.notifyFinal(acceptCode, LOC1, heapSizeOfRow);
     }
 
-    // the sn server reachs the limit.
+    // the sn server reaches the limit.
     for (int i = 0; i != 10; ++i) {
       ReturnCode code = checker.canTakeOperation(LOC1, heapSizeOfRow);
       assertNotEquals(ReturnCode.INCLUDE, code);
@@ -299,7 +299,7 @@ public class TestSimpleRequestController {
     taskCounterPerRegion.put(LOC1.getRegion().getRegionName(), new AtomicInteger(100));
     taskCounterPerServer.put(LOC1.getServerName(), new AtomicInteger(100));
 
-    // the region was previously accepted, so it must be accpted now.
+    // the region was previously accepted, so it must be accepted now.
     for (int i = 0; i != maxConcurrentTasksPerRegion * 5; ++i) {
       ReturnCode includeCode = checker.canTakeOperation(LOC1, heapSizeOfRow);
       assertEquals(ReturnCode.INCLUDE, includeCode);
@@ -326,7 +326,7 @@ public class TestSimpleRequestController {
     assertEquals(ReturnCode.INCLUDE, code3);
     checker.notifyFinal(code3, LOC3, heapSizeOfRow);
 
-    // the region was previously accepted, so it must be accpted now.
+    // the region was previously accepted, so it must be accepted now.
     for (int i = 0; i != maxConcurrentTasksPerRegion * 5; ++i) {
       ReturnCode includeCode = checker.canTakeOperation(LOC3, heapSizeOfRow);
       assertEquals(ReturnCode.INCLUDE, includeCode);
@@ -335,7 +335,7 @@ public class TestSimpleRequestController {
 
     checker.reset();
     // the region was previously accepted,
-    // but checker have reseted and task slots for LOC1 is full.
+    // but checker have reset and task slots for LOC1 is full.
     // So it must be rejected now.
     for (int i = 0; i != maxConcurrentTasksPerRegion * 5; ++i) {
       ReturnCode includeCode = checker.canTakeOperation(LOC1, heapSizeOfRow);

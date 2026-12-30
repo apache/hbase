@@ -299,7 +299,7 @@ def process_java_acc_output(output):
             values = {}
             # Remove "total" keyword
             line = line[6:]
-            # Seperate the two valuable parts
+            # Separate the two valuable parts
             line_list = line.split(",")
             for segment in line_list:
                 part = segment.split(":")

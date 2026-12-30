@@ -2777,7 +2777,7 @@ public class HBaseTestingUtility extends HBaseZKTestingUtility {
   }
 
   private void decrementMinRegionServerCount() {
-    // decrement the count for this.conf, for newly spwaned master
+    // decrement the count for this.conf, for newly spawned master
     // this.hbaseCluster shares this configuration too
     decrementMinRegionServerCount(getConfiguration());
 
@@ -3363,7 +3363,7 @@ public class HBaseTestingUtility extends HBaseZKTestingUtility {
 
   /**
    * Wait until all regions for a table in hbase:meta have a non-empty info:server, up to a
-   * configuable timeout value (default is 60 seconds) This means all regions have been deployed,
+   * configurable timeout value (default is 60 seconds) This means all regions have been deployed,
    * master has been informed and updated hbase:meta with the regions deployed server.
    * @param tableName the table name
    */

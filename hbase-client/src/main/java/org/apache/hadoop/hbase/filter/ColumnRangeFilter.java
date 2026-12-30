@@ -51,8 +51,8 @@ public class ColumnRangeFilter extends FilterBase implements HintingFilter {
 
   /**
    * Create a filter to select those keys with columns that are between minColumn and maxColumn.
-   * @param minColumn          minimum value for the column range. If if it's null, there is no
-   *                           lower bound.
+   * @param minColumn          minimum value for the column range. If it's null, there is no lower
+   *                           bound.
    * @param minColumnInclusive if true, include minColumn in the range.
    * @param maxColumn          maximum value for the column range. If it's null,
    * @param maxColumnInclusive if true, include maxColumn in the range. there is no upper bound.

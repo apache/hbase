@@ -91,7 +91,7 @@ public class TestTableOutputFormat {
     Put put = new Put("row1".getBytes());
     put.addColumn(columnFamily, Bytes.toBytes("aa"), Bytes.toBytes("value"));
 
-    // verifying whether durability of mutation is USE_DEFAULT or not, before commiting write.
+    // verifying whether durability of mutation is USE_DEFAULT or not, before committing write.
     assertEquals(Durability.USE_DEFAULT, put.getDurability(),
       "Durability of the mutation should be USE_DEFAULT");
 
@@ -115,7 +115,7 @@ public class TestTableOutputFormat {
     Delete delete = new Delete("row2".getBytes());
     delete.addColumn(columnFamily, Bytes.toBytes("aa"));
 
-    // verifying whether durability of mutation is USE_DEFAULT or not, before commiting write.
+    // verifying whether durability of mutation is USE_DEFAULT or not, before committing write.
     assertEquals(Durability.USE_DEFAULT, delete.getDurability(),
       "Durability of the mutation should be USE_DEFAULT");
 

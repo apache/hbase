@@ -124,7 +124,7 @@ public interface ColumnFamilyDescriptor {
   String getEncryptionType();
 
   /**
-   * Returns in-memory compaction policy if set for the cf. Returns null if no policy is set for for
+   * Returns in-memory compaction policy if set for the cf. Returns null if no policy is set for
    * this column family
    */
   MemoryCompactionPolicy getInMemoryCompaction();

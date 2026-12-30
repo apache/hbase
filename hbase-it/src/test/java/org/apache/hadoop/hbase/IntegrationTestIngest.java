@@ -131,7 +131,7 @@ public class IntegrationTestIngest extends IntegrationTestBase {
   protected Set<String> getColumnFamilies() {
     Set<String> families = Sets.newHashSet();
     String clazz = this.getClass().getSimpleName();
-    // parse conf for getting the column famly names because LTT is not initialized yet.
+    // parse conf for getting the column family names because LTT is not initialized yet.
     String familiesString =
       getConf().get(String.format("%s.%s", clazz, LoadTestTool.OPT_COLUMN_FAMILIES));
     if (familiesString == null) {

@@ -132,7 +132,7 @@ public class TestZKMainServer {
 
     // a bad case
     try {
-      // some servers(IPv6) with an invaild Ipv6 address in it
+      // some servers(IPv6) with an invalid Ipv6 address in it
       c.set("hbase.zookeeper.quorum", "[1001:db8:1::242:ac11:8], [2001:db8:1::242:df23:2]:9876,"
         + "[1001:db8:1::242:ac11:8:89:67]:5678");
       parser.parse(c);

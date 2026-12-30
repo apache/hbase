@@ -122,7 +122,7 @@ done
 distMode=`HBASE_CONF_DIR=${HBASE_CONF_DIR} $bin/hbase org.apache.hadoop.hbase.util.HBaseConfTool hbase.cluster.distributed | head -n 1`
 if [ "$distMode" == 'false' ]; then
   if [ $RR_RS -ne 1 ] || [ $RR_MASTER -ne 1 ]; then
-    echo Cant do selective rolling restart if not running distributed
+    echo Cannot do selective rolling restart if not running distributed
     exit 1
   fi
   "$bin"/hbase-daemon.sh ${START_CMD_NON_DIST_MODE} master

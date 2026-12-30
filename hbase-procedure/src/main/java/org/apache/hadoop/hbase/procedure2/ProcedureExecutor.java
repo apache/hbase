@@ -177,7 +177,7 @@ public class ProcedureExecutor<TEnvironment> {
   }
 
   /**
-   * Map the the procId returned by submitProcedure(), the Root-ProcID, to the Procedure. Once a
+   * Map the procId returned by submitProcedure(), the Root-ProcID, to the Procedure. Once a
    * Root-Procedure completes (success or failure), the result will be added to this map. The user
    * of ProcedureExecutor should call getResult(procId) to get the result.
    */
@@ -185,9 +185,9 @@ public class ProcedureExecutor<TEnvironment> {
     new ConcurrentHashMap<>();
 
   /**
-   * Map the the procId returned by submitProcedure(), the Root-ProcID, to the RootProcedureState.
-   * The RootProcedureState contains the execution stack of the Root-Procedure, It is added to the
-   * map by submitProcedure() and removed on procedure completion.
+   * Map the procId returned by submitProcedure(), the Root-ProcID, to the RootProcedureState. The
+   * RootProcedureState contains the execution stack of the Root-Procedure, It is added to the map
+   * by submitProcedure() and removed on procedure completion.
    */
   private final ConcurrentHashMap<Long, RootProcedureState<TEnvironment>> rollbackStack =
     new ConcurrentHashMap<>();
@@ -867,7 +867,7 @@ public class ProcedureExecutor<TEnvironment> {
    * Register a nonce for a procedure that is going to be submitted. A procId will be reserved and
    * on submitProcedure(), the procedure with the specified nonce will take the reserved ProcId. If
    * someone already reserved the nonce, this method will return the procId reserved, otherwise an
-   * invalid procId will be returned. and the caller should procede and submit the procedure.
+   * invalid procId will be returned. and the caller should proceed and submit the procedure.
    * @param nonceKey A unique identifier for this operation from the client or process.
    * @return the procId associated with the nonce, if any otherwise an invalid procId.
    */
@@ -986,7 +986,7 @@ public class ProcedureExecutor<TEnvironment> {
    *                  This is for procedures which can't break out during executing(due to bug,
    *                  mostly) In this case, bypassing the procedure is not enough, since it is
    *                  already stuck there. We need to restart the master after bypassing, and
-   *                  letting the problematic procedure to execute wth bypass=true, so in that
+   *                  letting the problematic procedure to execute with bypass=true, so in that
    *                  condition, the procedure can be successfully bypassed.
    * @param recursive We will do an expensive search for children of each pid. EXPENSIVE!
    * @return true if bypass success
@@ -1081,7 +1081,7 @@ public class ProcedureExecutor<TEnvironment> {
       }
 
       // If state of procedure is WAITING_TIMEOUT, we can directly submit it to the scheduler.
-      // Instead we should remove it from timeout Executor queue and tranfer its state to RUNNABLE
+      // Instead we should remove it from timeout Executor queue and transfer its state to RUNNABLE
       if (procedure.getState() == ProcedureState.WAITING_TIMEOUT) {
         LOG.debug("transform procedure {} from WAITING_TIMEOUT to RUNNABLE", procedure);
         if (timeoutExecutor.remove(procedure)) {
@@ -1746,7 +1746,7 @@ public class ProcedureExecutor<TEnvironment> {
 
   /**
    * Execute the rollback of the procedure step. It updates the store with the new state (stack
-   * index) or will remove completly the procedure in case it is a child.
+   * index) or will remove completely the procedure in case it is a child.
    */
   private LockState executeRollback(Procedure<TEnvironment> proc) {
     try {

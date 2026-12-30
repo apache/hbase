@@ -706,7 +706,7 @@ public class MultiRowRangeFilter extends FilterBase implements HintingFilter {
         }
         return insertionPosition;
       }
-      // the row key equals one of the start keys, and the the range exclude the start key
+      // the row key equals one of the start keys, and the range exclude the start key
       if (ranges.get(index).isSearchRowInclusive() == false) {
         exclusive = true;
       }

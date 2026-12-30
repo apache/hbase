@@ -126,7 +126,7 @@ public interface AsyncTable<C extends ScanResultConsumerBase> {
    * <p>
    * This will return true if the Get matches one or more keys, false if not.
    * <p>
-   * This is a server-side call so it prevents any data from being transfered to the client.
+   * This is a server-side call so it prevents any data from being transferred to the client.
    * @return true if the specified Get matches one or more keys, false if not. The return value will
    *         be wrapped by a {@link CompletableFuture}.
    */
@@ -651,7 +651,7 @@ public interface AsyncTable<C extends ScanResultConsumerBase> {
   interface CoprocessorCallback<R> {
 
     /**
-     * Indicate that the respose of a region is available
+     * Indicate that the response of a region is available
      * @param region the region that the response belongs to
      * @param resp   the response of the coprocessor call
      */

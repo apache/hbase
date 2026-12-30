@@ -69,7 +69,7 @@ public class OrderedBlobVar extends OrderedBytesBase<byte[]> {
    * @param dst  the {@link PositionedByteRange} to write to
    * @param val  the value to write to {@code dst}
    * @param voff the offset in {@code dst} where to write {@code val} to
-   * @param vlen the lenght of {@code val}
+   * @param vlen the length of {@code val}
    * @return the number of bytes written
    */
   public int encode(PositionedByteRange dst, byte[] val, int voff, int vlen) {

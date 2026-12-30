@@ -100,7 +100,7 @@ public final class AuthUtil {
   /**
    * For kerberized cluster, return login user (from kinit or from keytab if specified). For
    * non-kerberized cluster, return system user.
-   * @param conf configuartion file
+   * @param conf configuration file
    * @throws IOException login exception
    */
   @InterfaceAudience.Private

@@ -209,7 +209,7 @@ RUN mkdir -p /usr/lib/jvm && \
 
 # configure default environment for Yetus. Yetus in dockermode seems to require
 # these values to be specified here; the various --foo-path flags do not
-# propigate as expected, while these are honored.
+# propagate as expected, while these are honored.
 # TODO (nd): is this really true? investigate and file a ticket.
 ENV SPOTBUGS_HOME='/opt/spotbugs' MAVEN_HOME='/opt/maven'
 

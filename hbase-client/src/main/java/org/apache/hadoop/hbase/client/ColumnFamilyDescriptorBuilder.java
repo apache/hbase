@@ -249,7 +249,7 @@ public class ColumnFamilyDescriptorBuilder {
   public static final boolean DEFAULT_CACHE_INDEX_ON_WRITE = false;
 
   /**
-   * Default size of blocks in files stored to the filesytem (hfiles).
+   * Default size of blocks in files stored to the filesystem (hfiles).
    */
   public static final int DEFAULT_BLOCKSIZE = HConstants.DEFAULT_BLOCKSIZE;
 

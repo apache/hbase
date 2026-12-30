@@ -100,7 +100,7 @@ public class TestMultiTableInputFormatBase {
       scans.add(scan);
     }
     mtif.setScans(scans);
-    // Get splits. Assert that that more than one.
+    // Get splits. Assert that more than one.
     List<InputSplit> splits = mtif.getSplits(mockedJobContext);
     assertTrue(splits.size() > 0);
     // Assert only one Connection was made (see the static counter we have in the mocked

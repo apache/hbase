@@ -71,13 +71,13 @@ import org.apache.hbase.thirdparty.org.apache.commons.cli.CommandLine;
  * for a total of 100 blocks. Verify step scans the table as both users with Authorizations. This
  * step asserts that user can see only those rows (and so cells) with visibility for which they have
  * label auth. This class can be run as a unit test, as an integration test, or from the command
- * line. Originally taken from Apache Bigtop. Issue user names as comma seperated list. ./hbase
+ * line. Originally taken from Apache Bigtop. Issue user names as comma separated list. ./hbase
  * IntegrationTestWithCellVisibilityLoadAndVerify -u usera,userb
  */
 @Tag(IntegrationTests.TAG)
 public class IntegrationTestWithCellVisibilityLoadAndVerify extends IntegrationTestLoadAndVerify {
   private static final String ERROR_STR =
-    "Two user names are to be specified seperated by a ',' like 'usera,userb'";
+    "Two user names are to be specified separated by a ',' like 'usera,userb'";
   private static final char NOT = '!';
   private static final char OR = '|';
   private static final char AND = '&';

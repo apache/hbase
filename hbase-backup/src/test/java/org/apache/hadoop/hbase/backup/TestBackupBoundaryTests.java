@@ -52,7 +52,7 @@ public class TestBackupBoundaryTests extends TestBackupBase {
    */
   @Test
   public void testFullBackupMultipleEmpty() throws Exception {
-    LOG.info("create full backup image on mulitple empty tables");
+    LOG.info("create full backup image on multiple empty tables");
 
     List<TableName> tables = Lists.newArrayList(table3, table4);
     fullTableBackup(tables);
