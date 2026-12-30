@@ -400,7 +400,7 @@ public class DynamicMetricsRegistry {
    * @param potentialStartingValue value of the new gauge if we have to create it.
    */
   public MutableGaugeLong getGauge(String gaugeName, long potentialStartingValue) {
-    // Try and get the guage.
+    // Try and get the gauge.
     MutableMetric metric = metricsMap.get(gaugeName);
 
     // If it's not there then try and put a new one in the storage.
@@ -434,7 +434,7 @@ public class DynamicMetricsRegistry {
    * @param potentialStartingValue value of the new gauge if we have to create it.
    */
   public MutableGaugeInt getGaugeInt(String gaugeName, int potentialStartingValue) {
-    // Try and get the guage.
+    // Try and get the gauge.
     MutableMetric metric = metricsMap.get(gaugeName);
 
     // If it's not there then try and put a new one in the storage.

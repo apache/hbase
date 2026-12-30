@@ -965,7 +965,7 @@ service THBaseService {
   ) throws (1: TIOError io)
 
   /**
-  * Enalbe a table
+  * Enable a table
   **/
   void enableTable(
     /** the tablename to enable */
@@ -1075,7 +1075,7 @@ service THBaseService {
 
   /**
   *  Get a namespace descriptor by name.
-  *  @retrun the descriptor
+  *  @return the descriptor
   **/
   TNamespaceDescriptor getNamespaceDescriptor(
     /** name of namespace descriptor */

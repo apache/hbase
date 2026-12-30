@@ -539,7 +539,7 @@ public class TestImportTsv implements Configurable {
       String.format("HFile output does not contain the input family '%s'.", family));
     if (expectedKVCount > -1) {
       assertTrue(actualKVCount == expectedKVCount,
-        String.format("KV count in ouput hfile=<%d> doesn't match with expected KV count=<%d>",
+        String.format("KV count in output hfile=<%d> doesn't match with expected KV count=<%d>",
           actualKVCount, expectedKVCount));
     }
   }

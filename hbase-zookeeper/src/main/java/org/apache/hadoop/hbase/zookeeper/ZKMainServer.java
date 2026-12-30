@@ -50,7 +50,7 @@ public class ZKMainServer {
       super(args);
       // Make sure we are connected before we proceed. Can take a while on some systems. If we
       // run the command without being connected, we get ConnectionLoss KeeperErrorConnection...
-      // Make it 30seconds. We dont' have a config in this context and zk doesn't have
+      // Make it 30seconds. We don't have a config in this context and zk doesn't have
       // a timeout until after connection. 30000ms is default for zk.
       try {
         ZooKeeperHelper.ensureConnectedZooKeeper(this.zk, 30000);

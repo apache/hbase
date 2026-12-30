@@ -574,7 +574,7 @@ public class IntegrationTestBigLinkedListWithVisibility extends IntegrationTestB
         throw new RuntimeException("Verify.verify failed");
       }
 
-      LOG.info("Verify finished with succees. Total nodes=" + expectedNumNodes);
+      LOG.info("Verify finished with success. Total nodes=" + expectedNumNodes);
     }
 
     @Override
@@ -606,7 +606,7 @@ public class IntegrationTestBigLinkedListWithVisibility extends IntegrationTestB
         // By default run no concurrent walkers for test with visibility
         runGenerator(numMappers, numNodes, outputDir, width, wrapMultiplier, 0);
         expectedNumNodes += numMappers * numNodes;
-        // Copying wont work because expressions are not returned back to the
+        // Copying won't work because expressions are not returned back to the
         // client
         LOG.info("Running copier");
         sleep(SLEEP_IN_MS);

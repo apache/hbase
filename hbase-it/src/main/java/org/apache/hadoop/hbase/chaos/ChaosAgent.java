@@ -271,7 +271,7 @@ public class ChaosAgent implements Watcher, Closeable, Runnable {
 
   /***
    * Callback used while getting Tasks for agent if call executed without Exception, It creates a
-   * separate thread for each children to execute given Tasks parallely.
+   * separate thread for each children to execute given Tasks in parallel.
    */
   AsyncCallback.ChildrenCallback getTasksForAgentCallback = new AsyncCallback.ChildrenCallback() {
     @Override

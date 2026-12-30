@@ -476,7 +476,7 @@ public final class ProtobufUtil {
       }
     }
     // The str returned could be old style -- pre hbase-1502 -- which was
-    // hostname and port seperated by a colon rather than hostname, port and
+    // hostname and port separated by a colon rather than hostname, port and
     // startcode delimited by a ','.
     String str = Bytes.toString(data);
     int index = str.indexOf(ServerName.SERVERNAME_SEPARATOR);
@@ -2742,7 +2742,7 @@ public final class ProtobufUtil {
    * This version of protobuf's mergeDelimitedFrom avoid the hard-coded 64MB limit for decoding
    * buffers
    * @param builder current message builder
-   * @param in      Inputsream with delimited protobuf data
+   * @param in      InputStream with delimited protobuf data
    */
   public static void mergeDelimitedFrom(Message.Builder builder, InputStream in)
     throws IOException {
@@ -3272,7 +3272,7 @@ public final class ProtobufUtil {
       }
     }
     // The str returned could be old style -- pre hbase-1502 -- which was
-    // hostname and port seperated by a colon rather than hostname, port and
+    // hostname and port separated by a colon rather than hostname, port and
     // startcode delimited by a ','.
     String str = Bytes.toString(data);
     int index = str.indexOf(ServerName.SERVERNAME_SEPARATOR);

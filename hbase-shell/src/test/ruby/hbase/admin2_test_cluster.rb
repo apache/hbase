@@ -407,14 +407,14 @@ class CommissioningTest < Test::Unit::TestCase
       end
     end
 
-    define_test 'decommission regionservers with non-existant server name' do
+    define_test 'decommission regionservers with non-existent server name' do
       server_name = admin.getServerNames([], true)[0].getServerName()
       assert_raise(ArgumentError) do
         command(:decommission_regionservers, 'dummy')
       end
     end
 
-    define_test 'recommission regionserver with non-existant server name' do
+    define_test 'recommission regionserver with non-existent server name' do
       server_name = admin.getServerNames([], true)[0].getServerName()
       assert_raise(ArgumentError) do
         command(:recommission_regionserver, 'dummy')

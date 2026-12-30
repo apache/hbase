@@ -106,19 +106,19 @@ public interface MetricsMasterSource extends BaseSource {
 
   /**
    * Increment the number of requests the cluster has seen.
-   * @param inc Ammount to increment the total by.
+   * @param inc Amount to increment the total by.
    */
   void incRequests(final long inc);
 
   /**
    * Increment the number of read requests the cluster has seen.
-   * @param inc Ammount to increment the total by.
+   * @param inc Amount to increment the total by.
    */
   void incReadRequests(final long inc);
 
   /**
    * Increment the number of write requests the cluster has seen.
-   * @param inc Ammount to increment the total by.
+   * @param inc Amount to increment the total by.
    */
   void incWriteRequests(final long inc);
 

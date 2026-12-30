@@ -977,8 +977,8 @@ public final class ZKUtil {
   }
 
   /**
-   * Chunks the provided {@code ops} when their approximate size exceeds the the configured limit.
-   * Take caution that this can ONLY be used for operations where atomicity is not important, e.g.
+   * Chunks the provided {@code ops} when their approximate size exceeds the configured limit. Take
+   * caution that this can ONLY be used for operations where atomicity is not important, e.g.
    * deletions. It must not be used when atomicity of the operations is critical.
    * @param zkw                         reference to the {@link ZKWatcher} which contains
    *                                    configuration and constants

@@ -121,7 +121,7 @@ public class TestConfigurationManager {
       cm.notifyAllObservers(conf);
 
       // 'Suggest' the system to do a GC. We should be able to cause GC
-      // atleast once in the 2000 iterations.
+      // at least once in the 2000 iterations.
       System.gc();
 
       // If GC indeed happened, all the observers (which are all out of scope),

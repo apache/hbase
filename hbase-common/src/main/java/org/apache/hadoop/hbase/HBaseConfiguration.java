@@ -242,7 +242,7 @@ public class HBaseConfiguration extends Configuration {
    * Apply the settings in the given key to the given configuration, this is used to communicate
    * with distant clusters
    * @param conf configuration object to configure
-   * @param key  string that contains the 3 required configuratins
+   * @param key  string that contains the 3 required configurations
    */
   private static void applyClusterKeyToConf(Configuration conf, String key) throws IOException {
     ZKConfig.ZKClusterKey zkClusterKey = ZKConfig.transformClusterKey(key);

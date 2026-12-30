@@ -39,7 +39,7 @@ public class HThreadedSelectorServerArgs extends TThreadedSelectorServer.Args {
   public static final String SELECTOR_THREADS_CONF_KEY = "hbase.thrift.selector.threads";
 
   /**
-   * Number fo threads for processing the thrift calls
+   * Number of threads for processing the thrift calls
    */
   public static final String WORKER_THREADS_CONF_KEY = "hbase.thrift.worker.threads";
 

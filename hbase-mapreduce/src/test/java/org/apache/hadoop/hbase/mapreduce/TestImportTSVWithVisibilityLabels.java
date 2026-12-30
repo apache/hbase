@@ -392,7 +392,7 @@ public class TestImportTSVWithVisibilityLabels implements Configurable {
       foundFamilies.add(cf);
       assertTrue(configFamilies.contains(cf),
         String.format(
-          "HFile ouput contains a column family (%s) not present in input families (%s)", cf,
+          "HFile output contains a column family (%s) not present in input families (%s)", cf,
           configFamilies));
       for (FileStatus hfile : fs.listStatus(cfStatus.getPath())) {
         assertTrue(hfile.getLen() > 0,

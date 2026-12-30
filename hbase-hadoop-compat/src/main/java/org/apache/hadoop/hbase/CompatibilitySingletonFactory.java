@@ -49,7 +49,7 @@ public class CompatibilitySingletonFactory extends CompatibilityFactory {
   }
 
   /**
-   * Get the singleton instance of Any classes defined by compatibiliy jar's
+   * Get the singleton instance of Any classes defined by compatibility jar's
    * @return the singleton
    */
   @SuppressWarnings("unchecked")

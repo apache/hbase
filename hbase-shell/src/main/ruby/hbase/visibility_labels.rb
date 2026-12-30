@@ -118,7 +118,7 @@ module Hbase
       end
     end
 
-    # Make sure that lables table is available
+    # Make sure that labels table is available
     def visibility_feature_available?
       caps = []
       begin

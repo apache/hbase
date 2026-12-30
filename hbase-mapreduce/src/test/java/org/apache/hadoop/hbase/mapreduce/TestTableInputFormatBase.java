@@ -124,9 +124,9 @@ public class TestTableInputFormatBase {
       // google.com is down, we can probably forgive this test.
       return;
     }
-    System.out.println("Should retrun the hostname for this host " + localhost + " addr : " + addr);
+    System.out.println("Should return the hostname for this host " + localhost + " addr : " + addr);
     String actualHostName = inputFormat.reverseDNS(addr);
-    assertEquals("Should retrun the hostname for this host. Expected : " + localhost + " Actual : "
+    assertEquals("Should return the hostname for this host. Expected : " + localhost + " Actual : "
       + actualHostName, localhost, actualHostName);
   }
 
