@@ -117,8 +117,7 @@ public class TestDefaultMobStoreFlusherLazyWriter {
     IOException failure = new IOException("scanner failure");
     InternalScanner scanner = new InternalScanner() {
       @Override
-      public boolean next(List<Cell> result, ScannerContext context)
-        throws IOException {
+      public boolean next(List<Cell> result, ScannerContext context) throws IOException {
         throw failure;
       }
 
