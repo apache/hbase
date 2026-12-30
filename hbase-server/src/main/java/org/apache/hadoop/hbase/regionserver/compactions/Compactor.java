@@ -138,7 +138,7 @@ public abstract class Compactor<T extends CellSink> {
     /** Earliest put timestamp if major compaction */
     public long earliestPutTs = HConstants.LATEST_TIMESTAMP;
     /** Latest put timestamp */
-    public long latestPutTs = HConstants.LATEST_TIMESTAMP;
+    public long latestPutTs = PrivateConstants.OLDEST_TIMESTAMP;
     /** The last key in the files we're compacting. */
     public long maxSeqId = 0;
     /** Latest memstore read point found in any of the involved files */
@@ -220,8 +220,9 @@ public abstract class Compactor<T extends CellSink> {
         }
       }
       tmp = fileInfo.get(TIMERANGE_KEY);
-      fd.latestPutTs =
+      long latestPutTs =
         tmp == null ? HConstants.LATEST_TIMESTAMP : TimeRangeTracker.parseFrom(tmp).getMax();
+      fd.latestPutTs = Math.max(fd.latestPutTs, latestPutTs);
       LOG.debug(
         "Compacting {}, keycount={}, bloomtype={}, size={}, "
           + "encoding={}, compression={}, seqNum={}{}",

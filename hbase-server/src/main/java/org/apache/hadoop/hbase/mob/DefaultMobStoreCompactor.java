@@ -17,6 +17,7 @@
  */
 package org.apache.hadoop.hbase.mob;
 
+import static org.apache.hadoop.hbase.regionserver.HStoreFile.TIMERANGE_KEY;
 import static org.apache.hadoop.hbase.regionserver.ScanType.COMPACT_DROP_DELETES;
 import static org.apache.hadoop.hbase.regionserver.ScanType.COMPACT_RETAIN_DELETES;
 
@@ -36,9 +37,11 @@ import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.ExtendedCell;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.KeyValueUtil;
 import org.apache.hadoop.hbase.PrivateCellUtil;
+import org.apache.hadoop.hbase.PrivateConstants;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.regionserver.CellSink;
 import org.apache.hadoop.hbase.regionserver.HMobStore;
@@ -53,6 +56,7 @@ import org.apache.hadoop.hbase.regionserver.ShipperListener;
 import org.apache.hadoop.hbase.regionserver.StoreFileScanner;
 import org.apache.hadoop.hbase.regionserver.StoreFileWriter;
 import org.apache.hadoop.hbase.regionserver.StoreScanner;
+import org.apache.hadoop.hbase.regionserver.TimeRangeTracker;
 import org.apache.hadoop.hbase.regionserver.compactions.CloseChecker;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionProgress;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionRequestImpl;
@@ -383,10 +387,6 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
     ExtendedCell mobCell = null;
     List<String> committedMobWriterFileNames = new ArrayList<>();
     try {
-
-      mobFileWriter = newMobWriter(fd, major, request.getWriterCreationTracker());
-      fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
-
       do {
         hasMore = scanner.next(cells, scannerContext);
         currentTime = EnvironmentEdgeManager.currentTime();
@@ -430,6 +430,11 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
                 // put the mob data back to the MOB store file
                 PrivateCellUtil.setSequenceId(mobCell, c.getSequenceId());
                 if (!ioOptimizedMode) {
+                  if (mobFileWriter == null) {
+                    mobFileWriter = newMobWriter(fd, major, request, throughputController,
+                      compactionName, closeChecker);
+                    fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+                  }
                   mobFileWriter.append(mobCell);
                   mobCells++;
                   writer.append(
@@ -452,6 +457,11 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
                   if (size < maxMobFileSize) {
                     // If MOB cell origin file is below threshold
                     // it is get compacted
+                    if (mobFileWriter == null) {
+                      mobFileWriter = newMobWriter(fd, major, request, throughputController,
+                        compactionName, closeChecker);
+                      fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+                    }
                     mobFileWriter.append(mobCell);
                     // Update number of mobCells in a current mob writer
                     mobCells++;
@@ -496,6 +506,11 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
               if (size > mobSizeThreshold) {
                 // This MOB cell comes from a regular store file
                 // therefore we store it into original mob output
+                if (mobFileWriter == null) {
+                  mobFileWriter = newMobWriter(fd, major, request, throughputController,
+                    compactionName, closeChecker);
+                  fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+                }
                 mobFileWriter.append(c);
                 writer
                   .append(MobUtils.createMobRefCell(c, fileName, this.mobStore.getRefCellTags()));
@@ -548,6 +563,11 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
           } else {
             // If the value size of a cell is larger than the threshold, it's regarded as a mob,
             // write this cell to a mob file, and write the path to the store file.
+            if (mobFileWriter == null) {
+              mobFileWriter = newMobWriter(fd, major, request, throughputController, compactionName,
+                closeChecker);
+              fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+            }
             mobCells++;
             // append the original keyValue in the mob file.
             mobFileWriter.append(c);
@@ -617,14 +637,19 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
       // released. (HBASE-22582)
       ((ShipperListener) writer).beforeShipped();
       throughputController.finish(compactionName);
-      if (!finished && mobFileWriter != null) {
+      if (!finished) {
         // Remove all MOB references because compaction failed
         clearThreadLocals();
-        // Abort writer
-        LOG.debug("Aborting writer for {} because of a compaction failure, Store {}",
-          mobFileWriter.getPath(), getStoreInfo());
-        abortWriter(mobFileWriter);
-        deleteCommittedMobFiles(committedMobWriterFileNames);
+        try {
+          if (mobFileWriter != null) {
+            // Abort writer
+            LOG.debug("Aborting writer for {} because of a compaction failure, Store {}",
+              mobFileWriter.getPath(), getStoreInfo());
+            abortWriter(mobFileWriter);
+          }
+        } finally {
+          deleteCommittedMobFiles(committedMobWriterFileNames);
+        }
       }
     }
 
@@ -649,8 +674,56 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
     }
   }
 
+  private StoreFileWriter newMobWriter(FileDetails fd, boolean major, CompactionRequestImpl request,
+    ThroughputController throughputController, String compactionName, CloseChecker closeChecker)
+    throws IOException, InterruptedException {
+    if (fd.latestPutTs == HConstants.LATEST_TIMESTAMP) {
+      // The writer's date must cover cells not yet seen by the compaction scanner.
+      long latestPutTs = PrivateConstants.OLDEST_TIMESTAMP;
+      long shippedCallSizeLimit =
+        Math.min(compactScannerSizeLimit, store.getColumnFamilyDescriptor().getBlocksize());
+      for (HStoreFile file : request.getFiles()) {
+        byte[] timeRange = file.getMetadataValue(TIMERANGE_KEY);
+        if (timeRange != null) {
+          latestPutTs = Math.max(latestPutTs, TimeRangeTracker.parseFrom(timeRange).getMax());
+          continue;
+        }
+        LOG.info("Scanning {} for the latest timestamp for MOB compaction", file.getPath());
+        try (StoreFileScanner scanner =
+          file.getStreamScanner(false, false, true, Long.MAX_VALUE, 0, false)) {
+          long scannedBytes = 0;
+          scanner.seek(KeyValue.LOWESTKEY);
+          while (scanner.peek() != null) {
+            ExtendedCell cell = scanner.peek();
+            latestPutTs = Math.max(latestPutTs, cell.getTimestamp());
+            int size = cell.getSerializedSize();
+            scanner.next();
+            scannedBytes += size;
+            if (scannedBytes >= shippedCallSizeLimit) {
+              scanner.shipped();
+              scannedBytes = 0;
+            }
+            throughputController.control(compactionName, size);
+            if (
+              closeChecker.isSizeLimit(store, size)
+                || closeChecker.isTimeLimit(store, EnvironmentEdgeManager.currentTime())
+            ) {
+              throw new InterruptedIOException("Store closed while scanning " + file.getPath());
+            }
+          }
+        }
+      }
+      fd.latestPutTs = latestPutTs;
+    }
+    return newMobWriter(fd, major, request.getWriterCreationTracker());
+  }
+
   private StoreFileWriter newMobWriter(FileDetails fd, boolean major,
     Consumer<Path> writerCreationTracker) throws IOException {
+    if (fd.latestPutTs == HConstants.LATEST_TIMESTAMP) {
+      throw new IOException(
+        "Cannot create MOB file with an unknown latest timestamp for " + getStoreInfo());
+    }
     try {
       StoreFileWriter mobFileWriter = mobStore.getStoreEngine().requireWritingToTmpDirFirst()
         ? mobStore.createWriterInTmp(new Date(fd.latestPutTs), fd.maxKeyCount,
@@ -698,7 +771,7 @@ public class DefaultMobStoreCompactor extends DefaultCompactor {
         abortWriter(mobFileWriter);
       }
     } else {
-      LOG.debug("Mob file writer is null, skipping commit/abort, store=", getStoreInfo());
+      LOG.debug("Mob file writer is null, skipping commit/abort, store={}", getStoreInfo());
     }
   }
 
