@@ -253,7 +253,7 @@ public class MemorySizeUtil {
   /**
    * Returns the onheap global memstore limit based on the config
    * 'hbase.regionserver.global.memstore.size'.
-   * @return the onheap global memstore limt
+   * @return the onheap global memstore limit
    */
   public static long getOnheapGlobalMemStoreSize(Configuration conf) {
     long max = -1L;

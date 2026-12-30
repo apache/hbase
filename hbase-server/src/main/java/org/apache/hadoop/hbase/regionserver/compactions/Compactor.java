@@ -155,7 +155,7 @@ public abstract class Compactor<T extends CellSink> {
    * Extracts some details about the files to compact that are commonly needed by compactors.
    * @param filesToCompact Files.
    * @param allFiles       Whether all files are included for compaction
-   * @parma major If major compaction
+   * @param major          If major compaction
    * @return The result.
    */
   private FileDetails getFileDetails(Collection<HStoreFile> filesToCompact, boolean allFiles,

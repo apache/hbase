@@ -71,7 +71,7 @@ public abstract class ModifyPeerProcedure extends AbstractPeerProcedure<PeerModi
    * call the coprocessor hook if any.
    * <p>
    * Notice that, since we have already done the actual work, throwing {@code IOException} here will
-   * not fail this procedure, we will just ignore it and finish the procedure as suceeded. If
+   * not fail this procedure, we will just ignore it and finish the procedure as succeeded. If
    * {@code ReplicationException} is thrown we will retry since this usually means we fails to
    * update the peer storage.
    */

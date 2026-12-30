@@ -31,10 +31,10 @@ import org.apache.yetus.audience.InterfaceAudience;
 import org.apache.hbase.thirdparty.com.google.common.collect.ImmutableCollection;
 
 /**
- * Manages the store files and basic metadata about that that determines the logical structure (e.g.
- * what files to return for scan, how to determine split point, and such). Does NOT affect the
- * physical structure of files in HDFS. Example alternative structures - the default list of files
- * by seqNum; levelDB one sorted by level and seqNum.
+ * Manages the store files and basic metadata that determines the logical structure (e.g. what files
+ * to return for scan, how to determine split point, and such). Does NOT affect the physical
+ * structure of files in HDFS. Example alternative structures - the default list of files by seqNum;
+ * levelDB one sorted by level and seqNum.
  * <p/>
  * Notice that, all the states are only in memory, we do not persist anything here. The only place
  * where we throw an {@link IOException} is the {@link #getSplitPoint()} method, where we need to

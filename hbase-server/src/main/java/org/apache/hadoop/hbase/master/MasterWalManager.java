@@ -93,7 +93,7 @@ public class MasterWalManager {
   private long oldWALsDirSize;
 
   /**
-   * Superceded by {@link SplitWALManager}; i.e. procedure-based WAL splitting rather than 'classic'
+   * Superseded by {@link SplitWALManager}; i.e. procedure-based WAL splitting rather than 'classic'
    * zk-coordinated WAL splitting.
    * @deprecated since 2.3.0 and 3.0.0 to be removed in 4.0.0; replaced by {@link SplitWALManager}.
    * @see SplitWALManager
@@ -101,7 +101,7 @@ public class MasterWalManager {
   @Deprecated
   private final SplitLogManager splitLogManager;
 
-  // Is the fileystem ok?
+  // Is the filesystem ok?
   private volatile boolean fsOk = true;
 
   public MasterWalManager(MasterServices services) throws IOException {

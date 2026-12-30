@@ -760,7 +760,7 @@ public class TestBytesReadServerSideScanMetrics {
         bloomBlock.getBufferReadOnly(), bloomBlock.headerSize(),
         bloomBlock.getUncompressedSizeWithoutHeader(), cbf.getHash(), cbf.getHashCount());
       bytesReadFunction.accept(bloomBlock);
-      // Asser that the block read is a bloom block
+      // Assert that the block read is a bloom block
       assertEquals(bloomBlock.getBlockType(), BlockType.BLOOM_CHUNK);
       bloomBlock.release();
       if (!fileContainsKey) {

@@ -72,7 +72,7 @@ public class FSDataInputStreamWrapper implements Closeable {
   private boolean useHBaseChecksumConfigured;
 
   // Record the current state of this reader with respect to
-  // validating checkums in HBase. This is originally set the same
+  // validating checksums in HBase. This is originally set the same
   // value as useHBaseChecksumConfigured, but can change state as and when
   // we encounter checksum verification failures.
   private volatile boolean useHBaseChecksum;

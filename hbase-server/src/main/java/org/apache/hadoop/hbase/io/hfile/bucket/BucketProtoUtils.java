@@ -199,7 +199,7 @@ final class BucketProtoUtils {
         int actualIndex = HFileBlock.BLOCK_DESERIALIZER.getDeserializerIdentifier();
         value.deserializerIndex = (byte) actualIndex;
       } else {
-        // We could make this more plugable, but right now HFileBlock is the only implementation
+        // We could make this more pluggable, but right now HFileBlock is the only implementation
         // of Cacheable outside of tests, so this might not ever matter.
         throw new IOException("Unknown deserializer class found: " + deserializerClass);
       }

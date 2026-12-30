@@ -641,7 +641,7 @@ public class DataBlockEncodingTool {
         + "after iterating over this many KV pairs.");
     options.getOption(OPT_KV_LIMIT).setArgName("NUMBER");
     options.addOption(OPT_MEASURE_THROUGHPUT, false, "Measure read throughput");
-    options.addOption(OPT_OMIT_CORRECTNESS_TEST, false, "Omit corectness tests.");
+    options.addOption(OPT_OMIT_CORRECTNESS_TEST, false, "Omit correctness tests.");
     options.addOption(OPT_COMPRESSION_ALGORITHM, true,
       "What kind of compression algorithm use for comparison.");
     options.addOption(OPT_BENCHMARK_N_TIMES, true,

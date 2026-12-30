@@ -236,7 +236,7 @@ public class TestMultipleServerPrincipalsIPC {
     assertThat(error.getCause(), instanceOf(ServiceException.class));
     // created by IPCUtil.wrap, to prepend the server address
     assertThat(error.getCause().getCause(), instanceOf(IOException.class));
-    // wraped IPCUtil.toIOE
+    // wrapped IPCUtil.toIOE
     assertThat(error.getCause().getCause().getCause(), instanceOf(IOException.class));
     Throwable cause = error.getCause().getCause().getCause().getCause();
     // for netty rpc client, it is DecoderException, for blocking rpc client, it is already

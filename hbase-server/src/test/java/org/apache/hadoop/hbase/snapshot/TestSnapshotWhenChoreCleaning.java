@@ -74,7 +74,7 @@ public class TestSnapshotWhenChoreCleaning {
     CONF.setBoolean(SnapshotManager.HBASE_SNAPSHOT_ENABLED, true);
     // Start MiniCluster.
     TEST_UTIL.startMiniCluster(3);
-    // Create talbe
+    // Create table
     createTable();
   }
 

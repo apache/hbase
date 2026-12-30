@@ -248,13 +248,13 @@ public class TestDependentColumnFilter {
     Filter filter = new DependentColumnFilter(FAMILIES[0], QUALIFIER);
     assertNotNull(filter.toString());
     assertTrue(filter.toString().contains("null"),
-      "check string contains 'null' as compatator is null");
+      "check string contains 'null' as comparator is null");
 
     // Test constructor with explicit null comparator
     filter = new DependentColumnFilter(FAMILIES[0], QUALIFIER, true, CompareOperator.EQUAL, null);
     assertNotNull(filter.toString());
     assertTrue(filter.toString().contains("null"),
-      "check string contains 'null' as compatator is null");
+      "check string contains 'null' as comparator is null");
   }
 
   @Test

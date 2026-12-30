@@ -684,7 +684,7 @@ public abstract class RpcServer implements RpcServerInterface, ConfigurationObse
 
   /**
    * When the read or write buffer size is larger than this limit, i/o will be done in chunks of
-   * this size. Most RPC requests and responses would be be smaller.
+   * this size. Most RPC requests and responses would be smaller.
    */
   protected static final int NIO_BUFFER_LIMIT = 64 * 1024; // should not be more than 64KB.
 
@@ -693,7 +693,7 @@ public abstract class RpcServer implements RpcServerInterface, ConfigurationObse
    * {@link java.nio.channels.ReadableByteChannel#read(java.nio.ByteBuffer)}. If the amount of data
    * is large, it writes to channel in smaller chunks. This is to avoid jdk from creating many
    * direct buffers as the size of ByteBuffer increases. There should not be any performance
-   * degredation.
+   * degradation.
    * @param channel writable byte channel to write on
    * @param buffer  buffer to write
    * @return number of bytes written
@@ -803,7 +803,17 @@ public abstract class RpcServer implements RpcServerInterface, ConfigurationObse
   }
 
   /**
-   * The number of open RPC conections
+   * Returns the RPC connection attributes for the current RPC request. These attributes are sent by
+   * the client when initiating a new connection to the HBase server. The attributes are sent in
+   * {@code ConnectionHeader.attribute} protobuf message.
+   * @return the attribute map. It will be empty if the method is called outside of an RPC context.
+   */
+  public static Map<String, byte[]> getConnectionAttributes() {
+    return getCurrentCall().map(RpcCall::getConnectionAttributes).orElse(Map.of());
+  }
+
+  /**
+   * The number of open RPC connections
    * @return the number of open rpc connections
    */
   abstract public int getNumOpenConnections();
@@ -892,7 +902,7 @@ public abstract class RpcServer implements RpcServerInterface, ConfigurationObse
   }
 
   /**
-   * Returns the remote side ip address when invoked inside an RPC Returns null incase of an error.
+   * Returns the remote side ip address when invoked inside an RPC Returns null in case of an error.
    */
   public static InetAddress getRemoteIp() {
     RpcCall call = CurCall.get();

@@ -1266,7 +1266,7 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
   }
 
   private void checkOnlineServersOnly(Set<Address> servers) throws IOException {
-    // This uglyness is because we only have Address, not ServerName.
+    // This ugliness is because we only have Address, not ServerName.
     // Online servers are keyed by ServerName.
     Set<Address> onlineServers = new HashSet<>();
     for (ServerName server : masterServices.getServerManager().getOnlineServers().keySet()) {
@@ -1434,7 +1434,7 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
           failedRegions.add(pair.getFirst().getRegionNameAsString());
         }
       } catch (InterruptedException e) {
-        // Dont return form there lets wait for other regions to complete movement.
+        // Don't return form there lets wait for other regions to complete movement.
         failedRegions.add(pair.getFirst().getRegionNameAsString());
         LOG.warn("Sleep interrupted", e);
       } catch (Exception e) {
@@ -1529,7 +1529,7 @@ final class RSGroupInfoManagerImpl implements RSGroupInfoManager {
         return responseBuilder.build();
       }
 
-      // Only allow one balance run at at time.
+      // Only allow one balance run at a time.
       Map<String, RegionState> groupRIT = rsGroupGetRegionsInTransition(groupName);
       if (groupRIT.size() > 0 && !request.isIgnoreRegionsInTransition()) {
         LOG.debug("Not running balancer because {} region(s) in transition: {}", groupRIT.size(),

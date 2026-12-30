@@ -55,7 +55,7 @@ public class FromClientSideTestFilterAcrossMultipleRegions extends FromClientSid
       int endKeyCount = countRows(t, createScanWithRowFilter(endKey));
       assertTrue(endKeyCount < rowCount);
 
-      // How do I know I did not got to second region? Thats tough. Can't really
+      // How do I know I did not got to second region? That's tough. Can't really
       // do that in client-side region test. I verified by tracing in debugger.
       // I changed the messages that come out when set to DEBUG so should see
       // when scanner is done. Says "Finished with scanning..." with region name.

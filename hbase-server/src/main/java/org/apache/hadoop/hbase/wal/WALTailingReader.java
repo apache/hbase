@@ -44,7 +44,7 @@ public interface WALTailingReader extends Closeable {
     /**
      * Mostly the same with the above {@link #ERROR_AND_RESET}, the difference is that here we also
      * mess up the compression dictionary when reading data, so the upper layer should also clear
-     * the compression context when reseting, which means when calling resetTo method, we need to
+     * the compression context when resetting, which means when calling resetTo method, we need to
      * skip to the position instead of just seek to, which will impact performance.
      */
     ERROR_AND_RESET_COMPRESSION,
@@ -57,7 +57,7 @@ public interface WALTailingReader extends Closeable {
     /**
      * Mostly the same with the above {@link #EOF_AND_RESET}, the difference is that here we also
      * mess up the compression dictionary when reading data, so the upper layer should also clear
-     * the compression context when reseting, which means when calling resetTo method, we need to
+     * the compression context when resetting, which means when calling resetTo method, we need to
      * skip to the position instead of just seek to, which will impact performance. The
      * implementation should try its best to not fall into this situation.
      */

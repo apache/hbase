@@ -114,7 +114,7 @@ public class TestSnapshotWithTTLFromClient {
     // table should exist
     assertTrue(UTIL.getAdmin().tableExists(TABLE_NAME));
 
-    // create snapshot fo given table with specified ttl
+    // create snapshot for given table with specified ttl
     createSnapshotWithTTL(TABLE_NAME, snapshotName, CHORE_INTERVAL_SECS * 2);
     Admin admin = UTIL.getAdmin();
 
@@ -137,7 +137,7 @@ public class TestSnapshotWithTTLFromClient {
     // table should exist
     assertTrue(UTIL.getAdmin().tableExists(TABLE_NAME));
 
-    // create snapshot fo given table with specified ttl
+    // create snapshot for given table with specified ttl
     createSnapshotWithTTL(TABLE_NAME, snapshotName, 5);
     Admin admin = UTIL.getAdmin();
 
@@ -168,7 +168,7 @@ public class TestSnapshotWithTTLFromClient {
     // table should exist
     assertTrue(UTIL.getAdmin().tableExists(TABLE_NAME));
 
-    // create snapshot fo given table with specified ttl
+    // create snapshot for given table with specified ttl
     createSnapshotWithTTL(TABLE_NAME, snapshotName, CHORE_INTERVAL_SECS * 2);
     Admin admin = UTIL.getAdmin();
 
@@ -186,7 +186,7 @@ public class TestSnapshotWithTTLFromClient {
     // table should exist
     assertTrue(UTIL.getAdmin().tableExists(TABLE_NAME));
 
-    // create snapshot fo given table with specified ttl
+    // create snapshot for given table with specified ttl
     createSnapshotWithTTL(TABLE_NAME, snapshotName, 5);
     Admin admin = UTIL.getAdmin();
 
@@ -226,7 +226,7 @@ public class TestSnapshotWithTTLFromClient {
       props);
     LOG.debug("Snapshot completed.");
 
-    // make sure we have the snapshot with expectd TTL
+    // make sure we have the snapshot with expected TTL
     List<SnapshotDescription> snapshots =
       SnapshotTestingUtils.assertOneSnapshotThatMatches(admin, snapshotName, tableName);
     assertEquals(1, snapshots.size());

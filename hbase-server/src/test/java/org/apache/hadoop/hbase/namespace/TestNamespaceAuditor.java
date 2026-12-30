@@ -368,7 +368,7 @@ public class TestNamespaceAuditor {
       try {
         s.closeAndArchiveCompactedFiles();
       } catch (IOException e1) {
-        LOG.error("Error whiling cleaning compacted file");
+        LOG.error("Error while cleaning compacted file");
       }
     });
     // the above compact may quit immediately if there is a compaction ongoing, so here we need to
@@ -683,7 +683,7 @@ public class TestNamespaceAuditor {
     ADMIN.createTable(tableDescOne.build(), Bytes.toBytes("AAA"), Bytes.toBytes("ZZZ"), 4);
 
     NamespaceTableAndRegionInfo nstate = getNamespaceState(nsp);
-    assertEquals(4, nstate.getRegionCount(), "Intial region count should be 4.");
+    assertEquals(4, nstate.getRegionCount(), "Initial region count should be 4.");
 
     String snapshot = "snapshot_testRestoreSnapshot";
     ADMIN.snapshot(snapshot, tableName1);
@@ -721,7 +721,7 @@ public class TestNamespaceAuditor {
     ADMIN.createTable(tableDescOne.build(), Bytes.toBytes("AAA"), Bytes.toBytes("ZZZ"), 4);
 
     NamespaceTableAndRegionInfo nstate = getNamespaceState(nsp);
-    assertEquals(4, nstate.getRegionCount(), "Intial region count should be 4.");
+    assertEquals(4, nstate.getRegionCount(), "Initial region count should be 4.");
 
     String snapshot = "snapshot_testRestoreSnapshotQuotaExceed";
     // snapshot has 4 regions

@@ -378,7 +378,7 @@ public class TestZooKeeperTableArchiveClient {
    */
   private CountDownLatch setupCleanerWatching(LongTermArchivingHFileCleaner cleaner,
     List<BaseHFileCleanerDelegate> cleaners, final int expected) {
-    // replace the cleaner with one that we can can check
+    // replace the cleaner with one that we can check
     BaseHFileCleanerDelegate delegateSpy = Mockito.spy(cleaner);
     final int[] counter = new int[] { 0 };
     final CountDownLatch finished = new CountDownLatch(1);
