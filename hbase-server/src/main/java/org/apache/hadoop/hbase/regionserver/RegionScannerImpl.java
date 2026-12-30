@@ -642,6 +642,12 @@ public class RegionScannerImpl implements RegionScanner, Shipper, RpcCallback {
           if (scannerContext.checkSizeLimit(limitScope)) {
             return true;
           }
+          // Only check time limit if the caller has set one. StoreScanner can also ask to return
+          // immediately, and callers without limits, such as AggregateImplementation, count the
+          // empty results they would get here.
+          if (scannerContext.getTimeLimit() > 0 && scannerContext.checkTimeLimit(limitScope)) {
+            return true;
+          }
           continue;
         }
       }

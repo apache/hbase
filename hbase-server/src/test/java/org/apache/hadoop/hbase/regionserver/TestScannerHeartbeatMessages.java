@@ -18,7 +18,9 @@
 package org.apache.hadoop.hbase.regionserver;
 
 import static org.apache.hadoop.hbase.regionserver.RSRpcServices.DEFAULT_REGION_SERVER_RPC_MINIMUM_SCAN_TIME_LIMIT_DELTA;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.when;
@@ -339,6 +341,28 @@ public class TestScannerHeartbeatMessages {
     }
   }
 
+  public static class SparseFilterRowCellsFilter extends FilterBase {
+
+    @Override
+    public boolean hasFilterRow() {
+      return true;
+    }
+
+    @Override
+    public void filterRowCells(List<Cell> cells) throws IOException {
+      try {
+        Thread.sleep(CLIENT_TIMEOUT / 2 - 100);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      cells.removeIf(c -> !Bytes.equals(CellUtil.cloneRow(c), ROWS[NUM_ROWS - 1]));
+    }
+
+    public static Filter parseFrom(final byte[] pbBytes) {
+      return new SparseFilterRowCellsFilter();
+    }
+  }
+
   /**
    * Test the case that there is a filter which filters most of cells
    */
@@ -398,6 +422,31 @@ public class TestScannerHeartbeatMessages {
             num++;
           }
           assertEquals(1, num);
+        }
+
+        return null;
+      }
+    });
+  }
+
+  /**
+   * Test the case that there is a filter which removes all cells of most rows in filterRowCells
+   */
+  @Test
+  public void testHeartbeatWithSparseFilterRowCellsFilter() throws Exception {
+    testImportanceOfHeartbeats(new Callable<Void>() {
+      @Override
+      public Void call() throws Exception {
+        Scan scan = new Scan();
+        scan.setMaxResultSize(Long.MAX_VALUE);
+        scan.setCaching(Integer.MAX_VALUE);
+        scan.setFilter(new SparseFilterRowCellsFilter());
+        try (ScanPerNextResultScanner scanner =
+          new ScanPerNextResultScanner(CONN.getTable(TABLE_NAME), scan)) {
+          Result result = scanner.next();
+          assertArrayEquals(ROWS[NUM_ROWS - 1], result.getRow());
+          assertEquals(NUM_FAMILIES * NUM_QUALIFIERS, result.size());
+          assertNull(scanner.next());
         }
 
         return null;
