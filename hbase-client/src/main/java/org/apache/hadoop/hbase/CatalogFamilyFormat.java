@@ -72,7 +72,7 @@ import org.slf4j.LoggerFactory;
  * info:merge*             => contains a serialized HRI for a merge parent region. There will be two
  *                            or more of these columns in a row. A row that has these columns is
  *                            undergoing a merge and is the result of the merge. Columns listed
- *                            in marge* columns are the parents of this merged region. Example
+ *                            in merge* columns are the parents of this merged region. Example
  *                            columns: info:merge0001, info:merge0002. You make also see 'mergeA',
  *                            and 'mergeB'. This is old form replaced by the new format that allows
  *                            for more than two parents to be merged at a time.

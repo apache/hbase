@@ -42,7 +42,7 @@ namespace php Hbase
 
 // NOTE: all variables with the Text type are assumed to be correctly
 // formatted UTF-8 strings.  This is a programming language and locale
-// dependent property that the client application is repsonsible for
+// dependent property that the client application is responsible for
 // maintaining.  If strings with an invalid encoding are sent, an
 // IOError will be thrown.
 
@@ -270,7 +270,7 @@ service Hbase {
     throws (1:IOError io)
 
   /**
-   * List all the column families assoicated with a table.
+   * List all the column families associated with a table.
    *
    * @return list of column family descriptors
    */
@@ -694,7 +694,7 @@ service Hbase {
   ) throws (1:IOError io)
 
   /**
-   * Increment a cell by the ammount.
+   * Increment a cell by the amount.
    * Increments can be applied async if hbase.regionserver.thrift.coalesceIncrement is set to true.
    * False is the default.  Turn to true if you need the extra performance and can accept some
    * data loss if a thrift server dies with increments still in the queue.

@@ -36,7 +36,7 @@ public interface KeyProvider {
   public void init(String params);
 
   /**
-   * Retrieve the key for a given key aliase
+   * Retrieve the key for a given key alias
    * @return the keys corresponding to the supplied alias, or null if a key is not found
    */
   public Key getKey(String alias);

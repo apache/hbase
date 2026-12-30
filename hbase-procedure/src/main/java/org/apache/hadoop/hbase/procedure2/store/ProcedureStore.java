@@ -149,7 +149,7 @@ public interface ProcedureStore {
   /**
    * Remove the listener from the notification list.
    * @param listener The AssignmentListener to unregister
-   * @return true if the listner was in the list and it was removed, otherwise false.
+   * @return true if the listener was in the list and it was removed, otherwise false.
    */
   boolean unregisterListener(ProcedureStoreListener listener);
 

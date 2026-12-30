@@ -295,7 +295,7 @@ public class TestTableInputFormat {
   @Test
   public void testExtensionOfTableInputFormatBase()
     throws IOException, InterruptedException, ClassNotFoundException {
-    LOG.info("testing use of an InputFormat taht extends InputFormatBase");
+    LOG.info("testing use of an InputFormat that extends InputFormatBase");
     final Table htable = createTable(Bytes.toBytes("exampleTable"),
       new byte[][] { Bytes.toBytes("columnA"), Bytes.toBytes("columnB") });
     testInputFormat(ExampleTIF.class);
@@ -305,7 +305,7 @@ public class TestTableInputFormat {
   public void testJobConfigurableExtensionOfTableInputFormatBase()
     throws IOException, InterruptedException, ClassNotFoundException {
     LOG.info(
-      "testing use of an InputFormat taht extends InputFormatBase, " + "using JobConfigurable.");
+      "testing use of an InputFormat that extends InputFormatBase, " + "using JobConfigurable.");
     final Table htable = createTable(Bytes.toBytes("exampleJobConfigurableTable"),
       new byte[][] { Bytes.toBytes("columnA"), Bytes.toBytes("columnB") });
     testInputFormat(ExampleJobConfigurableTIF.class);
@@ -314,7 +314,7 @@ public class TestTableInputFormat {
   @Test
   public void testDeprecatedExtensionOfTableInputFormatBase()
     throws IOException, InterruptedException, ClassNotFoundException {
-    LOG.info("testing use of an InputFormat taht extends InputFormatBase, "
+    LOG.info("testing use of an InputFormat that extends InputFormatBase, "
       + "using the approach documented in 0.98.");
     final Table htable = createTable(Bytes.toBytes("exampleDeprecatedTable"),
       new byte[][] { Bytes.toBytes("columnA"), Bytes.toBytes("columnB") });

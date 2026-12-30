@@ -227,7 +227,7 @@ import org.apache.yetus.audience.InterfaceAudience;
  * <h3>Fixed-length Integer Encoding</h3>
  * <p>
  * All 4-byte integers are serialized to a 5-byte, fixed-width, sortable byte format. All 8-byte
- * integers are serialized to the equivelant 9-byte format. Serialization is performed by writing a
+ * integers are serialized to the equivalent 9-byte format. Serialization is performed by writing a
  * header byte, inverting the integer sign bit and writing the resulting bytes to the byte array in
  * big endian order.
  * </p>
@@ -259,7 +259,7 @@ import org.apache.yetus.audience.InterfaceAudience;
  * http://www.cygnus-software.com/papers/comparingfloats/comparingfloats.htm</a>
  * </p>
  * <p>
- * Thus, we need only ensure that negative numbers sort in the the exact opposite order as positive
+ * Thus, we need only ensure that negative numbers sort in the exact opposite order as positive
  * numbers (so that say, negative infinity is less than negative 1), and that all negative numbers
  * compare less than any positive number. To accomplish this, we invert the sign bit of all floating
  * point numbers, and we also invert the exponent and significand bits if the floating point number
@@ -839,7 +839,7 @@ public class OrderedBytes {
   /**
    * Decode a {@link BigDecimal} from {@code src}. Assumes {@code src} encodes a value in Numeric
    * encoding and is within the valid range of {@link BigDecimal} values. {@link BigDecimal} does
-   * not support {@code NaN} or {@code Infinte} values.
+   * not support {@code NaN} or {@code Infinite} values.
    * @see #decodeNumericAsDouble(PositionedByteRange)
    */
   private static BigDecimal decodeNumericValue(PositionedByteRange src) {
@@ -1414,11 +1414,11 @@ public class OrderedBytes {
    * http://www.cygnus-software.com/papers/comparingfloats/comparingfloats. htm</a>
    * </p>
    * <p>
-   * Thus, we need only ensure that negative numbers sort in the the exact opposite order as
-   * positive numbers (so that say, negative infinity is less than negative 1), and that all
-   * negative numbers compare less than any positive number. To accomplish this, we invert the sign
-   * bit of all floating point numbers, and we also invert the exponent and significand bits if the
-   * floating point number was negative.
+   * Thus, we need only ensure that negative numbers sort in the exact opposite order as positive
+   * numbers (so that say, negative infinity is less than negative 1), and that all negative numbers
+   * compare less than any positive number. To accomplish this, we invert the sign bit of all
+   * floating point numbers, and we also invert the exponent and significand bits if the floating
+   * point number was negative.
    * </p>
    * <p>
    * More specifically, we first store the floating point bits into a 64-bit long {@code l} using

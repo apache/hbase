@@ -171,7 +171,7 @@ public class Get extends Query implements Row {
    * Overrides previous calls to addFamily for this family.
    * @param family    family name
    * @param qualifier column qualifier
-   * @return the Get objec
+   * @return the Get object
    */
   public Get addColumn(byte[] family, byte[] qualifier) {
     NavigableSet<byte[]> set = familyMap.get(family);

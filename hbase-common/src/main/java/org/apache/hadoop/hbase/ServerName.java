@@ -95,7 +95,7 @@ public class ServerName implements Comparable<ServerName>, Serializable {
 
   /**
    * Intern ServerNames. The Set of ServerNames is mostly-fixed changing slowly as Servers restart.
-   * Rather than create a new instance everytime, try and return existing instance if there is one.
+   * Rather than create a new instance every time, try and return existing instance if there is one.
    */
   private static final Interner<ServerName> INTERN_POOL = Interners.newWeakInterner();
 
@@ -180,7 +180,7 @@ public class ServerName implements Comparable<ServerName>, Serializable {
   /**
    * Return a SHORT version of {@link #toString()}, one that has the host only, minus the domain,
    * and the port only -- no start code; the String is for us internally mostly tying threads to
-   * their server. Not for external use. It is lossy and will not work in in compares, etc.
+   * their server. Not for external use. It is lossy and will not work in compares, etc.
    */
   public String toShortString() {
     return Addressing.createHostAndPortStr(getHostNameMinusDomain(this.address.getHostname()),

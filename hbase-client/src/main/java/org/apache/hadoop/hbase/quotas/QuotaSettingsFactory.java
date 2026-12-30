@@ -552,7 +552,7 @@ public class QuotaSettingsFactory {
    * namespace, the provided {@link SpaceViolationPolicy} is enacted on all tables in the namespace.
    * @param namespace       The namespace on which the quota should be applied.
    * @param sizeLimit       The limit of the namespace's size in bytes.
-   * @param violationPolicy The action to take when the the quota is exceeded.
+   * @param violationPolicy The action to take when the quota is exceeded.
    * @return An {@link QuotaSettings} object.
    */
   public static QuotaSettings limitNamespaceSpace(final String namespace, long sizeLimit,

@@ -411,9 +411,9 @@ public class ClassSize {
 
   /**
    * Estimate the static space taken up by the fields of a class. This includes the space taken up
-   * by by references (the pointer) but not by the referenced object. So the estimated size of an
-   * array field does not depend on the size of the array. Similarly the size of an object
-   * (reference) field does not depend on the object.
+   * by references (the pointer) but not by the referenced object. So the estimated size of an array
+   * field does not depend on the size of the array. Similarly the size of an object (reference)
+   * field does not depend on the object.
    * @param cl    class
    * @param debug debug flag
    * @return the size estimate in bytes.

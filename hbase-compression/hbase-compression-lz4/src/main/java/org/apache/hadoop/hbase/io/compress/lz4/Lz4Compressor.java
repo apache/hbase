@@ -162,7 +162,7 @@ public class Lz4Compressor implements CanReinit, Compressor {
   @Override
   public void setInput(byte[] b, int off, int len) {
     if (inBuf.remaining() < len) {
-      // Get a new buffer that can accomodate the accumulated input plus the additional
+      // Get a new buffer that can accommodate the accumulated input plus the additional
       // input that would cause a buffer overflow without reallocation.
       // This condition should be fortunately rare, because it is expensive.
       int needed = CompressionUtil.roundInt2(inBuf.capacity() + len);

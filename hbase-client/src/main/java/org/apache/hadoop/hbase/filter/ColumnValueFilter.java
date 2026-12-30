@@ -41,7 +41,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
  * condition is matched, {@link ColumnValueFilter} return the matched cell only.
  * <p>
  * This filter is used to filter cells based on column and value. It takes a
- * {@link org.apache.hadoop.hbase.CompareOperator} operator (<, <=, =, !=, >, >=), and and a
+ * {@link org.apache.hadoop.hbase.CompareOperator} operator (<, <=, =, !=, >, >=), and a
  * {@link ByteArrayComparable} comparator.
  */
 @InterfaceAudience.Public

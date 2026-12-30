@@ -26,7 +26,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 @InterfaceAudience.Public
 public enum CompareOperator {
   // Keeps same names as the enums over in filter's CompareOp intentionally.
-  // The convertion of operator to protobuf representation is via a name comparison.
+  // The conversion of operator to protobuf representation is via a name comparison.
   /** less than */
   LESS,
   /** less than or equal to */
