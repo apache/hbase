@@ -79,7 +79,12 @@ public class RatioBasedCompactionPolicy extends SortedCompactionPolicy {
         HStoreFile sf = filesToCompact.iterator().next();
         OptionalLong minTimestamp = sf.getMinimumTimestamp();
         long oldest = minTimestamp.isPresent() ? now - minTimestamp.getAsLong() : Long.MIN_VALUE;
-        if (sf.isMajorCompactionResult() && (cfTTL == Long.MAX_VALUE || oldest < cfTTL)) {
+        if (cfTTL != HConstants.FOREVER && oldest > cfTTL) {
+          LOG.debug("Major compaction triggered on store " + regionInfo
+            + ", because keyvalues outdated; time since last major compaction "
+            + (now - lowTimestamp) + "ms");
+          result = true;
+        } else {
           float blockLocalityIndex = sf.getHDFSBlockDistribution()
             .getBlockLocalityIndex(DNS.getHostname(comConf.conf, DNS.ServerType.REGIONSERVER));
           if (blockLocalityIndex < comConf.getMinLocalityToForceCompact()) {
@@ -89,15 +94,10 @@ public class RatioBasedCompactionPolicy extends SortedCompactionPolicy {
             result = true;
           } else {
             LOG.debug("Skipping major compaction of " + regionInfo
-              + " because one (major) compacted file only, oldestTime " + oldest + "ms is < TTL="
-              + cfTTL + " and blockLocalityIndex is " + blockLocalityIndex + " (min "
+              + " because one store file only, oldestTime " + oldest + "ms is < TTL=" + cfTTL
+              + " and blockLocalityIndex is " + blockLocalityIndex + " (min "
               + comConf.getMinLocalityToForceCompact() + ")");
           }
-        } else if (cfTTL != HConstants.FOREVER && oldest > cfTTL) {
-          LOG.debug("Major compaction triggered on store " + regionInfo
-            + ", because keyvalues outdated; time since last major compaction "
-            + (now - lowTimestamp) + "ms");
-          result = true;
         }
       } else {
         LOG.debug("Major compaction triggered on store " + regionInfo
