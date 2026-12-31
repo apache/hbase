@@ -259,6 +259,36 @@ public class TestSwitchToStreamRead {
     testFilter(new MatchLastRowFilterRowFilter());
   }
 
+  public static final class MatchLastRowFilterRowCellsFilter extends FilterBase {
+
+    @Override
+    public void filterRowCells(List<Cell> kvs) throws IOException {
+      kvs.removeIf(c -> Bytes.toInt(c.getRowArray(), c.getRowOffset()) != 999);
+    }
+
+    @Override
+    public boolean hasFilterRow() {
+      return true;
+    }
+  }
+
+  @Test
+  public void testFilterRowCells() throws IOException {
+    Scan scan = new Scan().setFilter(new MatchLastRowFilterRowCellsFilter());
+    List<Cell> cells = new ArrayList<>();
+    try (RegionScannerImpl scanner = REGION.getScanner(scan)) {
+      // should return before finishing the scan as we want to switch from pread to stream
+      assertTrue(scanner.next(cells, ScannerContext.newBuilder()
+        .setTimeLimit(LimitScope.BETWEEN_CELLS, Long.MAX_VALUE).build()));
+      assertTrue(cells.isEmpty());
+    }
+    try (RegionScannerImpl scanner = REGION.getScanner(scan)) {
+      // without a time limit, should not return an empty result for the filtered rows
+      assertFalse(scanner.next(cells));
+      assertEquals(VALUE_PREFIX + 999, Bytes.toString(Result.create(cells).getValue(FAMILY, QUAL)));
+    }
+  }
+
   /**
    * Verifies that when the store scanner switches from pread to stream read successfully, all store
    * files that were read (including those closed during the switch) are reported by
