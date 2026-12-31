@@ -45,6 +45,7 @@ import org.apache.hadoop.fs.FutureDataInputStreamBuilder;
 import org.apache.hadoop.fs.LocalFileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.StreamCapabilities;
+import org.apache.hadoop.fs.impl.FutureDataInputStreamBuilderImpl;
 import org.apache.hadoop.fs.permission.FsPermission;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
@@ -1055,15 +1056,17 @@ public class TestFSUtils {
         throw new UnsupportedOperationException("openFile not supported");
       }
       FutureDataInputStreamBuilder delegate = super.openFile(path);
-      return new TrackingFutureDataInputStreamBuilder(delegate);
+      return new TrackingFutureDataInputStreamBuilder(path, delegate);
     }
 
     private final class TrackingFutureDataInputStreamBuilder
-      implements FutureDataInputStreamBuilder {
+      extends FutureDataInputStreamBuilderImpl {
 
       private final FutureDataInputStreamBuilder delegate;
 
-      private TrackingFutureDataInputStreamBuilder(FutureDataInputStreamBuilder delegate) {
+      private TrackingFutureDataInputStreamBuilder(Path path,
+        FutureDataInputStreamBuilder delegate) {
+        super(OpenForReadTrackingFileSystem.this, path);
         this.delegate = delegate;
       }
 
