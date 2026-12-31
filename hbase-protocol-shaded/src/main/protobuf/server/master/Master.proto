@@ -486,6 +486,26 @@ message GetCompletedSnapshotsResponse {
   repeated SnapshotDescription snapshots = 1;
 }
 
+message GetSnapshotTableDescriptorRequest {
+  required string snapshot_name = 1;
+}
+
+message GetSnapshotTableDescriptorResponse {
+  required TableSchema table_schema = 1;
+}
+
+message CloneSnapshotRequest {
+  required string snapshot_name = 1;
+  required TableSchema table_schema = 2;
+  optional uint64 nonce_group = 3 [default = 0];
+  optional uint64 nonce = 4 [default = 0];
+  optional bool restoreACL = 5 [default = false];
+}
+
+message CloneSnapshotResponse {
+  required uint64 proc_id = 1;
+}
+
 message DeleteSnapshotRequest {
   required SnapshotDescription snapshot = 1;
 }
@@ -1065,6 +1085,13 @@ service MasterService {
    * Returns a list of snapshot descriptors for completed snapshots
    */
   rpc GetCompletedSnapshots(GetCompletedSnapshotsRequest) returns(GetCompletedSnapshotsResponse);
+
+  /** Get the table schema recorded in a completed snapshot. */
+  rpc GetSnapshotTableDescriptor(GetSnapshotTableDescriptorRequest)
+    returns(GetSnapshotTableDescriptorResponse);
+
+  /** Clone a snapshot into a new table with a supplied schema. */
+  rpc CloneSnapshot(CloneSnapshotRequest) returns(CloneSnapshotResponse);
 
   /**
    * Delete an existing snapshot. This method can also be used to clean up an aborted snapshot.

@@ -100,16 +100,24 @@ public abstract class SnapshotWithAclTestBase extends SecureTestUtil {
   }
 
   static class AccessWriteAction implements AccessTestAction {
-    private TableName tableName;
+    private final TableName tableName;
+    private final byte[] family;
+    private final byte[] qualifier;
 
     public AccessWriteAction(TableName tableName) {
+      this(tableName, TEST_FAMILY, TEST_QUALIFIER);
+    }
+
+    AccessWriteAction(TableName tableName, byte[] family, byte[] qualifier) {
       this.tableName = tableName;
+      this.family = family;
+      this.qualifier = qualifier;
     }
 
     @Override
     public Object run() throws Exception {
       Put p = new Put(TEST_ROW);
-      p.addColumn(TEST_FAMILY, TEST_QUALIFIER, Bytes.toBytes(0));
+      p.addColumn(family, qualifier, Bytes.toBytes(0));
       try (Connection conn = ConnectionFactory.createConnection(TEST_UTIL.getConfiguration());
         Table t = conn.getTable(tableName)) {
         t.put(p);
@@ -197,8 +205,50 @@ public abstract class SnapshotWithAclTestBase extends SecureTestUtil {
   protected abstract void cloneSnapshot(String snapshotName, TableName tableName,
     boolean restoreAcl) throws Exception;
 
+  protected abstract void cloneSnapshot(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) throws Exception;
+
   protected abstract void restoreSnapshot(String snapshotName, boolean takeFailSafeSnapshot,
     boolean restoreAcl) throws Exception;
+
+  @Test
+  public void testCloneWithTableDescriptorAndAcl() throws Exception {
+    Admin admin = TEST_UTIL.getAdmin();
+    byte[] omitted = Bytes.toBytes("omitted");
+    byte[] added = Bytes.toBytes("added");
+    User writer =
+      User.createUserForTesting(TEST_UTIL.getConfiguration(), "qualifierWriter", new String[0]);
+    admin.addColumnFamily(TEST_TABLE, ColumnFamilyDescriptorBuilder.of(omitted));
+    grantOnTable(TEST_UTIL, writer.getShortName(), TEST_TABLE, TEST_FAMILY, TEST_QUALIFIER,
+      Permission.Action.WRITE);
+    grantOnTable(TEST_UTIL, writer.getShortName(), TEST_TABLE, omitted, TEST_QUALIFIER,
+      Permission.Action.WRITE);
+    grantOnTable(TEST_UTIL, USER_RW.getShortName(), TEST_TABLE, omitted, null,
+      Permission.Action.WRITE);
+    // HBase can store a grant for a family missing from the snapshot schema.
+    grantOnTable(TEST_UTIL, USER_RW.getShortName(), TEST_TABLE, added, null,
+      Permission.Action.WRITE);
+
+    String snapshotName = HBaseTestingUtil.getRandomUUID().toString();
+    snapshot(snapshotName, TEST_TABLE);
+    TableName clone = name.getTableName();
+    TableDescriptor target = TableDescriptorBuilder
+      .newBuilder(clone, admin.getSnapshotTableDescriptor(snapshotName)).removeColumnFamily(omitted)
+      .setColumnFamily(ColumnFamilyDescriptorBuilder.of(added)).build();
+    cloneSnapshot(snapshotName, target, true);
+    verifyAllowed(new AccessWriteAction(clone), USER_RW, writer);
+    verifyDenied(new AccessWriteAction(clone, TEST_FAMILY, Bytes.toBytes("other")), writer);
+    verifyAllowed(new AccessWriteAction(clone, added, TEST_QUALIFIER), USER_OWNER);
+    verifyDenied(new AccessWriteAction(clone, added, TEST_QUALIFIER), USER_RW);
+
+    // Re-adding a family must not reactivate its old grants.
+    admin.addColumnFamily(clone, ColumnFamilyDescriptorBuilder.of(omitted));
+    verifyDenied(new AccessWriteAction(clone, omitted, TEST_QUALIFIER), USER_RW, writer);
+
+    TableName noAcl = TableName.valueOf(clone.getNameAsString() + "_noAcl");
+    admin.cloneSnapshot(snapshotName, TableDescriptorBuilder.copy(noAcl, target));
+    verifyDenied(new AccessWriteAction(noAcl), USER_OWNER, USER_RW, writer);
+  }
 
   @Test
   public void testRestoreSnapshot() throws Exception {

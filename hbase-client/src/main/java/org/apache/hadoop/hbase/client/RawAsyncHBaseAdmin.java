@@ -165,6 +165,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.AssignRegi
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.AssignRegionResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.ClearDeadServersRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.ClearDeadServersResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CloneSnapshotRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CloneSnapshotResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateNamespaceRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateNamespaceResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateTableRequest;
@@ -203,6 +205,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProcedu
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProcedureResultResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProceduresRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProceduresResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSnapshotTableDescriptorRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSnapshotTableDescriptorResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableDescriptorsRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableDescriptorsResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableNamesRequest;
@@ -2356,6 +2360,30 @@ class RawAsyncHBaseAdmin implements AsyncAdmin {
         dependentFuture.complete(res);
       }
     });
+  }
+
+  @Override
+  public CompletableFuture<TableDescriptor> getSnapshotTableDescriptor(String snapshotName) {
+    GetSnapshotTableDescriptorRequest request =
+      GetSnapshotTableDescriptorRequest.newBuilder().setSnapshotName(snapshotName).build();
+    return this.<TableDescriptor> newMasterCaller()
+      .action((controller, stub) -> this.<GetSnapshotTableDescriptorRequest,
+        GetSnapshotTableDescriptorResponse, TableDescriptor> call(controller, stub, request,
+          (s, c, req, done) -> s.getSnapshotTableDescriptor(c, req, done),
+          resp -> ProtobufUtil.toTableDescriptor(resp.getTableSchema())))
+      .call();
+  }
+
+  @Override
+  public CompletableFuture<Void> cloneSnapshot(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) {
+    CloneSnapshotRequest request = CloneSnapshotRequest.newBuilder().setSnapshotName(snapshotName)
+      .setTableSchema(ProtobufUtil.toTableSchema(descriptor)).setNonceGroup(ng.getNonceGroup())
+      .setNonce(ng.newNonce()).setRestoreACL(restoreAcl).build();
+    return this.<CloneSnapshotRequest, CloneSnapshotResponse> procedureCall(
+      descriptor.getTableName(), request, (s, c, req, done) -> s.cloneSnapshot(c, req, done),
+      CloneSnapshotResponse::getProcId,
+      new CreateTableProcedureBiConsumer(descriptor.getTableName()));
   }
 
   @Override

@@ -996,6 +996,28 @@ public interface AsyncAdmin {
     boolean restoreAcl);
 
   /**
+   * Returns the table descriptor recorded in a completed snapshot.
+   * @see Admin#getSnapshotTableDescriptor(String)
+   */
+  CompletableFuture<TableDescriptor> getSnapshotTableDescriptor(String snapshotName);
+
+  /**
+   * Clone a snapshot using the supplied table descriptor. At least one column family name must
+   * match. Only matching families inherit snapshot data.
+   * @see Admin#cloneSnapshot(String, TableDescriptor)
+   */
+  default CompletableFuture<Void> cloneSnapshot(String snapshotName, TableDescriptor descriptor) {
+    return cloneSnapshot(snapshotName, descriptor, false);
+  }
+
+  /**
+   * Clone a snapshot using the supplied table descriptor and optionally restore snapshot ACLs.
+   * @see Admin#cloneSnapshot(String, TableDescriptor, boolean)
+   */
+  CompletableFuture<Void> cloneSnapshot(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl);
+
+  /**
    * Create a new table by cloning the snapshot content.
    * @param snapshotName name of the snapshot to be cloned
    * @param tableName    name of the table where the snapshot will be restored

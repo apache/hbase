@@ -554,6 +554,17 @@ class AsyncHBaseAdmin implements AsyncAdmin {
   }
 
   @Override
+  public CompletableFuture<TableDescriptor> getSnapshotTableDescriptor(String snapshotName) {
+    return wrap(rawAdmin.getSnapshotTableDescriptor(snapshotName));
+  }
+
+  @Override
+  public CompletableFuture<Void> cloneSnapshot(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) {
+    return wrap(rawAdmin.cloneSnapshot(snapshotName, descriptor, restoreAcl));
+  }
+
+  @Override
   public CompletableFuture<Void> cloneSnapshot(String snapshotName, TableName tableName,
     boolean restoreAcl, String customSFT) {
     return wrap(rawAdmin.cloneSnapshot(snapshotName, tableName, restoreAcl, customSFT));

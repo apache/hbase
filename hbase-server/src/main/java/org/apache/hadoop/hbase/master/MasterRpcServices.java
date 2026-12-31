@@ -215,6 +215,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.AssignRegi
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.AssignRegionResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.ClearDeadServersRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.ClearDeadServersResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CloneSnapshotRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CloneSnapshotResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateNamespaceRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateNamespaceResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.CreateTableRequest;
@@ -257,6 +259,8 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProcedu
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetProceduresResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSchemaAlterStatusRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSchemaAlterStatusResponse;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSnapshotTableDescriptorRequest;
+import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetSnapshotTableDescriptorResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableDescriptorsRequest;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableDescriptorsResponse;
 import org.apache.hadoop.hbase.shaded.protobuf.generated.MasterProtos.GetTableNamesRequest;
@@ -1115,6 +1119,38 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
         builder.addSnapshots(snapshot);
       }
       return builder.build();
+    } catch (IOException e) {
+      throw new ServiceException(e);
+    }
+  }
+
+  @Override
+  public GetSnapshotTableDescriptorResponse getSnapshotTableDescriptor(RpcController controller,
+    GetSnapshotTableDescriptorRequest request) throws ServiceException {
+    try {
+      server.checkInitialized();
+      server.snapshotManager.checkSnapshotSupport();
+      TableDescriptor descriptor =
+        server.snapshotManager.getSnapshotTableDescriptor(request.getSnapshotName());
+      return GetSnapshotTableDescriptorResponse.newBuilder()
+        .setTableSchema(ProtobufUtil.toTableSchema(descriptor)).build();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(new DoNotRetryIOException(e));
+    } catch (IOException e) {
+      throw new ServiceException(e);
+    }
+  }
+
+  @Override
+  public CloneSnapshotResponse cloneSnapshot(RpcController controller, CloneSnapshotRequest request)
+    throws ServiceException {
+    try {
+      long procId = server.cloneSnapshot(request.getSnapshotName(),
+        ProtobufUtil.toTableDescriptor(request.getTableSchema()), request.getNonceGroup(),
+        request.getNonce(), request.getRestoreACL());
+      return CloneSnapshotResponse.newBuilder().setProcId(procId).build();
+    } catch (IllegalArgumentException e) {
+      throw new ServiceException(new DoNotRetryIOException(e));
     } catch (IOException e) {
       throw new ServiceException(e);
     }

@@ -1698,6 +1698,69 @@ public interface Admin extends Abortable, Closeable {
     throws IOException, RestoreSnapshotException;
 
   /**
+   * Returns the table descriptor recorded in a completed snapshot, even if the source table has
+   * since been altered or deleted.
+   * @param snapshotName name of the snapshot
+   */
+  TableDescriptor getSnapshotTableDescriptor(String snapshotName) throws IOException;
+
+  /**
+   * Clone a snapshot into a new table. The supplied descriptor takes effect before regions open. At
+   * least one column family name must match the snapshot. Omitted families are skipped and new
+   * families start empty. Matching MOB families must keep MOB enabled. Snapshot ACLs are not
+   * restored.
+   *
+   * <pre>
+   * TableDescriptor source = admin.getSnapshotTableDescriptor(snapshotName);
+   * TableDescriptor target =
+   *   TableDescriptorBuilder.newBuilder(targetName, source).setCompactionEnabled(false).build();
+   * admin.cloneSnapshot(snapshotName, target);
+   * </pre>
+   *
+   * @param snapshotName name of the snapshot to clone
+   * @param descriptor   name and schema of the new table
+   * @throws TableExistsException     if the target table already exists
+   * @throws RestoreSnapshotException if no column family names match or the descriptor disables MOB
+   *                                  on a matching family
+   */
+  default void cloneSnapshot(String snapshotName, TableDescriptor descriptor) throws IOException {
+    cloneSnapshot(snapshotName, descriptor, false);
+  }
+
+  /**
+   * Like {@link #cloneSnapshot(String, TableDescriptor)}, with optional snapshot ACL restoration.
+   * Table permissions apply to all families, including new ones. Family and qualifier permissions
+   * are restored only for families present in both the snapshot and the new table.
+   * @param snapshotName name of the snapshot to clone
+   * @param descriptor   name and schema of the new table
+   * @param restoreAcl   whether to restore permissions recorded in the snapshot
+   * @throws TableExistsException     if the target table already exists
+   * @throws RestoreSnapshotException if no column family names match or the descriptor disables MOB
+   *                                  on a matching family
+   */
+  default void cloneSnapshot(String snapshotName, TableDescriptor descriptor, boolean restoreAcl)
+    throws IOException {
+    get(cloneSnapshotAsync(snapshotName, descriptor, restoreAcl), getSyncWaitTimeout(),
+      TimeUnit.MILLISECONDS);
+  }
+
+  /**
+   * Asynchronous version of {@link #cloneSnapshot(String, TableDescriptor)}.
+   * @return a future that completes when the new table is available
+   */
+  default Future<Void> cloneSnapshotAsync(String snapshotName, TableDescriptor descriptor)
+    throws IOException {
+    return cloneSnapshotAsync(snapshotName, descriptor, false);
+  }
+
+  /**
+   * Asynchronous version of {@link #cloneSnapshot(String, TableDescriptor, boolean)}.
+   * @return a future that completes when the clone operation finishes
+   */
+  Future<Void> cloneSnapshotAsync(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) throws IOException;
+
+  /**
    * Create a new table by cloning the snapshot content.
    * @param snapshotName name of the snapshot to be cloned
    * @param tableName    name of the table where the snapshot will be restored

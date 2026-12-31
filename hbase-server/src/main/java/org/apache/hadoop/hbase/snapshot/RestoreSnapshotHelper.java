@@ -655,24 +655,22 @@ public class RestoreSnapshotHelper {
     final Path parentDir =
       isMobRegion ? MobUtils.getMobTableDir(rootDir, tableDesc.getTableName()) : tableDir;
     for (SnapshotRegionManifest.FamilyFiles familyFiles : manifest.getFamilyFilesList()) {
+      // A custom clone descriptor can omit families present in the snapshot.
+      ColumnFamilyDescriptor family =
+        tableDesc.getColumnFamily(familyFiles.getFamilyName().toByteArray());
+      if (family == null) {
+        continue;
+      }
       Path familyDir = new Path(regionDir, familyFiles.getFamilyName().toStringUtf8());
       List<StoreFileInfo> clonedFiles = new ArrayList<>();
       HRegionFileSystem regionFS = fs.exists(regionDir)
         ? HRegionFileSystem.openRegionFromFileSystem(conf, fs, parentDir, newRegionInfo, false)
         : HRegionFileSystem.createRegionOnFileSystem(conf, fs, parentDir, newRegionInfo);
 
-      Configuration sftConf = StoreUtils.createStoreConfiguration(conf, tableDesc,
-        tableDesc.getColumnFamily(familyFiles.getFamilyName().toByteArray()));
-      StoreFileTracker tracker =
-        StoreFileTrackerFactory
-          .create(sftConf, true,
-            StoreContext.getBuilder()
-              .withFamilyStoreDirectoryPath(
-                new Path(regionDir, familyFiles.getFamilyName().toStringUtf8()))
-              .withRegionFileSystem(regionFS)
-              .withColumnFamilyDescriptor(
-                ColumnFamilyDescriptorBuilder.of(familyFiles.getFamilyName().toByteArray()))
-              .build());
+      Configuration sftConf = StoreUtils.createStoreConfiguration(conf, tableDesc, family);
+      StoreFileTracker tracker = StoreFileTrackerFactory.create(sftConf, true,
+        StoreContext.getBuilder().withFamilyStoreDirectoryPath(familyDir)
+          .withRegionFileSystem(regionFS).withColumnFamilyDescriptor(family).build());
       tracker.load();
       for (SnapshotRegionManifest.StoreFile storeFile : familyFiles.getStoreFilesList()) {
         LOG.info("Adding HFileLink " + storeFile.getName() + " from cloned region " + "in snapshot "

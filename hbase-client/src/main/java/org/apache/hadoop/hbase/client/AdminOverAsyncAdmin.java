@@ -707,6 +707,17 @@ class AdminOverAsyncAdmin implements Admin {
   }
 
   @Override
+  public TableDescriptor getSnapshotTableDescriptor(String snapshotName) throws IOException {
+    return get(admin.getSnapshotTableDescriptor(snapshotName));
+  }
+
+  @Override
+  public Future<Void> cloneSnapshotAsync(String snapshotName, TableDescriptor descriptor,
+    boolean restoreAcl) throws IOException {
+    return admin.cloneSnapshot(snapshotName, descriptor, restoreAcl);
+  }
+
+  @Override
   public Future<Void> cloneSnapshotAsync(String snapshotName, TableName tableName,
     boolean restoreAcl, String customSFT)
     throws IOException, TableExistsException, RestoreSnapshotException {
