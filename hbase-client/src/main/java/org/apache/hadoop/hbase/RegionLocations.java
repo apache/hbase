@@ -212,11 +212,13 @@ public class RegionLocations implements Iterable<HRegionLocation> {
   public RegionLocations mergeLocations(RegionLocations other) {
     assert other != null;
 
-    HRegionLocation[] newLocations = null;
-
     // Use the length from other, since it is coming from meta. Otherwise,
     // in case of region replication going down, we might have a leak here.
     int max = other.locations.length;
+    if (max == 0) {
+      return this;
+    }
+    HRegionLocation[] newLocations = max == locations.length ? null : Arrays.copyOf(locations, max);
 
     RegionInfo regionInfo = null;
     for (int i = 0; i < max; i++) {
@@ -232,8 +234,7 @@ public class RegionLocations implements Iterable<HRegionLocation> {
 
       if (selectedLoc != thisLoc) {
         if (newLocations == null) {
-          newLocations = new HRegionLocation[max];
-          System.arraycopy(locations, 0, newLocations, 0, i);
+          newLocations = Arrays.copyOf(locations, max);
         }
       }
       if (newLocations != null) {
