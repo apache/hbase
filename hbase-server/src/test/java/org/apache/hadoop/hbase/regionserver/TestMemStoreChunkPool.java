@@ -21,13 +21,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.hadoop.conf.Configuration;
@@ -36,6 +41,7 @@ import org.apache.hadoop.hbase.KeyValue;
 import org.apache.hadoop.hbase.exceptions.UnexpectedStateException;
 import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
 import org.apache.hadoop.hbase.regionserver.ChunkCreator.ChunkType;
+import org.apache.hadoop.hbase.regionserver.HeapMemoryManager.HeapMemoryTuneObserver;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -419,5 +425,101 @@ public class TestMemStoreChunkPool {
       ChunkCreator.getInstance().getJumboChunk(ChunkCreator.getInstance().getChunkSize() + 10);
     assertTrue(jumboChunk.isJumbo());
     assertTrue(!jumboChunk.isFromPool());
+  }
+
+  private static final int TUNED_CHUNK_SIZE = 1024;
+
+  /** Creates a creator with room for 100 pooled chunks, and returns the observer that tunes it. */
+  private HeapMemoryTuneObserver tunedPool(AtomicReference<ChunkCreator> creator) {
+    AtomicReference<HeapMemoryTuneObserver> observer = new AtomicReference<>();
+    HeapMemoryManager manager = mock(HeapMemoryManager.class);
+    doAnswer(i -> {
+      observer.set(i.getArgument(0));
+      return null;
+    }).when(manager).registerTuneObserver(any());
+    creator
+      .set(new ChunkCreator(TUNED_CHUNK_SIZE, false, 100 * TUNED_CHUNK_SIZE, 1, 0, manager, 0));
+    assertEquals(100, creator.get().getMaxCount());
+    return observer.get();
+  }
+
+  private static Set<Integer> takeChunks(ChunkCreator creator, int count) {
+    Set<Integer> ids = new HashSet<>();
+    for (int i = 0; i < count; i++) {
+      Chunk chunk = creator.getChunk();
+      assertTrue(chunk.isFromPool());
+      ids.add(chunk.getId());
+    }
+    return ids;
+  }
+
+  @Test
+  public void testShrinkingPoolReleasesFreeChunks() {
+    AtomicReference<ChunkCreator> ref = new AtomicReference<>();
+    HeapMemoryTuneObserver observer = tunedPool(ref);
+    ChunkCreator creator = ref.get();
+    creator.putbackChunks(takeChunks(creator, 100));
+
+    observer.onHeapMemoryTune(30 * TUNED_CHUNK_SIZE, 0);
+    assertEquals(30, creator.getPoolSize());
+    // A chunk that is still mapped can not be garbage collected
+    assertEquals(30, creator.numberOfMappedChunks());
+
+    // The pool can fill up again
+    observer.onHeapMemoryTune(100 * TUNED_CHUNK_SIZE, 0);
+    creator.putbackChunks(takeChunks(creator, 100));
+    assertEquals(100, creator.getPoolSize());
+  }
+
+  /** Chunks in use count, too. Usually the limit goes down to just above the usage. */
+  @Test
+  public void testShrinkingPoolCountsChunksInUse() {
+    AtomicReference<ChunkCreator> ref = new AtomicReference<>();
+    HeapMemoryTuneObserver observer = tunedPool(ref);
+    ChunkCreator creator = ref.get();
+    Set<Integer> used = takeChunks(creator, 65);
+    creator.putbackChunks(takeChunks(creator, 35));
+    assertEquals(100, creator.numberOfMappedChunks());
+
+    observer.onHeapMemoryTune(70 * TUNED_CHUNK_SIZE, 0);
+    assertEquals(5, creator.getPoolSize());
+    assertEquals(70, creator.numberOfMappedChunks());
+
+    // All of them fit into the pool when they come back
+    creator.putbackChunks(used);
+    assertEquals(70, creator.getPoolSize());
+    assertEquals(70, creator.numberOfMappedChunks());
+  }
+
+  @Test
+  public void testChunksComingBackAreDroppedWhileTooManyAreInUse() {
+    AtomicReference<ChunkCreator> ref = new AtomicReference<>();
+    HeapMemoryTuneObserver observer = tunedPool(ref);
+    ChunkCreator creator = ref.get();
+    Set<Integer> first = takeChunks(creator, 50);
+    takeChunks(creator, 50);
+
+    observer.onHeapMemoryTune(30 * TUNED_CHUNK_SIZE, 0);
+    creator.putbackChunks(first);
+    assertEquals(0, creator.getPoolSize());
+    assertEquals(50, creator.numberOfMappedChunks());
+  }
+
+  @Test
+  public void testShrinkingPoolReleasesUsedChunksWhenTheyComeBack() {
+    AtomicReference<ChunkCreator> ref = new AtomicReference<>();
+    HeapMemoryTuneObserver observer = tunedPool(ref);
+    ChunkCreator creator = ref.get();
+    Set<Integer> used = takeChunks(creator, 100);
+
+    observer.onHeapMemoryTune(30 * TUNED_CHUNK_SIZE, 0);
+    assertEquals(100, creator.numberOfMappedChunks());
+    creator.putbackChunks(used);
+    assertEquals(30, creator.getPoolSize());
+    assertEquals(30, creator.numberOfMappedChunks());
+
+    observer.onHeapMemoryTune(100 * TUNED_CHUNK_SIZE, 0);
+    creator.putbackChunks(takeChunks(creator, 100));
+    assertEquals(100, creator.getPoolSize());
   }
 }
