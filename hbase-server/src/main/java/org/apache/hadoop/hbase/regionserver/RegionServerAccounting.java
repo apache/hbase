@@ -40,12 +40,13 @@ public class RegionServerAccounting {
   // memstore off-heap size.
   private final LongAdder globalMemStoreOffHeapSize = new LongAdder();
 
-  private long globalMemStoreLimit;
+  // The limits are changed by the HeapMemoryManager chore and read by the RPC handlers
+  private volatile long globalMemStoreLimit;
   private final float globalMemStoreLimitLowMarkPercent;
-  private long globalMemStoreLimitLowMark;
+  private volatile long globalMemStoreLimitLowMark;
   private final MemoryType memType;
-  private long globalOnHeapMemstoreLimit;
-  private long globalOnHeapMemstoreLimitLowMark;
+  private volatile long globalOnHeapMemstoreLimit;
+  private volatile long globalOnHeapMemstoreLimitLowMark;
 
   // encoded region name -> Pair -> read count as first, write count as second.
   // when region close and target rs is the current server, we will put an entry,
@@ -91,17 +92,26 @@ public class RegionServerAccounting {
     return this.globalOnHeapMemstoreLimit;
   }
 
+  long getGlobalOnHeapMemStoreLimitLowMark() {
+    return this.globalOnHeapMemstoreLimitLowMark;
+  }
+
   // Called by the tuners.
   void setGlobalMemStoreLimits(long newGlobalMemstoreLimit) {
+    setGlobalMemStoreLimitAndLowMark(newGlobalMemstoreLimit,
+      (long) (newGlobalMemstoreLimit * this.globalMemStoreLimitLowMarkPercent));
+  }
+
+  /**
+   * Sets the on heap limit and its low mark. The limit of an off heap memstore does not change.
+   */
+  void setGlobalMemStoreLimitAndLowMark(long limit, long lowMark) {
     if (this.memType == MemoryType.HEAP) {
-      this.globalMemStoreLimit = newGlobalMemstoreLimit;
-      this.globalMemStoreLimitLowMark =
-        (long) (this.globalMemStoreLimit * this.globalMemStoreLimitLowMarkPercent);
-    } else {
-      this.globalOnHeapMemstoreLimit = newGlobalMemstoreLimit;
-      this.globalOnHeapMemstoreLimitLowMark =
-        (long) (this.globalOnHeapMemstoreLimit * this.globalMemStoreLimitLowMarkPercent);
+      this.globalMemStoreLimit = limit;
+      this.globalMemStoreLimitLowMark = lowMark;
     }
+    this.globalOnHeapMemstoreLimit = limit;
+    this.globalOnHeapMemstoreLimitLowMark = lowMark;
   }
 
   boolean isOffheap() {
@@ -110,10 +120,6 @@ public class RegionServerAccounting {
 
   long getGlobalMemStoreLimitLowMark() {
     return this.globalMemStoreLimitLowMark;
-  }
-
-  float getGlobalMemStoreLimitLowMarkPercent() {
-    return this.globalMemStoreLimitLowMarkPercent;
   }
 
   /** Returns the global Memstore data size in the RegionServer */

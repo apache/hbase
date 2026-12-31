@@ -87,6 +87,67 @@ public class MemorySizeUtil {
   }
 
   /**
+   * Checks the memstore and block cache sizes more strictly than at startup, where some values out
+   * of range are replaced by the defaults. A running server should keep its sizes instead.
+   * @throws RuntimeException if a size is not valid
+   */
+  public static void validateOnlineHeapMemoryChange(Configuration conf) {
+    MemoryUsage usage = safeGetHeapMemoryUsage();
+    long memStoreSizeInBytes = getMemstoreSizeInBytes(conf);
+    if (memStoreSizeInBytes > 0 && usage != null) {
+      checkFraction(MEMSTORE_MEMORY_SIZE_KEY, (float) memStoreSizeInBytes / usage.getMax(),
+        MEMSTORE_HEAP_MAX_FRACTION);
+    } else {
+      checkFraction(MEMSTORE_SIZE_KEY, conf.getFloat(MEMSTORE_SIZE_KEY,
+        conf.getFloat(MEMSTORE_SIZE_OLD_KEY, DEFAULT_MEMSTORE_SIZE)), MEMSTORE_HEAP_MAX_FRACTION);
+    }
+    checkFraction(MEMSTORE_SIZE_LOWER_LIMIT_KEY,
+      conf.getFloat(MEMSTORE_SIZE_LOWER_LIMIT_KEY, DEFAULT_MEMSTORE_SIZE_LOWER_LIMIT), 1.0f);
+    checkFraction(getBlockCacheSizeInBytes(conf) > 0
+      ? HConstants.HFILE_BLOCK_CACHE_MEMORY_SIZE_KEY
+      : HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, getBlockCacheHeapPercent(conf), 1.0f);
+    if (getOnHeapCacheSize(conf) <= 0) {
+      throw new IllegalArgumentException("The block cache can not be disabled online");
+    }
+    validateRegionServerHeapMemoryAllocation(conf);
+  }
+
+  /**
+   * Checks that the memstore and block cache sizes can be parsed.
+   * @throws IllegalArgumentException if not. Unlike the methods that read them, it names the key.
+   */
+  public static void checkHeapMemorySizesParsable(Configuration conf) {
+    for (String key : new String[] { MEMSTORE_SIZE_KEY, MEMSTORE_SIZE_OLD_KEY,
+      MEMSTORE_SIZE_LOWER_LIMIT_KEY, MEMSTORE_SIZE_LOWER_LIMIT_OLD_KEY,
+      HConstants.HFILE_BLOCK_CACHE_SIZE_KEY }) {
+      checkParsable(conf, key, () -> conf.getFloat(key, 0));
+    }
+    checkParsable(conf, MEMSTORE_MEMORY_SIZE_KEY, () -> getMemstoreSizeInBytes(conf));
+    checkParsable(conf, HConstants.HFILE_BLOCK_CACHE_MEMORY_SIZE_KEY,
+      () -> getBlockCacheSizeInBytes(conf));
+  }
+
+  /**
+   * @param read reads the value of the key, and throws an exception if it can not be parsed
+   */
+  public static void checkParsable(Configuration conf, String key, Runnable read) {
+    try {
+      read.run();
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException("Can not parse the value of " + key + ": " + conf.get(key),
+        e);
+    }
+  }
+
+  private static void checkFraction(String key, float fraction, float max) {
+    // Negated so that NaN is rejected too
+    if (!(fraction > 0 && fraction <= max)) {
+      throw new IllegalArgumentException(
+        key + " gives a fraction of " + fraction + ", which is not in the range (0, " + max + "]");
+    }
+  }
+
+  /**
    * Validates that heap allocations for MemStore and block cache do not exceed the allowed limit,
    * ensuring enough free heap remains for other RegionServer tasks.
    * @param conf the configuration to validate

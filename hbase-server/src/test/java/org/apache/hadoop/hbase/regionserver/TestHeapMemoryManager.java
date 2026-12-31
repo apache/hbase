@@ -24,8 +24,13 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.hbase.ChoreService;
@@ -33,6 +38,7 @@ import org.apache.hadoop.hbase.CoordinatedStateManager;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseTestingUtility;
 import org.apache.hadoop.hbase.HConstants;
+import org.apache.hadoop.hbase.ScheduledChore;
 import org.apache.hadoop.hbase.Server;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.Waiter;
@@ -49,9 +55,15 @@ import org.apache.hadoop.hbase.regionserver.HeapMemoryManager.TunerContext;
 import org.apache.hadoop.hbase.regionserver.HeapMemoryManager.TunerResult;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.testclassification.RegionServerTests;
+import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
+import org.apache.hadoop.hbase.util.ManualEnvironmentEdge;
 import org.apache.hadoop.hbase.zookeeper.ZKWatcher;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import org.apache.hbase.thirdparty.com.google.common.util.concurrent.Uninterruptibles;
 
 @Tag(RegionServerTests.TAG)
 @Tag(MediumTests.TAG)
@@ -597,6 +609,401 @@ public class TestHeapMemoryManager {
     assertEquals(oldBlockCacheSize, blockCache.maxSize);
   }
 
+  /** A manager whose tuner is off, started with 40% block cache and 40% memstore. */
+  private final class OnlineResizeFixture {
+    final Configuration conf = HBaseConfiguration.create();
+    final BlockCacheStub blockCache = new BlockCacheStub(heap(0.4f));
+    final MemstoreFlusherStub flusher = new MemstoreFlusherStub(heap(0.4f));
+    final RegionServerAccountingStub accounting;
+    final HeapMemoryManager manager;
+
+    OnlineResizeFixture() {
+      this(HeapMemoryManager.HBASE_RS_HEAP_MEMORY_TUNER_DEFAULT_PERIOD);
+    }
+
+    OnlineResizeFixture(int chorePeriod) {
+      conf.setInt(HeapMemoryManager.HBASE_RS_HEAP_MEMORY_TUNER_PERIOD, chorePeriod);
+      conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.4f);
+      conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.4f);
+      flusher.memstoreLowMark = lowMark(0.4f);
+      accounting = new RegionServerAccountingStub(conf);
+      manager = new HeapMemoryManager(blockCache, flusher, new RegionServerStub(conf), accounting);
+    }
+
+    boolean reload() {
+      manager.onConfigurationChange(conf);
+      return manager.applyTargetSizes();
+    }
+
+    void assertSizes(float blockCachePercent, float limitPercent, float lowMarkPercent) {
+      assertEquals(heap(blockCachePercent), blockCache.maxSize, "block cache");
+      assertEquals(heap(limitPercent), flusher.memstoreSize, "memstore limit");
+      assertEquals(lowMark(lowMarkPercent), flusher.memstoreLowMark, "memstore low mark");
+    }
+  }
+
+  private long heap(float percent) {
+    return (long) (maxHeapSize * percent);
+  }
+
+  private long lowMark(float limitPercent) {
+    return (long) (heap(limitPercent) * MemorySizeUtil.DEFAULT_MEMSTORE_SIZE_LOWER_LIMIT);
+  }
+
+  @Test
+  public void testOnlineShrinkOfBlockCache() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.2f);
+    assertFalse(f.reload());
+    f.assertSizes(0.2f, 0.4f, 0.4f);
+  }
+
+  @Test
+  public void testOnlineShrinkOfMemStoreKeepsLimitUntilUsageDrops() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    long midpoint = lowMark(0.2f) + (heap(0.2f) - lowMark(0.2f)) / 2;
+    f.accounting.setTestMemstoreSize(heap(0.35f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+
+    // Only the low mark moves, so flushes start but updates are not blocked
+    assertTrue(f.reload());
+    f.assertSizes(0.4f, 0.4f, 0.2f);
+
+    f.accounting.setTestMemstoreSize(midpoint);
+    assertTrue(f.manager.applyTargetSizes());
+    f.assertSizes(0.4f, 0.4f, 0.2f);
+
+    f.accounting.setTestMemstoreSize(midpoint - 1);
+    assertFalse(f.manager.applyTargetSizes());
+    f.assertSizes(0.4f, 0.2f, 0.2f);
+  }
+
+  @Test
+  public void testOnlineGrowOfMemStore() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    // Usage does not matter when the limit goes up
+    f.accounting.setTestMemstoreSize(heap(0.39f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.41f);
+    f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.3f);
+    assertFalse(f.reload());
+    f.assertSizes(0.3f, 0.41f, 0.41f);
+  }
+
+  @Test
+  public void testOnlineGrowOfBlockCacheWaitsForMemStoreShrink() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    f.accounting.setTestMemstoreSize(heap(0.35f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+    f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.6f);
+    // The observers release pooled chunks, which has to come before the block cache grows, too
+    AtomicLong blockCacheSizeAtTune = new AtomicLong();
+    f.manager.registerTuneObserver(
+      (memstoreSize, blockCacheSize) -> blockCacheSizeAtTune.set(f.blockCache.maxSize));
+    assertTrue(f.reload());
+    f.assertSizes(0.4f, 0.4f, 0.2f);
+
+    f.accounting.setTestMemstoreSize(0);
+    assertFalse(f.manager.applyTargetSizes());
+    f.assertSizes(0.6f, 0.2f, 0.2f);
+    assertEquals(heap(0.4f), blockCacheSizeAtTune.get());
+  }
+
+  @Test
+  public void testOnlineShrinkOfMemStoreCanBeCancelled() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    f.accounting.setTestMemstoreSize(heap(0.35f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+    assertTrue(f.reload());
+
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.4f);
+    assertFalse(f.reload());
+    f.assertSizes(0.4f, 0.4f, 0.4f);
+  }
+
+  @Test
+  public void testOnlineShrinkOfMemStoreGivesUpWhenUsageDoesNotDrop() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ManualEnvironmentEdge clock = new ManualEnvironmentEdge();
+    clock.setValue(1);
+    EnvironmentEdgeManager.injectEdge(clock);
+    try {
+      f.accounting.setTestMemstoreSize(heap(0.35f));
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+      f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.6f);
+      assertTrue(f.reload());
+      clock.incValue(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT - 1);
+      assertTrue(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.2f);
+
+      // Flushes must not be forced forever. The block cache must not grow either.
+      clock.incValue(1);
+      assertFalse(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.4f);
+      f.accounting.setTestMemstoreSize(0);
+      assertFalse(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.4f);
+
+      // Loading the same configuration again is a new attempt
+      assertFalse(f.reload());
+      f.assertSizes(0.6f, 0.2f, 0.2f);
+    } finally {
+      EnvironmentEdgeManager.reset();
+    }
+  }
+
+  @Test
+  public void testTimeoutOfOnlineShrinkOfMemStoreIsConfigurable() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ManualEnvironmentEdge clock = new ManualEnvironmentEdge();
+    clock.setValue(1);
+    EnvironmentEdgeManager.injectEdge(clock);
+    try {
+      f.accounting.setTestMemstoreSize(heap(0.35f));
+      // Can be changed online together with the size
+      f.conf.setLong(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_KEY, 1000);
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+      assertTrue(f.reload());
+      clock.incValue(999);
+      assertTrue(f.manager.applyTargetSizes());
+      clock.incValue(1);
+      assertFalse(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.4f);
+
+      // No timeout
+      f.conf.setLong(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_KEY, 0);
+      assertTrue(f.reload());
+      clock.incValue(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT * 100);
+      assertTrue(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.2f);
+    } finally {
+      EnvironmentEdgeManager.reset();
+    }
+  }
+
+  @Test
+  public void testTimeoutCanBeRaisedOnlineDuringAShrink() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ManualEnvironmentEdge clock = new ManualEnvironmentEdge();
+    clock.setValue(1);
+    EnvironmentEdgeManager.injectEdge(clock);
+    try {
+      f.accounting.setTestMemstoreSize(heap(0.35f));
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+      assertTrue(f.reload());
+      f.conf.setLong(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_KEY,
+        HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT * 2);
+      assertTrue(f.reload());
+      clock.incValue(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT);
+      assertTrue(f.manager.applyTargetSizes());
+    } finally {
+      EnvironmentEdgeManager.reset();
+    }
+  }
+
+  @Test
+  public void testNewOnlineShrinkOfMemStoreRestartsTheTimeout() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ManualEnvironmentEdge clock = new ManualEnvironmentEdge();
+    clock.setValue(1);
+    EnvironmentEdgeManager.injectEdge(clock);
+    try {
+      f.accounting.setTestMemstoreSize(heap(0.35f));
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+      assertTrue(f.reload());
+      clock.incValue(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT - 1);
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.3f);
+      assertTrue(f.reload());
+      clock.incValue(HeapMemoryManager.MEMSTORE_SHRINK_TIMEOUT_DEFAULT - 1);
+      assertTrue(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.3f);
+
+      // Back to the low mark from before the first attempt, not to the one of the first attempt
+      clock.incValue(1);
+      assertFalse(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.4f);
+    } finally {
+      EnvironmentEdgeManager.reset();
+    }
+  }
+
+  @Test
+  public void testOnlineChangeOfMemStoreLowerLimit() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    f.accounting.setTestMemstoreSize(heap(0.39f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_LOWER_LIMIT_KEY, 0.5f);
+    assertFalse(f.reload());
+    assertEquals(heap(0.4f), f.flusher.memstoreSize);
+    assertEquals((long) (heap(0.4f) * 0.5f), f.flusher.memstoreLowMark);
+  }
+
+  @Test
+  public void testOnlineChangeWithSizesInBytes() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    // As at startup, sizes in bytes win over percentages
+    long blockCacheSize = heap(0.1f);
+    long memstoreSize = heap(0.15f);
+    f.conf.setLong(HConstants.HFILE_BLOCK_CACHE_MEMORY_SIZE_KEY, blockCacheSize);
+    f.conf.setLong(MemorySizeUtil.MEMSTORE_MEMORY_SIZE_KEY, memstoreSize);
+    assertFalse(f.reload());
+    assertEquals(blockCacheSize, f.blockCache.maxSize);
+    assertEquals(MemorySizeUtil.getOnheapGlobalMemStoreSize(f.conf), f.flusher.memstoreSize);
+    assertEquals(memstoreSize, f.flusher.memstoreSize, maxHeapSize * 0.001);
+  }
+
+  @ParameterizedTest
+  @CsvSource({ "hbase.regionserver.global.memstore.size, 8",
+    "hbase.regionserver.global.memstore.size, 0", "hbase.regionserver.global.memstore.size, -0.1",
+    "hbase.regionserver.global.memstore.size, NaN", "hbase.regionserver.global.memstore.size, abc",
+    "hbase.regionserver.global.memstore.memory.size, 9000000000000000",
+    "hbase.regionserver.global.memstore.size.lower.limit, 1.5",
+    "hbase.regionserver.global.memstore.size.lower.limit, 0",
+    "hbase.regionserver.global.memstore.lowerLimit, 0",
+    "hbase.regionserver.global.memstore.lowerLimit, -0.1",
+    "hbase.regionserver.global.memstore.lowerLimit, NaN", "hfile.block.cache.size, 1.5",
+    "hfile.block.cache.size, 0",
+    // small enough to be taken as disabled
+    "hfile.block.cache.size, 0.00005", "hfile.block.cache.size, -0.1",
+    "hfile.block.cache.size, NaN", "hbase.regionserver.heapmemory.memstore.shrink.timeout, abc",
+    // valid alone, but too much together with the 40% memstore
+    "hfile.block.cache.size, 0.5" })
+  public void testInvalidOnlineChangeIsIgnored(String key, String value) {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    // A valid change in the same reload must not be applied either
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.39f);
+    f.conf.set(key, value);
+    assertFalse(f.reload());
+    f.assertSizes(0.4f, 0.4f, 0.4f);
+
+    // The next valid reload is applied
+    f.conf.unset(key);
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.3f);
+    f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.3f);
+    assertFalse(f.reload());
+    f.assertSizes(0.3f, 0.3f, 0.3f);
+  }
+
+  @Test
+  public void testUnrelatedOnlineChangeDoesNotTouchSizes() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    f.blockCache.maxSize = 1;
+    f.flusher.memstoreSize = 2;
+    f.flusher.memstoreLowMark = 3;
+    f.conf.setInt("hbase.regionserver.thread.compaction.small", 7);
+    assertFalse(f.reload());
+    assertEquals(1, f.blockCache.maxSize);
+    assertEquals(2, f.flusher.memstoreSize);
+    assertEquals(3, f.flusher.memstoreLowMark);
+  }
+
+  @Test
+  public void testOnlineChangeIsIgnoredWhenTunerIsOn() {
+    Configuration conf = HBaseConfiguration.create();
+    conf.setFloat(HeapMemoryManager.MEMSTORE_SIZE_MAX_RANGE_KEY, 0.7f);
+    conf.setFloat(HeapMemoryManager.MEMSTORE_SIZE_MIN_RANGE_KEY, 0.1f);
+    conf.setFloat(HeapMemoryManager.BLOCK_CACHE_SIZE_MAX_RANGE_KEY, 0.7f);
+    conf.setFloat(HeapMemoryManager.BLOCK_CACHE_SIZE_MIN_RANGE_KEY, 0.1f);
+    BlockCacheStub blockCache = new BlockCacheStub(heap(0.4f));
+    MemstoreFlusherStub flusher = new MemstoreFlusherStub(heap(0.4f));
+    HeapMemoryManager manager = new HeapMemoryManager(blockCache, flusher,
+      new RegionServerStub(conf), new RegionServerAccountingStub(conf));
+    assertTrue(manager.isTunerOn());
+    conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.2f);
+    conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+    manager.onConfigurationChange(conf);
+    assertFalse(manager.applyTargetSizes());
+    assertEquals(heap(0.4f), blockCache.maxSize);
+    assertEquals(heap(0.4f), flusher.memstoreSize);
+  }
+
+  /** The first run of a chore is special. It must not swallow a change that came before it. */
+  @Test
+  public void testOnlineChangeBeforeFirstRunOfChore() throws Exception {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ChoreService choreService = new ChoreService("TEST_SERVER_NAME");
+    CountDownLatch blockerRuns = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    try {
+      // Occupy the only thread of the service
+      choreService
+        .scheduleChore(new ScheduledChore("blocker", new RegionServerStub(f.conf), 60000) {
+          @Override
+          protected boolean initialChore() {
+            blockerRuns.countDown();
+            Uninterruptibles.awaitUninterruptibly(release);
+            return true;
+          }
+
+          @Override
+          protected void chore() {
+          }
+        });
+      blockerRuns.await();
+      f.manager.start(choreService);
+      f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.2f);
+      f.manager.onConfigurationChange(f.conf);
+      release.countDown();
+      UTIL.waitFor(10000, () -> f.blockCache.maxSize == heap(0.2f));
+    } finally {
+      release.countDown();
+      choreService.shutdown();
+    }
+  }
+
+  /** Without the chore nothing would apply the change, so it must not be taken over silently. */
+  @Test
+  public void testOnlineChangeIsIgnoredWhenChoreIsDisabled() {
+    OnlineResizeFixture f = new OnlineResizeFixture(0);
+    ChoreService choreService = new ChoreService("TEST_SERVER_NAME");
+    try {
+      f.manager.start(choreService);
+      f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.2f);
+      f.manager.onConfigurationChange(f.conf);
+      assertFalse(f.manager.applyTargetSizes());
+      f.assertSizes(0.4f, 0.4f, 0.4f);
+    } finally {
+      choreService.shutdown();
+    }
+  }
+
+  @Test
+  public void testTuneObserversSeeOnlineChange() {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    List<Long> seen = new ArrayList<>();
+    f.manager.registerTuneObserver((memstoreSize, blockCacheSize) -> {
+      seen.add(memstoreSize);
+      seen.add(blockCacheSize);
+    });
+    f.accounting.setTestMemstoreSize(heap(0.35f));
+    f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+    f.conf.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.3f);
+    assertTrue(f.reload());
+    // The memstore limit has not changed yet, so chunks must not be dropped from the pool
+    assertEquals(Collections.emptyList(), seen);
+    f.accounting.setTestMemstoreSize(0);
+    assertFalse(f.manager.applyTargetSizes());
+    assertEquals(Arrays.asList(heap(0.2f), heap(0.3f)), seen);
+  }
+
+  /** The chore picks up the change without waiting for its period, and retries until it is done. */
+  @Test
+  public void testChoreAppliesOnlineChange() throws Exception {
+    OnlineResizeFixture f = new OnlineResizeFixture();
+    ChoreService choreService = new ChoreService("TEST_SERVER_NAME");
+    try {
+      f.manager.start(choreService);
+      f.accounting.setTestMemstoreSize(heap(0.35f));
+      f.conf.setFloat(MemorySizeUtil.MEMSTORE_SIZE_KEY, 0.2f);
+      f.manager.onConfigurationChange(f.conf);
+      // Far below the default chore period of one minute
+      UTIL.waitFor(20000, () -> f.flusher.memstoreLowMark == lowMark(0.2f));
+      assertEquals(heap(0.4f), f.flusher.memstoreSize);
+      f.accounting.setTestMemstoreSize(0);
+      UTIL.waitFor(20000, () -> f.flusher.memstoreSize == heap(0.2f));
+    } finally {
+      choreService.shutdown();
+    }
+  }
+
   private void assertHeapSpace(float expectedHeapPercentage, long currentHeapSpace) {
     long expected = (long) (this.maxHeapSize * expectedHeapPercentage);
     assertEquals(expected, currentHeapSpace);
@@ -629,7 +1036,7 @@ public class TestHeapMemoryManager {
 
   private static class BlockCacheStub implements ResizableBlockCache {
     CacheStats stats = new CacheStats("test");
-    long maxSize = 0;
+    volatile long maxSize = 0;
     private long testBlockSize = 0;
 
     public BlockCacheStub(long size) {
@@ -731,7 +1138,9 @@ public class TestHeapMemoryManager {
 
   private static class MemstoreFlusherStub implements FlushRequester {
 
-    long memstoreSize;
+    volatile long memstoreSize;
+
+    volatile long memstoreLowMark;
 
     FlushRequestListener listener;
 
@@ -771,6 +1180,12 @@ public class TestHeapMemoryManager {
     @Override
     public void setGlobalMemStoreLimit(long globalMemStoreSize) {
       this.memstoreSize = globalMemStoreSize;
+    }
+
+    @Override
+    public void setGlobalMemStoreLimitAndLowMark(long limit, long lowMark) {
+      this.memstoreSize = limit;
+      this.memstoreLowMark = lowMark;
     }
   }
 
@@ -889,7 +1304,7 @@ public class TestHeapMemoryManager {
       this.offheap = offheap;
     }
 
-    private long testMemstoreSize = 0;
+    private volatile long testMemstoreSize = 0;
 
     @Override
     public long getGlobalMemStoreDataSize() {

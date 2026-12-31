@@ -59,6 +59,48 @@ public class TestRegionServerAccounting {
   }
 
   @Test
+  public void testLowMarkCanBeLoweredWithoutBlockingUpdates() {
+    RegionServerAccounting accounting = new RegionServerAccounting(conf);
+    long limit = accounting.getGlobalMemStoreLimit();
+    accounting.incGlobalMemStoreSize(new MemStoreSize(limit / 2, limit / 2, 0, 0));
+    assertEquals(FlushType.NORMAL, accounting.isAboveLowWaterMark());
+
+    accounting.setGlobalMemStoreLimitAndLowMark(limit, limit / 4);
+    assertEquals(FlushType.ABOVE_ONHEAP_LOWER_MARK, accounting.isAboveLowWaterMark());
+    assertEquals(FlushType.NORMAL, accounting.isAboveHighWaterMark());
+
+    accounting.setGlobalMemStoreLimitAndLowMark(limit / 3, limit / 4);
+    assertEquals(FlushType.ABOVE_ONHEAP_HIGHER_MARK, accounting.isAboveHighWaterMark());
+  }
+
+  @Test
+  public void testOnHeapLimitsFollowTheChange() {
+    RegionServerAccounting accounting = new RegionServerAccounting(conf);
+    accounting.setGlobalMemStoreLimitAndLowMark(1000, 700);
+    assertEquals(1000, accounting.getGlobalMemStoreLimit());
+    assertEquals(1000, accounting.getGlobalOnHeapMemStoreLimit());
+    assertEquals(700, accounting.getGlobalOnHeapMemStoreLimitLowMark());
+
+    // The way the tuner changes it
+    accounting.setGlobalMemStoreLimits(2000);
+    assertEquals(2000, accounting.getGlobalMemStoreLimit());
+    assertEquals(2000, accounting.getGlobalOnHeapMemStoreLimit());
+    assertEquals(1900, accounting.getGlobalOnHeapMemStoreLimitLowMark());
+  }
+
+  @Test
+  public void testOffHeapLimitDoesNotFollowTheChange() {
+    conf.setLong(MemorySizeUtil.OFFHEAP_MEMSTORE_SIZE_KEY, 1024L);
+    RegionServerAccounting accounting = new RegionServerAccounting(conf);
+    long lowMark = accounting.getGlobalMemStoreLimitLowMark();
+    accounting.setGlobalMemStoreLimitAndLowMark(1000, 700);
+    assertEquals(1024L * 1024 * 1024, accounting.getGlobalOffHeapMemStoreLimit());
+    assertEquals(lowMark, accounting.getGlobalMemStoreLimitLowMark());
+    assertEquals(1000, accounting.getGlobalOnHeapMemStoreLimit());
+    assertEquals(700, accounting.getGlobalOnHeapMemStoreLimitLowMark());
+  }
+
+  @Test
   public void testOffheapMemstoreHigherWaterMarkLimitsDueToDataSize() {
     // setting 1G as offheap data size
     conf.setLong(MemorySizeUtil.OFFHEAP_MEMSTORE_SIZE_KEY, (1L * 1024L));

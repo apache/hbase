@@ -259,6 +259,11 @@ class MetricsRegionServerWrapperImpl implements MetricsRegionServerWrapper {
   }
 
   @Override
+  public long getOnHeapMemStoreLowMark() {
+    return this.regionServer.getRegionServerAccounting().getGlobalOnHeapMemStoreLimitLowMark();
+  }
+
+  @Override
   public long getOffHeapMemStoreLimit() {
     return this.regionServer.getRegionServerAccounting().getGlobalOffHeapMemStoreLimit();
   }

@@ -63,4 +63,12 @@ public interface FlushRequester {
    * Sets the global memstore limit to a new size.
    */
   public void setGlobalMemStoreLimit(long globalMemStoreSize);
+
+  /**
+   * Sets the global memstore limit and its low mark separately. Flushes start above the low mark,
+   * updates are blocked above the limit.
+   * @param limit   the new limit in bytes
+   * @param lowMark the new low mark in bytes
+   */
+  void setGlobalMemStoreLimitAndLowMark(long limit, long lowMark);
 }

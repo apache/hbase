@@ -1775,6 +1775,7 @@ public class HRegionServer extends Thread
       this.hMemManager =
         new HeapMemoryManager(this.blockCache, this.cacheFlusher, this, regionServerAccounting);
       this.hMemManager.start(getChoreService());
+      configurationManager.registerObserver(this.hMemManager);
     }
   }
 
