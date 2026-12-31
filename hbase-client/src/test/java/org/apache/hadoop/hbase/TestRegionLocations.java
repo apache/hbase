@@ -362,4 +362,34 @@ public class TestRegionLocations {
     assertEquals(12, list.size());
     assertEquals(2, list.numNonNullElements());
   }
+
+  @Test
+  public void testReplaceLocations() {
+    // replace with nothing newer returns the same object
+    RegionLocations list1 = hrll(hrl(info0, sn0, 10), hrl(info1, sn1, 10), hrl(info2, sn2, 10));
+    assertTrue(list1 == list1.replaceLocations(hrll(hrl(info1, sn3, 9))));
+
+    // replace a middle entry, entries beyond the end of the argument list are kept
+    RegionLocations list2 = list1.replaceLocations(hrll(hrl(info1, sn3, 11)));
+    assertEquals(3, list2.size());
+    assertEquals(sn0, list2.getRegionLocation(0).getServerName());
+    assertEquals(sn3, list2.getRegionLocation(1).getServerName());
+    assertEquals(sn2, list2.getRegionLocation(2).getServerName());
+
+    // a merge of the same lists takes the size of the argument list
+    assertEquals(2, list1.mergeLocations(hrll(hrl(info1, sn3, 11))).size());
+
+    // replace with a longer list grows the result
+    list2 = hrll(hrl(info0, sn0, 10)).replaceLocations(hrll(hrl(info2, sn2, 10)));
+    assertEquals(3, list2.size());
+    assertEquals(sn0, list2.getRegionLocation(0).getServerName());
+    assertNull(list2.getRegionLocation(1));
+    assertEquals(sn2, list2.getRegionLocation(2).getServerName());
+
+    // entries which are not replicas of the same region as the argument list are removed
+    list2 = list1.replaceLocations(hrll(hrl(hri(11, 1), sn3, 11)));
+    assertNull(list2.getRegionLocation(0));
+    assertEquals(sn3, list2.getRegionLocation(1).getServerName());
+    assertNull(list2.getRegionLocation(2));
+  }
 }

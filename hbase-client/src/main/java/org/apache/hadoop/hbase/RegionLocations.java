@@ -208,15 +208,31 @@ public class RegionLocations implements Iterable<HRegionLocation> {
    * @param other the locations to merge with
    * @return an RegionLocations object with merged locations or the same object if nothing is merged
    */
-  @SuppressWarnings("ReferenceEquality")
   public RegionLocations mergeLocations(RegionLocations other) {
     assert other != null;
-
-    HRegionLocation[] newLocations = null;
-
     // Use the length from other, since it is coming from meta. Otherwise,
     // in case of region replication going down, we might have a leak here.
-    int max = other.locations.length;
+    return mergeLocations(other, other.locations.length);
+  }
+
+  /**
+   * Replaces the entries of this RegionLocations list with the entries of the given list assuming
+   * same range, keeping the most up to date version of each HRegionLocation according to seqNum in
+   * the same way as {@link #mergeLocations(RegionLocations)}. Unlike a merge, the given list is not
+   * taken as describing every replica of the region, so replicas of this list with a replica id
+   * beyond the end of the given list are kept.
+   * @param other the locations to replace with
+   * @return an RegionLocations object with the replaced locations or the same object if nothing is
+   *         replaced
+   */
+  public RegionLocations replaceLocations(RegionLocations other) {
+    assert other != null;
+    return mergeLocations(other, Math.max(locations.length, other.locations.length));
+  }
+
+  @SuppressWarnings("ReferenceEquality")
+  private RegionLocations mergeLocations(RegionLocations other, int max) {
+    HRegionLocation[] newLocations = null;
 
     RegionInfo regionInfo = null;
     for (int i = 0; i < max; i++) {
@@ -233,7 +249,7 @@ public class RegionLocations implements Iterable<HRegionLocation> {
       if (selectedLoc != thisLoc) {
         if (newLocations == null) {
           newLocations = new HRegionLocation[max];
-          System.arraycopy(locations, 0, newLocations, 0, i);
+          System.arraycopy(locations, 0, newLocations, 0, Math.min(i, locations.length));
         }
       }
       if (newLocations != null) {

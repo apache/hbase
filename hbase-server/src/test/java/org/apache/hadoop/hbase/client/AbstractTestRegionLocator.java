@@ -47,9 +47,8 @@ public abstract class AbstractTestRegionLocator {
   protected static TableName TABLE_NAME = TableName.valueOf("Locator");
 
   /**
-   * Single-replica companion table used only by tests that need to assert per-replica cache
-   * population without tripping over the multi-replica
-   * {@link AsyncNonMetaRegionLocator#addLocationToCache(HRegionLocation)} merge limitation.
+   * Single-replica companion table used to verify cache population when region replication is
+   * disabled.
    */
   protected static TableName TABLE_NAME_NO_REPLICA = TableName.valueOf("LocatorNoReplica");
 
@@ -241,11 +240,10 @@ public abstract class AbstractTestRegionLocator {
 
   @Test
   public void testGetRegionLocationsPopulatesCache() throws IOException {
-    // Use the single-replica companion table so the multi-replica
-    // addLocationToCache merge limitation does not interfere with this test.
     clearCache(TABLE_NAME_NO_REPLICA);
     List<HRegionLocation> page = getRegionLocationsPage(TABLE_NAME_NO_REPLICA, null, 3);
     assertEquals(3, page.size());
+    waitForCachedLocation(TABLE_NAME_NO_REPLICA, page.get(page.size() - 1));
     for (HRegionLocation loc : page) {
       byte[] startKey = loc.getRegion().getStartKey();
       RegionLocations cached = getCachedLocation(TABLE_NAME_NO_REPLICA, startKey);
@@ -256,6 +254,41 @@ public abstract class AbstractTestRegionLocator {
       assertEquals(loc.getServerName(), cachedLoc.getServerName(),
         "cached server differs from server returned by bulk API");
     }
+  }
+
+  @Test
+  public void testGetRegionLocationsPopulatesCacheForAllReplicas() throws IOException {
+    // Replica locations are cached individually as they are returned. Each insertion must preserve
+    // replicas already cached for the same region.
+    clearCache(TABLE_NAME);
+    List<HRegionLocation> page = getRegionLocationsPage(TABLE_NAME, null, 3);
+    assertEquals(3 * REGION_REPLICATION, page.size());
+    waitForCachedLocation(TABLE_NAME, page.get(page.size() - 1));
+    for (HRegionLocation loc : page) {
+      byte[] startKey = loc.getRegion().getStartKey();
+      int replicaId = loc.getRegion().getReplicaId();
+      RegionLocations cached = getCachedLocation(TABLE_NAME, startKey);
+      assertNotNull(cached, "metaCache miss for region starting at "
+        + Bytes.toStringBinary(startKey) + " — bulk API did not populate the cache");
+      HRegionLocation cachedLoc = cached.getRegionLocation(replicaId);
+      assertNotNull(cachedLoc, "metaCache had region but missing replica " + replicaId);
+      assertEquals(loc.getServerName(), cachedLoc.getServerName(),
+        "cached server differs from server returned by bulk API");
+    }
+  }
+
+  /**
+   * Waits until the given location appears in the cache. Because the locator populates the cache
+   * via a completion callback in page order, the callback may still be running when the caller
+   * receives the result. Waiting on the last location of a page ensures earlier entries are cached.
+   */
+  private void waitForCachedLocation(TableName tableName, HRegionLocation loc) throws IOException {
+    UTIL.waitFor(10000, () -> {
+      RegionLocations cached = getCachedLocation(tableName, loc.getRegion().getStartKey());
+      HRegionLocation cachedLoc =
+        cached != null ? cached.getRegionLocation(loc.getRegion().getReplicaId()) : null;
+      return cachedLoc != null && loc.getServerName().equals(cachedLoc.getServerName());
+    });
   }
 
   private void assertMetaStartOrEndKeys(byte[][] keys) {
