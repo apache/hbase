@@ -1159,15 +1159,16 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
         LOG.debug("writing seq id for {}", this.getRegionInfo().getEncodedName());
         WALSplitUtil.writeRegionSequenceIdFile(getWalFileSystem(), getWALRegionDir(),
           nextSeqId - 1);
-        // This means we have replayed all the recovered edits and also written out the max sequence
-        // id file, let's delete the wrong directories introduced in HBASE-20734, see HBASE-22617
-        // for more details.
-        Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(conf,
-          getRegionInfo().getTable(), getRegionInfo().getEncodedName());
-        FileSystem walFs = getWalFileSystem();
-        if (walFs.exists(wrongRegionWALDir)) {
-          if (!walFs.delete(wrongRegionWALDir, true)) {
-            LOG.debug("Failed to clean up wrong region WAL directory {}", wrongRegionWALDir);
+        if (CommonFSUtils.shouldCheckLegacyWALDirs(conf)) {
+          // Recovered edits have been replayed and the current sequence ID file is durable,
+          // so the legacy WAL region directory can be removed.
+          Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(conf,
+            getRegionInfo().getTable(), getRegionInfo().getEncodedName());
+          FileSystem walFs = getWalFileSystem();
+          if (walFs.exists(wrongRegionWALDir)) {
+            if (!walFs.delete(wrongRegionWALDir, true)) {
+              LOG.debug("Failed to clean up wrong region WAL directory {}", wrongRegionWALDir);
+            }
           }
         }
       } else {
@@ -5604,24 +5605,23 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     if (org.apache.commons.lang3.StringUtils.isBlank(specialRecoveredEditsDirStr)) {
       FileSystem walFS = getWalFileSystem();
       FileSystem rootFS = getFilesystem();
-      Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(conf, getRegionInfo().getTable(),
-        getRegionInfo().getEncodedName());
       Path regionWALDir = getWALRegionDir();
-      Path regionDir =
-        FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), getRegionInfo());
-
-      // We made a mistake in HBASE-20734 so we need to do this dirty hack...
-      NavigableSet<Path> filesUnderWrongRegionWALDir =
-        WALSplitUtil.getSplitEditFilesSorted(walFS, wrongRegionWALDir);
-      seqId = Math.max(seqId, replayRecoveredEditsForPaths(minSeqIdForTheRegion, walFS,
-        filesUnderWrongRegionWALDir, reporter, regionDir));
-      // This is to ensure backwards compatibility with HBASE-20723 where recovered edits can appear
-      // under the root dir even if walDir is set.
+      NavigableSet<Path> filesUnderWrongRegionWALDir = Collections.emptyNavigableSet();
       NavigableSet<Path> filesUnderRootDir = Collections.emptyNavigableSet();
-      if (!regionWALDir.equals(regionDir)) {
-        filesUnderRootDir = WALSplitUtil.getSplitEditFilesSorted(rootFS, regionDir);
-        seqId = Math.max(seqId, replayRecoveredEditsForPaths(minSeqIdForTheRegion, rootFS,
-          filesUnderRootDir, reporter, regionDir));
+      if (CommonFSUtils.shouldCheckLegacyWALDirs(conf)) {
+        Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(conf,
+          getRegionInfo().getTable(), getRegionInfo().getEncodedName());
+        Path regionDir =
+          FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), getRegionInfo());
+        filesUnderWrongRegionWALDir =
+          WALSplitUtil.getSplitEditFilesSorted(walFS, wrongRegionWALDir);
+        seqId = Math.max(seqId, replayRecoveredEditsForPaths(minSeqIdForTheRegion, walFS,
+          filesUnderWrongRegionWALDir, reporter, regionDir));
+        if (!regionWALDir.equals(regionDir)) {
+          filesUnderRootDir = WALSplitUtil.getSplitEditFilesSorted(rootFS, regionDir);
+          seqId = Math.max(seqId, replayRecoveredEditsForPaths(minSeqIdForTheRegion, rootFS,
+            filesUnderRootDir, reporter, regionDir));
+        }
       }
 
       NavigableSet<Path> files = WALSplitUtil.getSplitEditFilesSorted(walFS, regionWALDir);

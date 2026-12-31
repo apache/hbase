@@ -97,11 +97,13 @@ public class GCRegionProcedure extends AbstractStateMachineRegionProcedure<GCReg
               LOG.debug("Failed to delete {}", regionWALDir);
             }
           }
-          Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(env.getMasterConfiguration(),
-            getRegion().getTable(), getRegion().getEncodedName());
-          if (walFs.exists(wrongRegionWALDir)) {
-            if (!walFs.delete(wrongRegionWALDir, true)) {
-              LOG.debug("Failed to delete {}", regionWALDir);
+          if (CommonFSUtils.shouldCheckLegacyWALDirs(env.getMasterConfiguration())) {
+            Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(
+              env.getMasterConfiguration(), getRegion().getTable(), getRegion().getEncodedName());
+            if (walFs.exists(wrongRegionWALDir)) {
+              if (!walFs.delete(wrongRegionWALDir, true)) {
+                LOG.debug("Failed to delete {}", wrongRegionWALDir);
+              }
             }
           }
           setNextState(GCRegionState.GC_REGION_PURGE_METADATA);

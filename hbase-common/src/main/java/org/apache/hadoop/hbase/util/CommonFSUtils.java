@@ -58,6 +58,9 @@ public final class CommonFSUtils {
   /** Parameter name for HBase WAL directory */
   public static final String HBASE_WAL_DIR = "hbase.wal.dir";
 
+  /** Parameter to enable access to legacy WAL region directories. */
+  public static final String CHECK_LEGACY_WAL_DIRS = "hbase.wal.check.legacy.dirs";
+
   /** Parameter to disable stream capability enforcement checks */
   public static final String UNSAFE_STREAM_CAPABILITY_ENFORCE =
     "hbase.unsafe.stream.capability.enforce";
@@ -394,6 +397,11 @@ public final class CommonFSUtils {
       }
     }
     return true;
+  }
+
+  /** Returns whether legacy WAL region directory checks, replay, and cleanup are enabled. */
+  public static boolean shouldCheckLegacyWALDirs(Configuration conf) {
+    return conf.getBoolean(CHECK_LEGACY_WAL_DIRS, true);
   }
 
   /**
