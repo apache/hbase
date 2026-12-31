@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseConfiguration;
+import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.filter.FilterList;
 import org.apache.hadoop.hbase.filter.KeyOnlyFilter;
@@ -88,6 +90,35 @@ public class TestGet {
       + "FAAUAAgICABSg5RD1kzyMToBAADsAQAAEwAAAAAAAAAAAAAAAADCAAAAbXkvTW9ja0ZpbHRlci5j"
       + "bGFzc1BLAQIUABQACAgIAFKDlEOtLmcoOgEAAPIBAAAVAAAAAAAAAAAAAAAAAD0CAAB0ZXN0L01v"
       + "Y2tGaWx0ZXIuY2xhc3NQSwUGAAAAAAQABAABAQAAugMAAAAA";
+
+  @Test
+  public void testEvaluationTimestamp() throws IOException {
+    Get query = new Get(ROW);
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.getEvaluationTimestamp());
+    assertEquals(HConstants.LATEST_TIMESTAMP,
+      ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
+    assertThrows(IllegalArgumentException.class, () -> query.setEvaluationTimestamp(-1));
+    for (long timestamp : new long[] { 0, 123456789L, HConstants.LATEST_TIMESTAMP - 1,
+      HConstants.LATEST_TIMESTAMP }) {
+      query.setEvaluationTimestamp(timestamp);
+      assertEquals(timestamp, query.getEvaluationTimestamp());
+      assertEquals(timestamp, new Get(query).getEvaluationTimestamp());
+      assertEquals(timestamp,
+        ProtobufUtil.toGet(ProtobufUtil.toGet(query)).getEvaluationTimestamp());
+      assertEquals(timestamp, new Scan(query).getEvaluationTimestamp());
+    }
+    assertTrue(query.getAttributesMap().isEmpty());
+  }
+
+  @Test
+  public void testEvaluationTimestampInMap() {
+    Get query = new Get(ROW);
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(123456789L);
+    assertEquals(123456789L, query.toMap().get("evaluationTimestamp"));
+    query.setEvaluationTimestamp(HConstants.LATEST_TIMESTAMP);
+    assertEquals(HConstants.LATEST_TIMESTAMP, query.toMap().get("evaluationTimestamp"));
+  }
 
   @Test
   public void testAttributesSerialization() throws IOException {

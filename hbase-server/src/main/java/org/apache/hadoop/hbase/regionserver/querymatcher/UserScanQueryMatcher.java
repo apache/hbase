@@ -55,6 +55,8 @@ public abstract class UserScanQueryMatcher extends ScanQueryMatcher {
 
   protected final TimeRange tr;
 
+  protected final long evaluationTimestamp;
+
   private final int versionsAfterFilter;
 
   private int count = 0;
@@ -84,6 +86,7 @@ public abstract class UserScanQueryMatcher extends ScanQueryMatcher {
   protected UserScanQueryMatcher(Scan scan, ScanInfo scanInfo, ColumnTracker columns,
     boolean hasNullColumn, long oldestUnexpiredTS, long now) {
     super(createStartKey(scan, scanInfo), scanInfo, columns, oldestUnexpiredTS, now);
+    this.evaluationTimestamp = scan.getEvaluationTimestamp();
     this.hasNullColumn = hasNullColumn;
     this.filter = scan.getFilter();
     if (this.filter != null) {
