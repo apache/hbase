@@ -419,7 +419,7 @@ public class HTableDescriptor implements TableDescriptor, Comparable<HTableDescr
   }
 
   /**
-   * Returns the maximum size upto which a region can grow to after which a region split is
+   * Returns the maximum size up to which a region can grow to after which a region split is
    * triggered. The region size is represented by the size of the biggest store file in that region.
    * @return max hregion size for table, -1 if not set.
    * @see #setMaxFileSize(long)
@@ -430,7 +430,7 @@ public class HTableDescriptor implements TableDescriptor, Comparable<HTableDescr
   }
 
   /**
-   * Sets the maximum size upto which a region can grow to after which a region split is triggered.
+   * Sets the maximum size up to which a region can grow to after which a region split is triggered.
    * The region size is represented by the size of the biggest store file in that region, i.e. If
    * the biggest store file grows beyond the maxFileSize, then the region split is triggered. This
    * defaults to a value of 256 MB.
@@ -556,7 +556,7 @@ public class HTableDescriptor implements TableDescriptor, Comparable<HTableDescr
    * Compare the contents of the descriptor with another one passed as a parameter. Checks if the
    * obj passed is an instance of HTableDescriptor, if yes then the contents of the descriptors are
    * compared.
-   * @return true if the contents of the the two descriptors exactly match
+   * @return true if the contents of the two descriptors exactly match
    * @see java.lang.Object#equals(java.lang.Object)
    */
   @Override
@@ -783,7 +783,7 @@ public class HTableDescriptor implements TableDescriptor, Comparable<HTableDescr
    * org.apache.hadoop.hbase.coprocessor.RegionCoprocessor. It won't check if the class can be
    * loaded or not. Whether a coprocessor is loadable or not will be determined when a region is
    * opened.
-   * @param specStr The Coprocessor specification all in in one String formatted so matches
+   * @param specStr The Coprocessor specification all in one String formatted so matches
    *                {@link HConstants#CP_HTD_ATTR_VALUE_PATTERN}
    */
   public HTableDescriptor addCoprocessorWithSpec(final String specStr) throws IOException {

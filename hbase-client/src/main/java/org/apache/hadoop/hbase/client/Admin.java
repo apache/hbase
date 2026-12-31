@@ -617,10 +617,10 @@ public interface Admin extends Abortable, Closeable {
   /**
    * Use this api to check if the table has been created with the specified number of splitkeys
    * which was used while creating the given table. Note : If this api is used after a table's
-   * region gets splitted, the api may return <code>false</code>.
+   * region gets split, the api may return <code>false</code>.
    * @param tableName name of table to check
    * @param splitKeys keys to check if the table has been created with all split keys
-   * @throws IOException if a remote or network excpetion occurs
+   * @throws IOException if a remote or network exception occurs
    * @deprecated Since 2.0.0. Will be removed in 3.0.0. Use {@link #isTableAvailable(TableName)}
    */
   @Deprecated
@@ -3220,7 +3220,7 @@ public interface Admin extends Abortable, Closeable {
 
   /**
    * Switch the exceed throttle quota. If enabled, user/table/namespace throttle quota can be
-   * exceeded if region server has availble quota.
+   * exceeded if region server has available quota.
    * @param enable Set to <code>true</code> to enable, <code>false</code> to disable.
    * @return Previous exceed throttle enabled value
    * @throws IOException if a remote or network exception occurs

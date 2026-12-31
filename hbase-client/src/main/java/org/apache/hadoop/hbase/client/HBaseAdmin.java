@@ -3507,8 +3507,8 @@ public class HBaseAdmin implements Admin {
           done = true;
         }
       } catch (IOException e) {
-        // Cancell thrown exception for some reason. At this time, we are not sure whether
-        // the cancell succeeds or fails. We assume that it is failed, but print out a warning
+        // Cancel thrown exception for some reason. At this time, we are not sure whether
+        // the cancel succeeds or fails. We assume that it is failed, but print out a warning
         // for debugging purpose.
         LOG.warn(
           "Cancelling the procedure with procId=" + procId + " throws exception " + e.getMessage(),

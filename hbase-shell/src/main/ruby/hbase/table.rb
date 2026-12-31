@@ -694,7 +694,7 @@ EOF
     #----------------------------
     # Add general administration utilities to the shell
     # each of the names below adds this method name to the table
-    # by callling the corresponding method in the shell
+    # by calling the corresponding method in the shell
     # Add single method utilities to the current class
     # Generally used for admin functions which just have one name and take the table name
     def self.add_admin_utils(*args)
@@ -731,7 +731,7 @@ EOF
     end
 
     # Standard ruby call to get the return value for an object
-    # overriden here so we get sane semantics for printing a table on return
+    # overridden here so we get sane semantics for printing a table on return
     def inspect
       to_s
     end

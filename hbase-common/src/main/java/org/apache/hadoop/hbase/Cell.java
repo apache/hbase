@@ -154,14 +154,14 @@ public interface Cell extends HeapSize {
   /**
    * Contiguous raw bytes representing tags that may start at any index in the containing array.
    * @return the tags byte array
-   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are are now internal.
+   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are now internal.
    */
   @Deprecated
   byte[] getTagsArray();
 
   /**
    * Return the first offset where the tags start in the Cell
-   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are are now internal.
+   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are now internal.
    */
   @Deprecated
   int getTagsOffset();
@@ -173,7 +173,7 @@ public interface Cell extends HeapSize {
    * capable of handling that. Please note that even if the return type is int, the max tags length
    * is far less than Integer.MAX_VALUE.
    * @return the total length of the tags in the Cell.
-   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are are now internal.
+   * @deprecated As of HBase-2.0. Will be removed in HBase-3.0. Tags are now internal.
    */
   @Deprecated
   int getTagsLength();

@@ -40,7 +40,7 @@ import org.apache.hbase.thirdparty.com.google.common.base.Joiner;
 
 /**
  * Servlet that runs async-profiler as web-endpoint. Following options from async-profiler can be
- * specified as query paramater. // -e event profiling event: cpu|alloc|lock|cache-misses etc. // -d
+ * specified as query parameter. // -e event profiling event: cpu|alloc|lock|cache-misses etc. // -d
  * duration run profiling for 'duration' seconds (integer) // -i interval sampling interval in
  * nanoseconds (long) // -j jstackdepth maximum Java stack depth (integer) // -b bufsize frame
  * buffer size (long) // -t profile different threads separately // -s simple class names instead of

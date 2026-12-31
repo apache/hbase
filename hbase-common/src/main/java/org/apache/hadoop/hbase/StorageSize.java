@@ -40,7 +40,7 @@ public class StorageSize {
   private final double value;
 
   /**
-   * Constucts a Storage Measure, which contains the value and the unit of measure.
+   * Constructs a Storage Measure, which contains the value and the unit of measure.
    * @param unit  - Unit of Measure
    * @param value - Numeric value.
    */

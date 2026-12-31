@@ -57,8 +57,8 @@ public interface ClusterConnection extends Connection {
   /**
    * Use this api to check if the table has been created with the specified number of splitkeys
    * which was used while creating the given table. Note : If this api is used after a table's
-   * region gets splitted, the api may return false. tableName splitKeys used while creating table
-   * if a remote or network exception occurs
+   * region gets split, the api may return false. tableName splitKeys used while creating table if a
+   * remote or network exception occurs
    */
   boolean isTableAvailable(TableName tableName, byte[][] splitKeys) throws IOException;
 

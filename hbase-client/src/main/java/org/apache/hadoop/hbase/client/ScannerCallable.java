@@ -217,8 +217,8 @@ public class ScannerCallable extends ClientServiceCallable<Result[]> {
             + "asked us to reset the scanner state.", ioe);
         }
       }
-      // The below convertion of exceptions into DoNotRetryExceptions is a little strange.
-      // Why not just have these exceptions implment DNRIOE you ask? Well, usually we want
+      // The below conversion of exceptions into DoNotRetryExceptions is a little strange.
+      // Why not just have these exceptions implement DNRIOE you ask? Well, usually we want
       // ServerCallable#withRetries to just retry when it gets these exceptions. In here in
       // a scan when doing a next in particular, we want to break out and get the scanner to
       // reset itself up again. Throwing a DNRIOE is how we signal this to happen (its ugly,

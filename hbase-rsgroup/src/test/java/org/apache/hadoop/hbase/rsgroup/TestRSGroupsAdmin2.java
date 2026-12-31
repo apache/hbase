@@ -397,7 +397,7 @@ public class TestRSGroupsAdmin2 extends TestRSGroupsBase {
     Set<TableName> newGroupTables = rsGroupAdmin.getRSGroupInfo(newGroup.getName()).getTables();
     assertTrue(newGroupTables.contains(tableName));
 
-    // verify that all region still assgin on targetServer
+    // verify that all region still assign on targetServer
     assertEquals(5, getTableServerRegionMap().get(tableName).get(targetServer).size());
 
     assertTrue(observer.preMoveServersAndTables);

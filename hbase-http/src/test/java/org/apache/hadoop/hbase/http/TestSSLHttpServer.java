@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * This testcase issues SSL certificates configures the HttpServer to serve HTTPS using the created
- * certficates and calls an echo servlet using the corresponding HTTPS URL.
+ * certificates and calls an echo servlet using the corresponding HTTPS URL.
  */
 @Tag(MiscTests.TAG)
 @Tag(MediumTests.TAG)

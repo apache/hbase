@@ -114,13 +114,13 @@ import org.slf4j.LoggerFactory;
  * than 2% of mob cells.</li>
  * <li>SIZES OF ROWS: - this counter group gives a histogram of the order of magnitude of the size
  * of mob values across each row according to our reference cells. In the example above we have rows
- * that are are between 100,000 bytes and 9,999,999 bytes. We can also see that about 2/3rd of our
- * rows are 100,000 - 999,999 bytes.</li>
+ * that are between 100,000 bytes and 9,999,999 bytes. We can also see that about 2/3rd of our rows
+ * are 100,000 - 999,999 bytes.</li>
  * </ol>
  * Generates a report that gives one file status per line, with tabs dividing fields.
  *
  * <pre>
- * RESULT OF LOOKUP	FILE REF	comma seperated, base64 encoded rows when there's a problem
+ * RESULT OF LOOKUP	FILE REF	comma separated, base64 encoded rows when there's a problem
  * </pre>
  *
  * e.g.
@@ -360,7 +360,7 @@ public class MobRefReporter extends Configured implements Tool {
     }
 
     /**
-     * reuses the passed Text key. appends the configured seperator and then a comma seperated list
+     * reuses the passed Text key. appends the configured separator and then a comma separated list
      * of base64 encoded row keys
      */
     private Text encodeRows(Context context, Text key, Iterable<ImmutableBytesWritable> rows)

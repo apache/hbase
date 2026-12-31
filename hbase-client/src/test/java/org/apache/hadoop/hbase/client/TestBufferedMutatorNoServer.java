@@ -61,7 +61,7 @@ public class TestBufferedMutatorNoServer {
       bm = connection.getBufferedMutator(params);
       assertTrue(bm instanceof MyBufferedMutator);
     }
-    // Now try creating a Connection after setting an alterate BufferedMutator into
+    // Now try creating a Connection after setting an alternate BufferedMutator into
     // the configuration and confirm we get what was expected.
     conf.set(BufferedMutator.CLASSNAME_KEY, MyBufferedMutator.class.getName());
     try (Connection connection = ConnectionFactory.createConnection(conf)) {

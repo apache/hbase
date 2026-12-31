@@ -180,7 +180,7 @@ public final class EncryptionUtil {
   }
 
   /**
-   * Helper to create an encyption context.
+   * Helper to create an encryption context.
    * @param conf   The current configuration.
    * @param family The current column descriptor.
    * @return The created encryption context.

@@ -90,7 +90,7 @@ public class RSGroupAdminServer implements RSGroupAdmin {
   }
 
   private void checkOnlineServersOnly(Set<Address> servers) throws ConstraintException {
-    // This uglyness is because we only have Address, not ServerName.
+    // This ugliness is because we only have Address, not ServerName.
     // Online servers are keyed by ServerName.
     Set<Address> onlineServers = new HashSet<>();
     for (ServerName server : master.getServerManager().getOnlineServers().keySet()) {
@@ -299,7 +299,7 @@ public class RSGroupAdminServer implements RSGroupAdmin {
         }
       } catch (InterruptedException e) {
         LOG.warn("Sleep interrupted", e);
-        // Dont return form there lets wait for other regions to complete movement.
+        // Don't return from there, let's wait for other regions to complete movement.
         allRegionsMoved = false;
       } catch (Exception e) {
         allRegionsMoved = false;
@@ -528,7 +528,7 @@ public class RSGroupAdminServer implements RSGroupAdmin {
         throw new ConstraintException("RSGroup does not exist: " + groupName);
       }
 
-      // Only allow one balance run at at time.
+      // Only allow one balance run at a time.
       Map<String, RegionState> groupRIT = rsGroupGetRegionsInTransition(groupName);
       if (groupRIT.size() > 0 && !request.isIgnoreRegionsInTransition()) {
         LOG.debug("Not running balancer because {} region(s) in transition: {}", groupRIT.size(),
@@ -725,7 +725,7 @@ public class RSGroupAdminServer implements RSGroupAdmin {
    * @param servers servers to remove
    */
   private void checkForDeadOrOnlineServers(Set<Address> servers) throws ConstraintException {
-    // This uglyness is because we only have Address, not ServerName.
+    // This ugliness is because we only have Address, not ServerName.
     Set<Address> onlineServers = new HashSet<>();
     List<ServerName> drainingServers = master.getServerManager().getDrainingServersList();
     for (ServerName server : master.getServerManager().getOnlineServers().keySet()) {

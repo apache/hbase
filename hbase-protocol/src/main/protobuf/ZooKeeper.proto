@@ -86,7 +86,7 @@ message SplitLogTask {
 
 /**
  * The znode that holds state of table.
- * Deprected, table state is stored in table descriptor on HDFS.
+ * Deprecated, table state is stored in table descriptor on HDFS.
  */
 message DeprecatedTableState {
   // Table's current state

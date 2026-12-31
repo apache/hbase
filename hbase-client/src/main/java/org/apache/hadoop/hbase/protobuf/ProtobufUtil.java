@@ -1657,7 +1657,7 @@ public final class ProtobufUtil {
       }
     }
     // The str returned could be old style -- pre hbase-1502 -- which was
-    // hostname and port seperated by a colon rather than hostname, port and
+    // hostname and port separated by a colon rather than hostname, port and
     // startcode delimited by a ','.
     String str = Bytes.toString(data);
     int index = str.indexOf(ServerName.SERVERNAME_SEPARATOR);

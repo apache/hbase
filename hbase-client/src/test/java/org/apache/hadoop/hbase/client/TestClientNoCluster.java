@@ -218,7 +218,7 @@ public class TestClientNoCluster extends Configured implements Tool {
     localConfig.setInt("hbase.client.pause", pause);
     localConfig.setInt(HConstants.HBASE_CLIENT_RETRIES_NUMBER, 10);
     // Set the operation timeout to be < the pause. Expectation is that after first pause, we will
-    // fail out of the rpc because the rpc timeout will have been set to the operation tiemout
+    // fail out of the rpc because the rpc timeout will have been set to the operation timeout
     // and it has expired. Otherwise, if this functionality is broke, all retries will be run --
     // all ten of them -- and we'll get the RetriesExhaustedException exception.
     localConfig.setInt(HConstants.HBASE_CLIENT_META_OPERATION_TIMEOUT, pause - 1);
@@ -800,7 +800,7 @@ public class TestClientNoCluster extends Configured implements Tool {
     getConf().set("hbase.client.connection.impl", ManyServersManyRegionsConnection.class.getName());
     // Use simple kv registry rather than zk
     getConf().set("hbase.client.registry.impl", SimpleRegistry.class.getName());
-    // When to report fails. Default is we report the 10th. This means we'll see log everytime
+    // When to report fails. Default is we report the 10th. This means we'll see log every time
     // an exception is thrown -- usually RegionTooBusyException when we have more than
     // hbase.test.multi.too.many requests outstanding at any time.
     getConf().setInt("hbase.client.start.log.errors.counter", 0);

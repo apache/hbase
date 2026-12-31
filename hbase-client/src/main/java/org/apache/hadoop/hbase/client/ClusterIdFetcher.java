@@ -106,7 +106,7 @@ class ClusterIdFetcher {
           }
           if (ConnectionUtils.isUnexpectedPreambleHeaderException(controller.getFailed())) {
             // this means we have connected to an old server where it does not support passing
-            // cluster id through preamble connnection header, so we fallback to use null
+            // cluster id through preamble connection header, so we fallback to use null
             // cluster id, which is the old behavior
             LOG.debug("Failed to get connection registry info, should be an old server,"
               + " fallback to use null cluster id", controller.getFailed());

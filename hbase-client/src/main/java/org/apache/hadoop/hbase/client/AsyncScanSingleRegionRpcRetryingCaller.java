@@ -228,7 +228,7 @@ class AsyncScanSingleRegionRpcRetryingCaller {
   // controller.suspend().resume()
   // This is strange but valid. This means the scan could be resumed before we call the prepare
   // method to do the actual suspend work. So in the resume method, we will check if the state is
-  // INTIALIZED, if it is, then we will just set the state to RESUMED and return. And in prepare
+  // INITIALIZED, if it is, then we will just set the state to RESUMED and return. And in prepare
   // method, if the state is RESUMED already, we will just return an let the scan go on.
   // Notice that, the public methods of this class is supposed to be called by upper layer only, and
   // package private methods can only be called within the implementation of

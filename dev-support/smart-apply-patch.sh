@@ -47,7 +47,7 @@ TOCLEAN="$TOCLEAN $TMP"
 
 if $PATCH -p0 -E --dry-run < $PATCH_FILE 2>&1 > $TMP; then
   PLEVEL=0
-  #if the patch applied at P0 there is the possability that all we are doing
+  #if the patch applied at P0 there is the possibility that all we are doing
   # is adding new files and they would apply anywhere. So try to guess the
   # correct place to put those files.
 

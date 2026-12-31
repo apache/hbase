@@ -753,7 +753,7 @@ public class ScannerModel implements ProtobufMessageHandler, Serializable {
     if (filter != null) {
       model.setFilter(stringifyFilter(filter));
     }
-    // Add the visbility labels if found in the attributes
+    // Add the visibility labels if found in the attributes
     Authorizations authorizations = scan.getAuthorizations();
     if (authorizations != null) {
       List<String> labels = authorizations.getLabels();

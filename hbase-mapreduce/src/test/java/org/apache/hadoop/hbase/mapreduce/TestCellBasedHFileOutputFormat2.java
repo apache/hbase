@@ -169,7 +169,7 @@ public class TestCellBasedHFileOutputFormat2 {
       byte valBytes[] = new byte[valLength];
 
       int taskId = context.getTaskAttemptID().getTaskID().getId();
-      assert taskId < Byte.MAX_VALUE : "Unit tests dont support > 127 tasks!";
+      assert taskId < Byte.MAX_VALUE : "Unit tests don't support > 127 tasks!";
       Random random = new Random();
       byte[] key;
       for (int j = 0; j < tables.length; ++j) {
@@ -234,7 +234,7 @@ public class TestCellBasedHFileOutputFormat2 {
       byte valBytes[] = new byte[valLength];
 
       int taskId = context.getTaskAttemptID().getTaskID().getId();
-      assert taskId < Byte.MAX_VALUE : "Unit tests dont support > 127 tasks!";
+      assert taskId < Byte.MAX_VALUE : "Unit tests don't support > 127 tasks!";
 
       Random random = new Random();
       byte[] key;
@@ -1133,7 +1133,7 @@ public class TestCellBasedHFileOutputFormat2 {
     byte valBytes[] = new byte[valLength];
 
     int taskId = context.getTaskAttemptID().getTaskID().getId();
-    assert taskId < Byte.MAX_VALUE : "Unit tests dont support > 127 tasks!";
+    assert taskId < Byte.MAX_VALUE : "Unit tests don't support > 127 tasks!";
     final byte[] qualifier = Bytes.toBytes("data");
     Random random = new Random();
     for (int i = 0; i < numRows; i++) {

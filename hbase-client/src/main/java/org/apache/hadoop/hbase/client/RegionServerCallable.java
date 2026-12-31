@@ -148,7 +148,7 @@ public abstract class RegionServerCallable<T, S> implements RetryingCallable<T> 
    * all cases except when we are processing Coprocessor Endpoint, then this method returns a
    * reference to the CellScanner that the HBaseRpcController is carrying. Do it up here in this
    * Callable so we don't have to scatter ugly instanceof tests around the codebase. Will return
-   * null if called in a Coproccessor Endpoint context. Should never happen.
+   * null if called in a Coprocessor Endpoint context. Should never happen.
    */
   protected CellScanner getRpcControllerCellScanner() {
     return (getRpcController() != null && getRpcController() instanceof HBaseRpcController)

@@ -58,7 +58,7 @@ public class ServerLoad implements ServerMetrics {
   private long currentCompactedKVs = 0;
 
   /**
-   * DONT USE this construction. It make a fake server name;
+   * DON'T USE this construction. It make a fake server name;
    */
   @InterfaceAudience.Private
   public ServerLoad(ClusterStatusProtos.ServerLoad serverLoad) {
@@ -99,7 +99,7 @@ public class ServerLoad implements ServerMetrics {
    * NOTE: Function name cannot start with "get" because then an OpenDataException is thrown because
    * HBaseProtos.ServerLoad cannot be converted to an open data type(see HBASE-5967).
    * @return the underlying ServerLoad protobuf object
-   * @deprecated DONT use this pb object since the byte array backed may be modified in rpc layer
+   * @deprecated DON'T use this pb object since the byte array backed may be modified in rpc layer
    */
   @InterfaceAudience.Private
   @Deprecated

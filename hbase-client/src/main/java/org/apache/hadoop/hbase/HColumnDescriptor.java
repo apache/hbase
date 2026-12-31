@@ -429,7 +429,7 @@ public class HColumnDescriptor implements ColumnFamilyDescriptor, Comparable<HCo
 
   /**
    * Set the in memory compaction policy.
-   * @param value the prefered in-memory compaction policy for this column family
+   * @param value the preferred in-memory compaction policy for this column family
    * @return this (for chained invocation)
    */
   public HColumnDescriptor setInMemoryCompaction(MemoryCompactionPolicy value) {
