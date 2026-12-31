@@ -26,15 +26,19 @@ import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.ChoreService;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.ScheduledChore;
 import org.apache.hadoop.hbase.Server;
+import org.apache.hadoop.hbase.conf.ConfigurationObserver;
 import org.apache.hadoop.hbase.io.hfile.BlockCache;
 import org.apache.hadoop.hbase.io.hfile.CombinedBlockCache;
 import org.apache.hadoop.hbase.io.hfile.ResizableBlockCache;
 import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
+import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
+import org.apache.hadoop.hbase.util.Threads;
 import org.apache.hadoop.util.ReflectionUtils;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
@@ -43,12 +47,14 @@ import org.slf4j.LoggerFactory;
 /**
  * Manages tuning of Heap memory using <code>HeapMemoryTuner</code>. Most part of the heap memory is
  * split between Memstores and BlockCache. This manager helps in tuning sizes of both these
- * dynamically, as per the R/W load on the servers.
+ * dynamically, as per the R/W load on the servers. When the tuner is off, it applies the sizes set
+ * by an online configuration change.
  */
 @InterfaceAudience.Private
-public class HeapMemoryManager {
+public class HeapMemoryManager implements ConfigurationObserver {
   private static final Logger LOG = LoggerFactory.getLogger(HeapMemoryManager.class);
   private static final int CONVERT_TO_PERCENTAGE = 100;
+  private static final long WAIT_LOG_INTERVAL_MS = 60 * 1000;
 
   public static final String BLOCK_CACHE_SIZE_MAX_RANGE_KEY = "hfile.block.cache.size.max.range";
   public static final String BLOCK_CACHE_SIZE_MIN_RANGE_KEY = "hfile.block.cache.size.min.range";
@@ -59,6 +65,13 @@ public class HeapMemoryManager {
   public static final String HBASE_RS_HEAP_MEMORY_TUNER_PERIOD =
     "hbase.regionserver.heapmemory.tuner.period";
   public static final int HBASE_RS_HEAP_MEMORY_TUNER_DEFAULT_PERIOD = 60 * 1000;
+  /**
+   * How long in milliseconds to force flushes for a memstore limit that was lowered online, before
+   * giving up. There is no timeout if it is not positive.
+   */
+  public static final String MEMSTORE_SHRINK_TIMEOUT_KEY =
+    "hbase.regionserver.heapmemory.memstore.shrink.timeout";
+  public static final long MEMSTORE_SHRINK_TIMEOUT_DEFAULT = 5 * 60 * 1000;
   public static final String HBASE_RS_HEAP_MEMORY_TUNER_CLASS =
     "hbase.regionserver.heapmemory.tuner.class";
 
@@ -100,6 +113,15 @@ public class HeapMemoryManager {
     }
   }
 
+  // The sizes in use. Guarded by itself.
+  private final HeapSizes currentSizes;
+  // The pending change of the memstore limit, null if there is none. Guarded by currentSizes.
+  private MemStoreShrink memStoreShrink = null;
+  // Applies to a pending change of the memstore limit, too
+  private volatile long memStoreShrinkTimeout = MEMSTORE_SHRINK_TIMEOUT_DEFAULT;
+  // The sizes last taken from the configuration, or the current ones after giving up on those
+  private final AtomicReference<HeapSizes> targetSizes;
+
   private MetricsHeapMemoryManager metricsHeapMemoryManager;
 
   private List<HeapMemoryTuneObserver> tuneObservers = new ArrayList<>();
@@ -117,6 +139,8 @@ public class HeapMemoryManager {
       conf.getInt(HBASE_RS_HEAP_MEMORY_TUNER_PERIOD, HBASE_RS_HEAP_MEMORY_TUNER_DEFAULT_PERIOD);
     this.heapOccupancyLowWatermark = conf.getFloat(HConstants.HEAP_OCCUPANCY_LOW_WATERMARK_KEY,
       HConstants.DEFAULT_HEAP_OCCUPANCY_LOW_WATERMARK);
+    this.currentSizes = new HeapSizes(conf);
+    this.targetSizes = new AtomicReference<>(new HeapSizes(conf));
     metricsHeapMemoryManager = new MetricsHeapMemoryManager();
   }
 
@@ -218,6 +242,202 @@ public class HeapMemoryManager {
     this.tuneObservers.add(observer);
   }
 
+  /**
+   * Takes over changed block cache and memstore sizes. This only sets the target, because changing
+   * the memstore limit can block the calling thread. The chore applies it.
+   */
+  @Override
+  public void onConfigurationChange(Configuration conf) {
+    HeapSizes newSizes;
+    try {
+      MemorySizeUtil.checkParsable(conf, MEMSTORE_SHRINK_TIMEOUT_KEY,
+        () -> conf.getLong(MEMSTORE_SHRINK_TIMEOUT_KEY, 0));
+      MemorySizeUtil.checkHeapMemorySizesParsable(conf);
+      memStoreShrinkTimeout =
+        conf.getLong(MEMSTORE_SHRINK_TIMEOUT_KEY, MEMSTORE_SHRINK_TIMEOUT_DEFAULT);
+      newSizes = new HeapSizes(conf);
+      if (newSizes.sameAs(targetSizes.get())) {
+        return;
+      }
+      MemorySizeUtil.validateOnlineHeapMemoryChange(conf);
+      if (newSizes.memStoreLowMark <= 0) {
+        // The deprecated key of the lower limit is not checked above
+        throw new IllegalArgumentException("The memstore low mark must be positive: " + newSizes);
+      }
+    } catch (RuntimeException e) {
+      LOG.warn(
+        "Ignoring invalid heap memory settings, keeping {}. Fix them before the next restart.",
+        targetSizes.get(), e);
+      return;
+    }
+    if (tunerOn) {
+      LOG.warn("Ignoring new heap memory sizes {}, because the heap memory tuner is on", newSizes);
+      return;
+    }
+    if (heapMemTunerChore != null && !heapMemTunerChore.isScheduled()) {
+      LOG.warn(
+        "Ignoring new heap memory sizes {}, because the chore to apply them is disabled by {}",
+        newSizes, HBASE_RS_HEAP_MEMORY_TUNER_PERIOD);
+      return;
+    }
+    LOG.info("Changing heap memory sizes from {} to {}", targetSizes.get(), newSizes);
+    targetSizes.set(newSizes);
+    if (heapMemTunerChore != null) {
+      heapMemTunerChore.triggerNow();
+    }
+  }
+
+  /**
+   * Moves the block cache and the memstore towards the target sizes. The memory to give away is
+   * freed first. A smaller memstore gets its low mark first, so that flushes start while updates go
+   * on, and its limit only after the usage has dropped below it. If that takes too long, the
+   * memstore keeps its limit and gets its old low mark back.
+   * @return true if this has to be called again to reach the target
+   */
+  boolean applyTargetSizes() {
+    // A triggered chore can overlap with a running one
+    synchronized (currentSizes) {
+      HeapSizes target = targetSizes.get();
+      if (currentSizes.sameAs(target)) {
+        memStoreShrink = null;
+        return false;
+      }
+      if (target.blockCache < currentSizes.blockCache) {
+        resizeBlockCache(target.blockCache);
+      }
+      boolean limitChanged = target.memStoreLimit != currentSizes.memStoreLimit;
+      if (target.memStoreLimit < currentSizes.memStoreLimit) {
+        if (memStoreShrink == null || memStoreShrink.target != target) {
+          memStoreShrink = new MemStoreShrink(target, memStoreShrink);
+        }
+        if (target.memStoreLowMark != currentSizes.memStoreLowMark) {
+          resizeMemStore(currentSizes.memStoreLimit, target.memStoreLowMark);
+        }
+        if (!memStoreShrink.isUsageLowEnough()) {
+          if (!memStoreShrink.checkTimeout()) {
+            return true;
+          }
+          resizeMemStore(currentSizes.memStoreLimit, memStoreShrink.oldLowMark);
+          memStoreShrink = null;
+          // A newer change must not get lost
+          targetSizes.compareAndSet(target, new HeapSizes(currentSizes));
+          return false;
+        }
+      }
+      if (limitChanged || target.memStoreLowMark != currentSizes.memStoreLowMark) {
+        resizeMemStore(target.memStoreLimit, target.memStoreLowMark);
+      }
+      memStoreShrink = null;
+      if (limitChanged) {
+        for (HeapMemoryTuneObserver observer : tuneObservers) {
+          observer.onHeapMemoryTune(target.memStoreLimit, target.blockCache);
+        }
+      }
+      if (target.blockCache > currentSizes.blockCache) {
+        resizeBlockCache(target.blockCache);
+      }
+      LOG.info("Changed heap memory sizes to {}", target);
+      return false;
+    }
+  }
+
+  private boolean hasNewTargetSizes() {
+    synchronized (currentSizes) {
+      return !currentSizes.sameAs(targetSizes.get());
+    }
+  }
+
+  private void resizeBlockCache(long size) {
+    blockCache.setMaxSize(size);
+    currentSizes.blockCache = size;
+  }
+
+  private void resizeMemStore(long limit, long lowMark) {
+    memStoreFlusher.setGlobalMemStoreLimitAndLowMark(limit, lowMark);
+    currentSizes.memStoreLimit = limit;
+    currentSizes.memStoreLowMark = lowMark;
+  }
+
+  /** Tracks how long flushes have been forced to get below a lower memstore limit. */
+  private final class MemStoreShrink {
+    private final HeapSizes target;
+    private final long oldLowMark;
+    private final long startTime = EnvironmentEdgeManager.currentTime();
+    private final long enough;
+    private long logTime = startTime;
+
+    /**
+     * @param replaced the pending change that this one replaces, or null
+     */
+    MemStoreShrink(HeapSizes target, MemStoreShrink replaced) {
+      this.target = target;
+      this.oldLowMark = replaced != null ? replaced.oldLowMark : currentSizes.memStoreLowMark;
+      // Leave the same room below the limit as DefaultHeapMemoryTuner does
+      this.enough = target.memStoreLowMark + (target.memStoreLimit - target.memStoreLowMark) / 2;
+      LOG.info("Lowering the memstore limit to {} as soon as the memstore uses less than {} bytes",
+        target.memStoreLimit, enough);
+    }
+
+    boolean isUsageLowEnough() {
+      return regionServerAccounting.getGlobalMemStoreHeapSize() < enough;
+    }
+
+    boolean checkTimeout() {
+      long now = EnvironmentEdgeManager.currentTime();
+      long usage = regionServerAccounting.getGlobalMemStoreHeapSize();
+      long timeout = memStoreShrinkTimeout;
+      if (timeout > 0 && now - startTime >= timeout) {
+        LOG.warn(
+          "Giving up on lowering the memstore limit to {}, because the memstore still uses {} bytes"
+            + " after {} ms. Keeping a memstore limit of {}. The block cache {} {} bytes. Reload the"
+            + " configuration to try again.",
+          target.memStoreLimit, usage, now - startTime, currentSizes.memStoreLimit,
+          target.blockCache == currentSizes.blockCache
+            ? "already has its configured size of"
+            : "is not enlarged and keeps",
+          currentSizes.blockCache);
+        return true;
+      }
+      if (now - logTime >= WAIT_LOG_INTERVAL_MS) {
+        logTime = now;
+        LOG.warn("Memstore still uses {} bytes, can not lower its limit to {} yet", usage,
+          target.memStoreLimit);
+      }
+      return false;
+    }
+  }
+
+  /** On heap sizes in bytes, as this server would use them after a restart. */
+  private final class HeapSizes {
+    private long blockCache;
+    private long memStoreLimit;
+    private long memStoreLowMark;
+
+    HeapSizes(Configuration conf) {
+      blockCache = MemorySizeUtil.getOnHeapCacheSize(conf);
+      memStoreLimit = MemorySizeUtil.getOnheapGlobalMemStoreSize(conf);
+      memStoreLowMark = (long) (memStoreLimit
+        * MemorySizeUtil.getGlobalMemStoreHeapLowerMark(conf, !regionServerAccounting.isOffheap()));
+    }
+
+    HeapSizes(HeapSizes other) {
+      blockCache = other.blockCache;
+      memStoreLimit = other.memStoreLimit;
+      memStoreLowMark = other.memStoreLowMark;
+    }
+
+    boolean sameAs(HeapSizes other) {
+      return blockCache == other.blockCache && memStoreLimit == other.memStoreLimit
+        && memStoreLowMark == other.memStoreLowMark;
+    }
+
+    @Override
+    public String toString() {
+      return "blockCache=" + blockCache + ", memStoreLimit=" + memStoreLimit + ", memStoreLowMark="
+        + memStoreLowMark;
+    }
+  }
+
   // Used by the test cases.
   boolean isTunerOn() {
     return this.tunerOn;
@@ -273,7 +493,18 @@ public class HeapMemoryManager {
     }
 
     @Override
+    protected boolean initialChore() {
+      // An online change can trigger the first run already
+      if (hasNewTargetSizes()) {
+        chore();
+      }
+      return true;
+    }
+
+    @Override
     protected void chore() {
+      // Do this even when heap occupancy is high. The operator may want to bring it down.
+      boolean resizing = applyTargetSizes();
       // Sample heap occupancy
       final MemoryUsage usage = MemorySizeUtil.safeGetHeapMemoryUsage();
       if (usage != null) {
@@ -313,6 +544,11 @@ public class HeapMemoryManager {
       // Autotune if tuning is enabled and allowed
       if (tunerOn && !alarming) {
         tune();
+      }
+      if (resizing && !alarming) {
+        // Check the memstore usage again soon
+        Threads.sleep(1000);
+        triggerNow();
       }
     }
 

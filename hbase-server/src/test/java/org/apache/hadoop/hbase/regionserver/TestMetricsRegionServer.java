@@ -80,6 +80,8 @@ public class TestMetricsRegionServer {
     HELPER.assertGauge("memstoreSize", 1025, serverSource);
     HELPER.assertGauge("memstoreHeapSize", 500, serverSource);
     HELPER.assertGauge("memstoreOffHeapSize", 600, serverSource);
+    HELPER.assertGauge("memStoreHeapLimit", 311, serverSource);
+    HELPER.assertGauge("memStoreHeapLowMark", 295, serverSource);
     HELPER.assertGauge("storeFileSize", 1900, serverSource);
     HELPER.assertCounter("totalRequestCount", 899, serverSource);
     HELPER.assertCounter("totalRowActionRequestCount",

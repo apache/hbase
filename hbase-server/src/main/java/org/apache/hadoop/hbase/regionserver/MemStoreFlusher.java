@@ -810,6 +810,12 @@ public class MemStoreFlusher implements FlushRequester {
     reclaimMemStoreMemory();
   }
 
+  @Override
+  public void setGlobalMemStoreLimitAndLowMark(long limit, long lowMark) {
+    this.server.getRegionServerAccounting().setGlobalMemStoreLimitAndLowMark(limit, lowMark);
+    reclaimMemStoreMemory();
+  }
+
   interface FlushQueueEntry extends Delayed {
   }
 

@@ -17,22 +17,29 @@
  */
 package org.apache.hadoop.hbase.regionserver;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseTestingUtility;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionInfo;
 import org.apache.hadoop.hbase.JMXListener;
 import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.Get;
+import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.RegionLocator;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.coprocessor.CoprocessorHost;
+import org.apache.hadoop.hbase.io.hfile.BlockCache;
+import org.apache.hadoop.hbase.io.util.MemorySizeUtil;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionConfiguration;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -68,6 +75,7 @@ public class TestRegionServerOnlineConfigChange {
   private final static TableName TABLE1 = TableName.valueOf(table1Str);
   private final static byte[] COLUMN_FAMILY1 = Bytes.toBytes(columnFamily1Str);
   private final static long MAX_FILE_SIZE = 20 * 1024 * 1024L;
+  private static final long WAIT_TIMEOUT = TimeUnit.MINUTES.toMillis(2);
 
   @BeforeAll
   public static void setUpBeforeClass() throws Exception {
@@ -211,6 +219,46 @@ public class TestRegionServerOnlineConfigChange {
     rs1.getConfigurationManager().notifyAllObservers(conf);
     assertEquals(newMajorCompactionJitter,
       hstore.getStoreEngine().getCompactionPolicy().getConf().getMajorCompactionJitter(), 0.00001);
+  }
+
+  /**
+   * Shrinks the block cache and the memstore below what is in use, then restores them.
+   */
+  @Test
+  public void testHeapSizesOnlineChange() throws Exception {
+    RegionServerAccounting accounting = rs1.getRegionServerAccounting();
+    BlockCache blockCache = rs1.getBlockCache().get();
+    Configuration original = new Configuration(conf);
+    long originalLimit = accounting.getGlobalMemStoreLimit();
+    long originalLowMark = accounting.getGlobalMemStoreLimitLowMark();
+    long originalBlockCacheSize = blockCache.getMaxSize();
+
+    byte[] value = new byte[100 * 1024];
+    for (int i = 0; i < 60; i++) {
+      t1.put(new Put(Bytes.toBytes(i)).addColumn(COLUMN_FAMILY1, COLUMN_FAMILY1, value));
+    }
+    Configuration updated = new Configuration(conf);
+    updated.set(MemorySizeUtil.MEMSTORE_MEMORY_SIZE_KEY, "3m");
+    updated.setFloat(HConstants.HFILE_BLOCK_CACHE_SIZE_KEY, 0.1f);
+    long newLimit = MemorySizeUtil.getOnheapGlobalMemStoreSize(updated);
+    assertTrue(accounting.getGlobalMemStoreHeapSize() > newLimit);
+    long blockedMs = rs1.getMemStoreFlusher().getUpdatesBlockedMsHighWater().sum();
+    try {
+      rs1.getConfigurationManager().notifyAllObservers(updated);
+      hbaseTestingUtility.waitFor(WAIT_TIMEOUT,
+        () -> accounting.getGlobalMemStoreLimit() == newLimit);
+      assertTrue(accounting.getGlobalMemStoreHeapSize() < newLimit);
+      assertEquals(MemorySizeUtil.getOnHeapCacheSize(updated), blockCache.getMaxSize());
+      assertEquals(blockedMs, rs1.getMemStoreFlusher().getUpdatesBlockedMsHighWater().sum());
+      assertArrayEquals(value,
+        t1.get(new Get(Bytes.toBytes(59))).getValue(COLUMN_FAMILY1, COLUMN_FAMILY1));
+    } finally {
+      rs1.getConfigurationManager().notifyAllObservers(original);
+    }
+    hbaseTestingUtility.waitFor(WAIT_TIMEOUT,
+      () -> accounting.getGlobalMemStoreLimit() == originalLimit
+        && blockCache.getMaxSize() == originalBlockCacheSize);
+    assertEquals(originalLowMark, accounting.getGlobalMemStoreLimitLowMark());
   }
 
   @Test
