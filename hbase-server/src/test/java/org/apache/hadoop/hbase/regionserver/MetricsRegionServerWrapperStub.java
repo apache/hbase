@@ -303,6 +303,11 @@ public class MetricsRegionServerWrapperStub implements MetricsRegionServerWrappe
   }
 
   @Override
+  public long getOnHeapMemStoreLowMark() {
+    return 295;
+  }
+
+  @Override
   public long getOffHeapMemStoreLimit() {
     return 419;
   }

@@ -96,3 +96,21 @@ Configurations that support dynamic change
 | hbase.master.regions.recovery.check.interval                           |
 | hbase.regions.recovery.store.file.ref.count                            |
 | hbase.rsgroup.fallback.enable                                          |
+| hbase.regionserver.global.memstore.size                                |
+| hbase.regionserver.global.memstore.memory.size                         |
+| hbase.regionserver.global.memstore.size.lower.limit                    |
+| hfile.block.cache.size                                                 |
+| hfile.block.cache.memory.size                                          |
+| hbase.regionserver.heapmemory.memstore.shrink.timeout                  |
+
+The memstore and block cache sizes change on a RegionServer under these conditions:
+
+- The heap memory tuner is off, which is the default.
+- The server started with a block cache, and `hbase.regionserver.heapmemory.tuner.period` is positive. The same chore applies the change.
+- Only on-heap sizes change. With an off-heap memstore, the limit and the lower limit of its off-heap part stay as they are until the next restart.
+
+When the memstore limit is lowered, the server first flushes in the background, and lowers the limit after the memstore usage has dropped below it. If that takes longer than `hbase.regionserver.heapmemory.memstore.shrink.timeout` milliseconds (five minutes by default, no timeout if not positive), it gives up, keeps the old limit and logs a warning. Run `update_config` again for another attempt. A block cache that got smaller with the same change keeps its new size. Invalid sizes are logged and ignored.
+
+Change these sizes in small steps, such as a few percent of the heap at a time, and check the latency and the block cache misses after each step. One large step can hurt: a much smaller block cache serves fewer reads, and a much smaller memstore forces many flushes at once, which can also split regions.
+
+Change these sizes on one server at a time with `update_config`, and wait until its log says `Changed heap memory sizes`. `update_all_config` and `update_rsgroup_config` make all of their servers evict blocks and flush at the same time when the sizes on disk have changed.

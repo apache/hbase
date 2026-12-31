@@ -270,6 +270,11 @@ public interface MetricsRegionServerWrapper {
   long getOnHeapMemStoreLimit();
 
   /**
+   * Get the size of the on heap memstore above which flushes are forced.
+   */
+  long getOnHeapMemStoreLowMark();
+
+  /**
    * Get the limit size of the off heap memstore.
    */
   long getOffHeapMemStoreLimit();

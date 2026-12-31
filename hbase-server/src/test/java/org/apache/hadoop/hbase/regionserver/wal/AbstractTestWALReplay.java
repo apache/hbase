@@ -1091,6 +1091,11 @@ public abstract class AbstractTestWALReplay {
     public void setGlobalMemStoreLimit(long globalMemStoreSize) {
 
     }
+
+    @Override
+    public void setGlobalMemStoreLimitAndLowMark(long limit, long lowMark) {
+
+    }
   }
 
   private WALKeyImpl createWALKey(final TableName tableName, final RegionInfo hri,

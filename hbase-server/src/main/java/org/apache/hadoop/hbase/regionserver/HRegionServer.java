@@ -1525,6 +1525,7 @@ public class HRegionServer extends HBaseServerBase<RSRpcServices>
       this.hMemManager =
         new HeapMemoryManager(this.blockCache, this.cacheFlusher, this, regionServerAccounting);
       this.hMemManager.start(getChoreService());
+      configurationManager.registerObserver(this.hMemManager);
     }
   }
 
