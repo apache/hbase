@@ -43,7 +43,7 @@ public class ByteBufferKeyOnlyKeyValue extends ByteBufferExtendedCell {
 
   /**
    * Used in cases where we want to avoid lot of garbage by allocating new objects with different
-   * keys. Use the emtpy construtor and set the keys using {@link #setKey(ByteBuffer, int, int)}
+   * keys. Use the empty constructor and set the keys using {@link #setKey(ByteBuffer, int, int)}
    */
   public ByteBufferKeyOnlyKeyValue() {
   }

@@ -242,7 +242,7 @@ public class Result implements CellScannable, CellScanner {
     }
     int pos = binarySearch(kvs, family, qualifier);
     if (pos == -1) {
-      return result; // cant find it
+      return result; // can't find it
     }
 
     for (int i = pos; i < kvs.length; i++) {

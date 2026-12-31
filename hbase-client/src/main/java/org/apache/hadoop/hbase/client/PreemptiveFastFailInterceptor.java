@@ -223,7 +223,7 @@ class PreemptiveFastFailInterceptor extends RetryingCallerInterceptor {
   }
 
   /**
-   * Check to see if the client should try to connnect to the server, inspite of knowing that it is
+   * Check to see if the client should try to connect to the server, in spite of knowing that it is
    * in the fast fail mode. The idea here is that we want just one client thread to be actively
    * trying to reconnect, while all the other threads trying to reach the server will short circuit.
    * @return true if the client should try to connect to the server.
@@ -263,7 +263,7 @@ class PreemptiveFastFailInterceptor extends RetryingCallerInterceptor {
       long currentTime = EnvironmentEdgeManager.currentTime();
       fInfo.timeOfLatestAttemptMilliSec = currentTime;
 
-      // Release the lock if we were retrying inspite of FastFail
+      // Release the lock if we were retrying in spite of FastFail
       if (retryDespiteFastFailMode) {
         fInfo.exclusivelyRetringInspiteOfFastFail.set(false);
         threadRetryingInFastFailMode.get().setValue(false);

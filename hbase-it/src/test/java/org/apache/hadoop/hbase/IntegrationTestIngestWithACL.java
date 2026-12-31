@@ -90,7 +90,7 @@ public class IntegrationTestIngestWithACL extends IntegrationTestIngest {
     super.addOptions();
     super.addOptWithArg(OPT_SUPERUSER, "Super user name used to add the ACL permissions");
     super.addOptWithArg(OPT_USERS,
-      "List of users to be added with the ACLs.  Should be comma seperated.");
+      "List of users to be added with the ACLs.  Should be comma separated.");
     super.addOptWithArg(OPT_AUTHN,
       "The name of the properties file that contains"
         + " kerberos key tab file and principal definitions. The principal key in the file"

@@ -153,7 +153,7 @@ class ScannerCallableWithReplicas implements RetryingCallable<Result[]> {
     // 2. We should close the "losing" scanners (scanners other than the ones we hear back
     // from first)
     //
-    // Since RegionReplication is a table attribute, it wont change as long as table is enabled,
+    // Since RegionReplication is a table attribute, it won't change as long as table is enabled,
     // it just needs to be set once.
 
     if (regionReplication <= 0) {
@@ -216,7 +216,7 @@ class ScannerCallableWithReplicas implements RetryingCallable<Result[]> {
         LOG.debug("Scan with primary region returns " + e.getCause());
       }
 
-      // If rl's size is 1 or scan's consitency is strong, or scan is over specific replica,
+      // If rl's size is 1 or scan's consistency is strong, or scan is over specific replica,
       // it needs to throw out the exception from the primary replica
       if (
         regionReplication == 1 || scan.getConsistency() == Consistency.STRONG

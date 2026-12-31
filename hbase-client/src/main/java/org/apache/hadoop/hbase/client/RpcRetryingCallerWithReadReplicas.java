@@ -110,7 +110,7 @@ public class RpcRetryingCallerWithReadReplicas {
      * retries. - set the location to the right region, depending on the replica.
      */
     @Override
-    // TODO: Very like the super class implemenation. Can we shrink this down?
+    // TODO: Very like the super class implementation. Can we shrink this down?
     public void prepare(final boolean reload) throws IOException {
       if (getRpcController().isCanceled()) return;
       if (Thread.interrupted()) {
@@ -131,7 +131,7 @@ public class RpcRetryingCallerWithReadReplicas {
     }
 
     @Override
-    // TODO: Very like the super class implemenation. Can we shrink this down?
+    // TODO: Very like the super class implementation. Can we shrink this down?
     protected Result rpcCall() throws Exception {
       if (getRpcController().isCanceled()) return null;
       if (Thread.interrupted()) {

@@ -285,7 +285,7 @@ public class CompactionTool extends Configured implements Tool {
 
     /**
      * Create the input file for the given directories to compact. The file is a TextFile with each
-     * line corrisponding to a store files directory to compact.
+     * line corresponding to a store files directory to compact.
      */
     public static List<Path> createInputFile(final FileSystem fs, final FileSystem stagingFs,
       final Path path, final Set<Path> toCompactDirs) throws IOException {

@@ -129,11 +129,11 @@ import org.apache.hbase.thirdparty.com.google.common.base.Throwables;
  * info:merge*             => contains a serialized HRI for a merge parent region. There will be two
  *                             or more of these columns in a row. A row that has these columns is
  *                             undergoing a merge and is the result of the merge. Columns listed
- *                             in marge* columns are the parents of this merged region. Example
+ *                             in merge* columns are the parents of this merged region. Example
  *                             columns: info:merge0001, info:merge0002. You make also see 'mergeA',
  *                             and 'mergeB'. This is old form replaced by the new format that allows
  *                             for more than two parents to be merged at a time.
- * TODO: Add rep_barrier for serial replication explaination. See SerialReplicationChecker.
+ * TODO: Add rep_barrier for serial replication explanation. See SerialReplicationChecker.
  * </pre>
  * </p>
  * <p>
@@ -280,7 +280,7 @@ public class MetaTableAccessor {
       row = getMetaKeyForRegion(parsedInfo);
     } catch (Exception parseEx) {
       // If it is not a valid regionName(i.e, tableName), it needs to return null here
-      // as querying meta table wont help.
+      // as querying meta table won't help.
       return null;
     }
     Get get = new Get(row);
@@ -748,7 +748,7 @@ public class MetaTableAccessor {
    * Performs a scan of META table for given table starting from given row.
    * @param connection connection we're using
    * @param visitor    visitor to call
-   * @param tableName  table withing we scan
+   * @param tableName  table within we scan
    * @param row        start scan from this row
    * @param rowLimit   max number of rows to return
    */

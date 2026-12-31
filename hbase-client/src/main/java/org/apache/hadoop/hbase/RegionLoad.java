@@ -36,7 +36,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.ClusterStatusProtos;
 @InterfaceAudience.Public
 @Deprecated
 public class RegionLoad implements RegionMetrics {
-  // DONT use this pb object since the byte array backed may be modified in rpc layer
+  // DON'T use this pb object since the byte array backed may be modified in rpc layer
   // we keep this pb object for BC.
   protected ClusterStatusProtos.RegionLoad regionLoadPB;
   private final RegionMetrics metrics;

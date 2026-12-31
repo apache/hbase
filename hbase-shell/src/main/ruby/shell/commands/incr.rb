@@ -59,5 +59,5 @@ EOF
   end
 end
 
-# add incr comamnd to Table
+# add incr command to Table
 ::Hbase::Table.add_shell_command('incr')

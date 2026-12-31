@@ -1109,8 +1109,8 @@ public class HTable implements Table {
   }
 
   /**
-   * The pool is used for mutli requests for this HTable
-   * @return the pool used for mutli
+   * The pool is used for multi requests for this HTable
+   * @return the pool used for multi
    */
   ExecutorService getPool() {
     return this.pool;

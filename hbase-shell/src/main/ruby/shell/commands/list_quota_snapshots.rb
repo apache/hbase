@@ -31,7 +31,7 @@ By default, this command will read all snapshots stored in the system from
 the hbase:quota table. A table name or namespace can be provided to filter
 the snapshots returned. RegionServers maintain a copy of snapshots, refreshing
 at a regular interval; by providing a RegionServer option, snapshots will
-be retreived from that RegionServer instead of the quota table.
+be retrieved from that RegionServer instead of the quota table.
 
 For example:
 

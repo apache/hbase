@@ -47,7 +47,7 @@ class FastFailInterceptorContext extends RetryingCallerInterceptorContext {
   // The server that would be contacted to successfully complete this operation.
   private ServerName server;
 
-  // The number of the retry we are currenty doing.
+  // The number of the retry we are currently doing.
   private int tries;
 
   public MutableBoolean getCouldNotCommunicateWithServer() {

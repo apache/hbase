@@ -65,7 +65,7 @@ public class TestMultiByteBuffInputStream {
     assertEquals(2, bbis.available());
     ib = new byte[4];
     int read = bbis.read(ib, 0, ib.length);
-    // We dont have 4 bytes remainig but only 2. So onlt those should be returned back
+    // We don't have 4 bytes remaining but only 2. So only those should be returned back
     assertEquals(2, read);
     assertEquals(2, Bytes.toShort(ib));
     assertEquals(0, bbis.available());

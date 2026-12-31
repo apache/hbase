@@ -517,7 +517,7 @@ public abstract class ClientScanner extends AbstractClientScanner {
           // Caller of this method just wants a Result. If we see a heartbeat message, it means
           // processing of the scan is taking a long time server side. Rather than continue to
           // loop until a limit (e.g. size or caching) is reached, break out early to avoid causing
-          // unnecesary delays to the caller
+          // unnecessary delays to the caller
           LOG.trace("Heartbeat message received and cache contains Results. "
             + "Breaking out of scan loop");
           // we know that the region has not been exhausted yet so just break without calling

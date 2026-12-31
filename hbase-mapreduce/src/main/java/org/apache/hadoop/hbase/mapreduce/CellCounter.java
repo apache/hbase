@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
 import org.apache.hbase.thirdparty.com.google.common.base.Preconditions;
 
 /**
- * A job with a a map and reduce phase to count cells in a table. The counter lists the following
+ * A job with a map and reduce phase to count cells in a table. The counter lists the following
  * stats for a given table:
  *
  * <pre>

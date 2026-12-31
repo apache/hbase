@@ -20,7 +20,7 @@ package org.apache.hadoop.hbase.util;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
- * A generic class for pair of an Object and and a primitive int value.
+ * A generic class for pair of an Object and a primitive int value.
  */
 @InterfaceAudience.Private
 public class ObjectIntPair<T> {

@@ -500,7 +500,7 @@ public class TestRowProcessorEndpoint {
         throws IOException {
 
         // Override the time to avoid race-condition in the unit test caused by
-        // inacurate timer on some machines
+        // inaccurate timer on some machines
         now = myTimer.getAndIncrement();
 
         // Scan both rows

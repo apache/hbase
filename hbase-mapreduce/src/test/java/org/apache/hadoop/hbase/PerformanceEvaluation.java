@@ -732,7 +732,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     boolean writeToWAL = true;
     boolean autoFlush = false;
     boolean oneCon = false;
-    int connCount = -1; // wil decide the actual num later
+    int connCount = -1; // will decide the actual num later
     boolean useTags = false;
     int noOfTags = 1;
     boolean reportLatency = false;
@@ -756,7 +756,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     int columns = 1;
     int families = 1;
     int caching = 30;
-    int latencyThreshold = 0; // in millsecond
+    int latencyThreshold = 0; // in millisecond
     boolean addColumns = true;
     MemoryCompactionPolicy inMemoryCompaction =
       MemoryCompactionPolicy.valueOf(CompactingMemStore.COMPACTING_MEMSTORE_TYPE_DEFAULT);
@@ -2801,7 +2801,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     System.err.println();
     System.err.println("Class:");
     System.err.println("To run any custom implementation of PerformanceEvaluation.Test, "
-      + "provide the classname of the implementaion class in place of "
+      + "provide the classname of the implementation class in place of "
       + "command name and it will be loaded at runtime from classpath.:");
     System.err.println("Please consider to contribute back "
       + "this custom test impl into a builtin PE command for the benefit of the community");

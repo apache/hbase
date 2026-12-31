@@ -487,7 +487,7 @@ public class TableMapReduceUtil {
    * ensemble, which contains: hbase.zookeeper.quorum, hbase.zookeeper.client.port and
    * zookeeper.znode.parent
    * @param job           The job that requires the permission.
-   * @param quorumAddress string that contains the 3 required configuratins
+   * @param quorumAddress string that contains the 3 required configurations
    * @throws IOException When the authentication token cannot be obtained.
    * @deprecated Since 1.2.0 and will be removed in 3.0.0. Use
    *             {@link #initCredentialsForCluster(Job, Configuration)} instead.

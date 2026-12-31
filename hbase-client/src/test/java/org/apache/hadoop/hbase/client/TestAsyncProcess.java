@@ -1947,7 +1947,7 @@ public class TestAsyncProcess {
     assertEquals(0, mutator.getCurrentWriteBufferSize());
     assertFalse(iter0.hasNext());
     assertFalse(iter1.hasNext());
-    // ra0 doest handle the mutation so the mutation won't be pushed back to buffer
+    // ra0 doesn't handle the mutation so the mutation won't be pushed back to buffer
     iter0.remove();
     ra0.close();
     assertEquals(0, mutator.size());

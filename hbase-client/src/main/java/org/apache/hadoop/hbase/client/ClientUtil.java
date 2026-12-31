@@ -35,7 +35,7 @@ public class ClientUtil {
 
   /**
    * <p>
-   * When scanning for a prefix the scan should stop immediately after the the last row that has the
+   * When scanning for a prefix the scan should stop immediately after the last row that has the
    * specified prefix. This method calculates the closest next rowKey immediately following the
    * given rowKeyPrefix.
    * </p>

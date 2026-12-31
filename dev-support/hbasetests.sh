@@ -48,7 +48,7 @@
 
 #exit
 
-#set to 0 to run only developpers tests (small & medium categories)
+#set to 0 to run only developers tests (small & medium categories)
 runAllTests=0
 
 #set to 1 to replay the failed tests. Previous reports are kept in
@@ -59,7 +59,7 @@ replayFailed=0
 # instead of two
 parallelMaven=1
 
-#harcoded list of tests that often fail. We don't want to add any
+#hardcoded list of tests that often fail. We don't want to add any
 # complexity around then so there are not run in parallel but after
 # the others
 #The ',' at the end is mandatory
@@ -271,7 +271,7 @@ then
   echo "Running all tests, small, medium and large"
   longList="$mediumList,$largeList"
 else
-  echo "Running developper tests only, small and medium categories"
+  echo "Running developer tests only, small and medium categories"
   longList=$mediumList
 fi
 

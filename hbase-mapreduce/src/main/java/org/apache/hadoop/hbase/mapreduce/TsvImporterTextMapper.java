@@ -35,7 +35,7 @@ import org.apache.yetus.audience.InterfaceAudience;
 public class TsvImporterTextMapper
   extends Mapper<LongWritable, Text, ImmutableBytesWritable, Text> {
 
-  /** Column seperator */
+  /** Column separator */
   private String separator;
 
   /** Should skip bad lines */

@@ -174,7 +174,7 @@ public class MyLittleHBaseClient {
            // }
          } finally {
            // Make sure you close your scanners when you are done!
-           // Thats why we have it inside a try/finally clause
+           // That's why we have it inside a try/finally clause
            scanner.close();
          }
 

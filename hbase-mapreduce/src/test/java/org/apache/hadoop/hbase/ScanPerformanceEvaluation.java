@@ -126,7 +126,7 @@ public class ScanPerformanceEvaluation extends AbstractHBaseTool {
     System.out.println("total time to read: " + streamTimer.elapsed(TimeUnit.MILLISECONDS) + " ms");
     System.out.println(
       "total bytes: " + totalBytes + " bytes (" + Strings.humanReadableInt(totalBytes) + ")");
-    System.out.println("throghput  : " + Strings.humanReadableInt((long) throughput) + "B/s");
+    System.out.println("throughput  : " + Strings.humanReadableInt((long) throughput) + "B/s");
   }
 
   private Scan getScan() {

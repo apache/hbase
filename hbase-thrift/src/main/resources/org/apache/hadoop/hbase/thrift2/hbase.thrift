@@ -949,7 +949,7 @@ service THBaseService {
   ) throws (1: TIOError io)
 
   /**
-  * Enalbe a table
+  * Enable a table
   **/
   void enableTable(
     /** the tablename to enable */
@@ -994,7 +994,7 @@ service THBaseService {
   /**
    * Use this api to check if the table has been created with the specified number of splitkeys
    * which was used while creating the given table. Note : If this api is used after a table's
-   * region gets splitted, the api may return false.
+   * region gets split, the api may return false.
    *
    * @return true if table is available, false if not
    *
@@ -1077,7 +1077,7 @@ service THBaseService {
 
   /**
   *  Get a namespace descriptor by name.
-  *  @retrun the descriptor
+  *  @return the descriptor
   **/
   TNamespaceDescriptor getNamespaceDescriptor(
     /** name of namespace descriptor */

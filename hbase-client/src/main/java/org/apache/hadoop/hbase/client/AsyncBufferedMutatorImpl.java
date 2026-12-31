@@ -222,7 +222,7 @@ class AsyncBufferedMutatorImpl implements AsyncBufferedMutator {
     return futures;
   }
 
-  // The only difference bewteen flush and close is that, we will set closed to true before sending
+  // The only difference between flush and close is that, we will set closed to true before sending
   // out the batch to prevent further flush or close
   private void flushOrClose(boolean close) {
     Batch batch = null;
