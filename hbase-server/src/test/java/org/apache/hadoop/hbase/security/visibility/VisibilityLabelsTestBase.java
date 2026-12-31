@@ -641,30 +641,30 @@ public abstract class VisibilityLabelsTestBase {
     Admin admin = TEST_UTIL.getAdmin();
     try {
       admin.disableTable(LABELS_TABLE_NAME);
-      fail("Lables table should not get disabled by user.");
+      fail("Labels table should not get disabled by user.");
     } catch (Exception e) {
     }
     try {
       admin.deleteTable(LABELS_TABLE_NAME);
-      fail("Lables table should not get disabled by user.");
+      fail("Labels table should not get disabled by user.");
     } catch (Exception e) {
     }
     try {
       HColumnDescriptor hcd = new HColumnDescriptor("testFamily");
       admin.addColumnFamily(LABELS_TABLE_NAME, hcd);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
       admin.deleteColumnFamily(LABELS_TABLE_NAME, VisibilityConstants.LABELS_TABLE_FAMILY);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
       HColumnDescriptor hcd = new HColumnDescriptor(VisibilityConstants.LABELS_TABLE_FAMILY);
       hcd.setBloomFilterType(BloomType.ROWCOL);
       admin.modifyColumnFamily(LABELS_TABLE_NAME, hcd);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
     try {
@@ -672,7 +672,7 @@ public abstract class VisibilityLabelsTestBase {
       htd.addFamily(new HColumnDescriptor("f1"));
       htd.addFamily(new HColumnDescriptor("f2"));
       admin.modifyTable(LABELS_TABLE_NAME, htd);
-      fail("Lables table should not get altered by user.");
+      fail("Labels table should not get altered by user.");
     } catch (Exception e) {
     }
   }

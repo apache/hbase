@@ -145,7 +145,7 @@ public class TestWALMonotonicallyIncreasingSeqId {
         }
 
       } catch (Throwable t) {
-        LOG.warn("Error happend when Increment: ", t);
+        LOG.warn("Error happened when Increment: ", t);
       }
     }
   }
@@ -171,7 +171,7 @@ public class TestWALMonotonicallyIncreasingSeqId {
         }
 
       } catch (Throwable t) {
-        LOG.warn("Error happend when Put: ", t);
+        LOG.warn("Error happened when Put: ", t);
       }
     }
   }

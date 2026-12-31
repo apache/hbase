@@ -1447,7 +1447,7 @@ public class FromClientSideTest5 extends FromClientSideTestBase {
         FSUtils.getFamilyDirs(TEST_UTIL.getTestFileSystem(), regionDirs.get(0));
       assertEquals(2, familyDirs.size());
 
-      // Insert record but dont flush the table
+      // Insert record but don't flush the table
       t.put(new Put(ROW).addColumn(cf1, QUALIFIER, Bytes.toBytes("val2")));
       t.put(new Put(ROW).addColumn(cf2, QUALIFIER, Bytes.toBytes("val2")));
 

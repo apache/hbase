@@ -83,7 +83,7 @@ import org.slf4j.LoggerFactory;
  * mrmBuilder.addMutationRequest(m3);
  * mrmBuilder.addMutationRequest(m4);
  *
- * // We can also specify conditions to preform conditional update
+ * // We can also specify conditions to perform conditional update
  * mrmBuilder.addCondition(ProtobufUtil.toCondition(row, FAMILY, QUALIFIER,
  *  CompareOperator.EQUAL, value, TimeRange.allTime()));
  *

@@ -124,7 +124,7 @@ public class TestRecoveredEdits {
   private void testReplayWorksWithMemoryCompactionPolicy(MemoryCompactionPolicy policy)
     throws IOException {
     Configuration conf = new Configuration(TEST_UTIL.getConfiguration());
-    // Set it so we flush every 1M or so. Thats a lot.
+    // Set it so we flush every 1M or so. That's a lot.
     conf.setInt(HConstants.HREGION_MEMSTORE_FLUSH_SIZE, 1024 * 1024);
     conf.set(CompactingMemStore.COMPACTING_MEMSTORE_TYPE_KEY, String.valueOf(policy).toLowerCase());
     TableDescriptor tableDescriptor = TableDescriptorBuilder

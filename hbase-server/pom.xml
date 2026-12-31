@@ -84,7 +84,7 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <!--Needed by the visiblity tags and acl CPEP things
+      <!--Needed by the visibility tags and acl CPEP things
            in here in hbase-server (that should be out in hbase-endpoints
            or integrated). -->
       <groupId>org.apache.hbase</groupId>

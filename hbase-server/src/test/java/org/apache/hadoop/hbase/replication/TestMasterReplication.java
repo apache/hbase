@@ -437,7 +437,7 @@ public class TestMasterReplication {
 
   /**
    * Tests that base replication peer configs are applied on peer creation and the configs are
-   * overriden if updated as part of updateReplicationPeerConfig()
+   * overridden if updated as part of updateReplicationPeerConfig()
    */
   @Test
   public void testBasePeerConfigsForReplicationPeer() throws Exception {

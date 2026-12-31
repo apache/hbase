@@ -189,7 +189,7 @@ public class TestClientOperationTimeout {
   }
 
   /**
-   * AsyncProcess has an overall waitUntilDone with a timeout, and if all callables dont finish by
+   * AsyncProcess has an overall waitUntilDone with a timeout, and if all callables don't finish by
    * then it throws a SocketTimeoutException. The callables themselves also try to honor the
    * operation timeout and result in OperationTimeoutExceededException (wrapped in
    * RetriesExhausted). The latter is the more user-friendly exception because it contains details

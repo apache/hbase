@@ -61,7 +61,7 @@ public class TestRegionsOnMasterOptions {
   private String systemTablesOnMasterOldValue;
   private static final int SLAVES = 3;
   private static final int MASTERS = 2;
-  // Make the count of REGIONS high enough so I can distingush case where master is only carrying
+  // Make the count of REGIONS high enough so I can distinguish case where master is only carrying
   // system regions from the case where it is carrying any region; i.e. 2 system regions vs more
   // if user + system.
   private static final int REGIONS = 12;

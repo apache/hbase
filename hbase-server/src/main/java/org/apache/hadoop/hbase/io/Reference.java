@@ -161,7 +161,7 @@ public class Reference {
       // WATCHOUT! Return in middle of function!!!
       if (ProtobufUtil.isPBMagicPrefix(pbuf)) return convert(FSProtos.Reference.parseFrom(in));
       // Else presume Writables. Need to reset the stream since it didn't start w/ pb.
-      // We won't bother rewriting thie Reference as a pb since Reference is transitory.
+      // We won't bother rewriting this Reference as a pb since Reference is transitory.
       in.reset();
       Reference r = new Reference();
       DataInputStream dis = new DataInputStream(in);

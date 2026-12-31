@@ -154,7 +154,7 @@ public class TestMetaTableAccessorNoCluster {
       final ClientProtos.ClientService.BlockingInterface implementation =
         Mockito.mock(ClientProtos.ClientService.BlockingInterface.class);
       // When scan called throw IOE 'Server not running' a few times
-      // before we return a scanner id. Whats WEIRD is that these
+      // before we return a scanner id. What's WEIRD is that these
       // exceptions do not show in the log because they are caught and only
       // printed if we FAIL. We eventually succeed after retry so these don't
       // show. We will know if they happened or not because we will ask

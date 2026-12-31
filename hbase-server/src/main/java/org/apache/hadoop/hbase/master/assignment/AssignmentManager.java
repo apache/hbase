@@ -798,7 +798,7 @@ public class AssignmentManager {
 
   /**
    * Create an assign TransitRegionStateProcedure. Does NO checking of RegionState. Presumes
-   * appriopriate state ripe for assign.
+   * appropriate state ripe for assign.
    * @see #createAssignProcedure(RegionInfo, ServerName, boolean)
    */
   private TransitRegionStateProcedure createAssignProcedure(RegionStateNode regionNode,
@@ -908,7 +908,7 @@ public class AssignmentManager {
    * Create round-robin assigns. Use on table creation to distribute out regions across cluster.
    * @return AssignProcedures made out of the passed in <code>hris</code> and a call to the balancer
    *         to populate the assigns with targets chosen using round-robin (default balancer
-   *         scheme). If at assign-time, the target chosen is no longer up, thats fine, the
+   *         scheme). If at assign-time, the target chosen is no longer up, that's fine, the
    *         AssignProcedure will ask the balancer for a new target, and so on.
    */
   public TransitRegionStateProcedure[] createRoundRobinAssignProcedures(List<RegionInfo> hris,
@@ -941,7 +941,7 @@ public class AssignmentManager {
    * Create round-robin assigns. Use on table creation to distribute out regions across cluster.
    * @return AssignProcedures made out of the passed in <code>hris</code> and a call to the balancer
    *         to populate the assigns with targets chosen using round-robin (default balancer
-   *         scheme). If at assign-time, the target chosen is no longer up, thats fine, the
+   *         scheme). If at assign-time, the target chosen is no longer up, that's fine, the
    *         AssignProcedure will ask the balancer for a new target, and so on.
    */
   public TransitRegionStateProcedure[] createRoundRobinAssignProcedures(List<RegionInfo> hris) {
@@ -1435,11 +1435,11 @@ public class AssignmentManager {
   // ============================================================================================
   /**
    * The master will call this method when the RS send the regionServerReport(). The report will
-   * contains the "online regions". This method will check the the online regions against the
-   * in-memory state of the AM, and we will log a warn message if there is a mismatch. This is
-   * because that there is no fencing between the reportRegionStateTransition method and
-   * regionServerReport method, so there could be race and introduce inconsistency here, but
-   * actually there is no problem.
+   * contains the "online regions". This method will check the online regions against the in-memory
+   * state of the AM, and we will log a warn message if there is a mismatch. This is because that
+   * there is no fencing between the reportRegionStateTransition method and regionServerReport
+   * method, so there could be race and introduce inconsistency here, but actually there is no
+   * problem.
    * <p/>
    * Please see HBASE-21421 and HBASE-21463 for more details.
    */
@@ -1857,7 +1857,7 @@ public class AssignmentManager {
       RegionStateNode regionNode = regionStates.getOrCreateRegionStateNode(regionInfo);
       // Do not need to lock on regionNode, as we can make sure that before we finish loading
       // meta, all the related procedures can not be executed. The only exception is for meta
-      // region related operations, but here we do not load the informations for meta region.
+      // region related operations, but here we do not load the information for meta region.
       regionNode.setState(localState);
       regionNode.setLastHost(lastHost);
       regionNode.setRegionLocation(regionLocation);

@@ -346,7 +346,7 @@ public class HRegionFileSystem {
   /**
    * Remove the region family from disk, archiving the store files.
    * @param familyName Column Family Name
-   * @throws IOException if an error occours during the archiving
+   * @throws IOException if an error occurs during the archiving
    */
   public void deleteFamily(final String familyName) throws IOException {
     // archive family store files
@@ -371,8 +371,8 @@ public class HRegionFileSystem {
   }
 
   /**
-   * Generate a unique temporary Path. Used in conjuction with commitStoreFile() to get a safer file
-   * creation. <code>
+   * Generate a unique temporary Path. Used in conjunction with commitStoreFile() to get a safer
+   * file creation. <code>
    * Path file = fs.createTempName();
    * ...StoreFile.Writer(file)...
    * fs.commitStoreFile("family", file);
@@ -384,8 +384,8 @@ public class HRegionFileSystem {
   }
 
   /**
-   * Generate a unique temporary Path. Used in conjuction with commitStoreFile() to get a safer file
-   * creation. <code>
+   * Generate a unique temporary Path. Used in conjunction with commitStoreFile() to get a safer
+   * file creation. <code>
    * Path file = fs.createTempName();
    * ...StoreFile.Writer(file)...
    * fs.commitStoreFile("family", file);
@@ -596,7 +596,7 @@ public class HRegionFileSystem {
   }
 
   /**
-   * Write out a split reference. Package local so it doesnt leak out of regionserver.
+   * Write out a split reference. Package local so it doesn't leak out of regionserver.
    * @param hri         {@link RegionInfo} of the destination
    * @param familyName  Column Family Name
    * @param f           File to split.
@@ -839,7 +839,7 @@ public class HRegionFileSystem {
       FileStatus status = fs.getFileStatus(regionInfoFile);
       if (status != null && status.getLen() == content.length) {
         // Then assume the content good and move on.
-        // NOTE: that the length is not sufficient to define the the content matches.
+        // NOTE: that the length is not sufficient to define the content matches.
         return;
       }
 

@@ -132,7 +132,7 @@ public abstract class ServerCommandLine extends Configured implements Tool {
 
   /**
    * Parse and run the given command line. This will exit the JVM with the exit code returned from
-   * <code>run()</code>. If return code is 0, wait for atmost 30 seconds for all non-daemon threads
+   * <code>run()</code>. If return code is 0, wait for at most 30 seconds for all non-daemon threads
    * to quit, otherwise exit the jvm
    */
   public void doMain(String args[]) {

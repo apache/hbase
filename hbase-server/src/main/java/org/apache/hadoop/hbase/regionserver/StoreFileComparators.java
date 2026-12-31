@@ -28,10 +28,10 @@ import org.apache.yetus.audience.InterfaceAudience;
 @InterfaceAudience.Private
 final class StoreFileComparators {
   /**
-   * Comparator that compares based on the Sequence Ids of the the store files. Bulk loads that did
-   * not request a seq ID are given a seq id of -1; thus, they are placed before all non- bulk
-   * loads, and bulk loads with sequence Id. Among these files, the size is used to determine the
-   * ordering, then bulkLoadTime. If there are ties, the path name is used as a tie-breaker.
+   * Comparator that compares based on the Sequence Ids of the store files. Bulk loads that did not
+   * request a seq ID are given a seq id of -1; thus, they are placed before all non- bulk loads,
+   * and bulk loads with sequence Id. Among these files, the size is used to determine the ordering,
+   * then bulkLoadTime. If there are ties, the path name is used as a tie-breaker.
    */
   public static final Comparator<HStoreFile> SEQ_ID =
     Comparator.comparingLong(HStoreFile::getMaxSequenceId)

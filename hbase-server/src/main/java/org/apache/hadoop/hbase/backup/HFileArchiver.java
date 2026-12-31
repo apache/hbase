@@ -327,9 +327,9 @@ public class HFileArchiver {
    * @param conf          {@link Configuration} to determine the archive directory.
    * @param fs            the filesystem used for storing WAL files.
    * @param regionInfo    {@link RegionInfo} a pseudo region representation for the archiving logic.
-   * @param family        a pseudo familiy representation for the archiving logic.
+   * @param family        a pseudo family representation for the archiving logic.
    * @param replayedEdits the recovered edits to be archived.
-   * @throws IOException if files can't be achived due to some internal error.
+   * @throws IOException if files can't be archived due to some internal error.
    */
   public static void archiveRecoveredEdits(Configuration conf, FileSystem fs, RegionInfo regionInfo,
     byte[] family, Collection<HStoreFile> replayedEdits) throws IOException {
@@ -465,7 +465,7 @@ public class HFileArchiver {
    * @param baseArchiveDir base archive directory to store the files. If any of the files to archive
    *                       are directories, will append the name of the directory to the base
    *                       archive directory name, creating a parallel structure.
-   * @param toArchive      files/directories that need to be archvied
+   * @param toArchive      files/directories that need to be archived
    * @param start          time the archiving started - used for resolving archive conflicts.
    * @return the list of failed to archive files.
    * @throws IOException if an unexpected file operation exception occurred

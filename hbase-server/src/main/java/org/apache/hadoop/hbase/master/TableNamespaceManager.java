@@ -61,7 +61,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.HBaseProtos;
  * This is a helper class used internally to manage the namespace metadata that is stored in
  * TableName.NAMESPACE_TABLE_NAME. It also mirrors updates to the ZK store by forwarding updates to
  * {@link org.apache.hadoop.hbase.ZKNamespaceManager}. WARNING: Do not use. Go via the higher-level
- * {@link ClusterSchema} API instead. This manager is likely to go aways anyways.
+ * {@link ClusterSchema} API instead. This manager is likely to go away anyways.
  */
 @InterfaceAudience.Private
 @edu.umd.cs.findbugs.annotations.SuppressWarnings(value = "IS2_INCONSISTENT_SYNC",

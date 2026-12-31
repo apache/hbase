@@ -240,7 +240,7 @@ public class TestFastFail {
       + " numPFFEs: " + numPreemptiveFastFailExceptions.get());
 
     assertEquals(nThreads, numFailedThreads.get() + numSuccessfullThreads.get(),
-      "The expected number of all the successfull and the failed "
+      "The expected number of all the successful and the failed "
         + "threads should equal the total number of threads that we spawned");
     assertEquals(numFailedThreads.get(), numThreadsReturnedFalse,
       "All the failures should be coming from the secondput failure");
@@ -249,9 +249,9 @@ public class TestFastFail {
     assertEquals(numThreadsReturnedTrue, numSuccessfullThreads.get(),
       "The regionservers that returned true should equal to the number of successful threads");
     assertTrue(MyPreemptiveFastFailInterceptor.numBraveSouls.get() > 0,
-      "There will be atleast one thread that retried instead of failing");
+      "There will be at least one thread that retried instead of failing");
     assertTrue(numPreemptiveFastFailExceptions.get() > 0,
-      "There will be atleast one PreemptiveFastFail exception,"
+      "There will be at least one PreemptiveFastFail exception,"
         + " otherwise, the test makes little sense. numPreemptiveFastFailExceptions: "
         + numPreemptiveFastFailExceptions.get());
 

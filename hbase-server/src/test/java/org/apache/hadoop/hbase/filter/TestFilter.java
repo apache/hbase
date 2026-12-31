@@ -531,7 +531,7 @@ public class TestFilter {
   }
 
   /**
-   * Tests the the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
+   * Tests the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
    * {@link Filter#filterRow()} method. See HBASE-2258.
    */
   @Test
@@ -603,7 +603,7 @@ public class TestFilter {
   }
 
   /**
-   * Tests the the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
+   * Tests the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
    * {@link Filter#filterRowKey(Cell)} method. See HBASE-2258.
    */
   @Test
@@ -628,7 +628,7 @@ public class TestFilter {
   }
 
   /**
-   * Tests the the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
+   * Tests the {@link WhileMatchFilter} works in combination with a {@link Filter} that uses the
    * {@link Filter#filterCell(Cell)} method. See HBASE-2258.
    */
   @Test

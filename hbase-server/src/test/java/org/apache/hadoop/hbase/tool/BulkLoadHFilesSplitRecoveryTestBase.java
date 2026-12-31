@@ -566,7 +566,7 @@ public class BulkLoadHFilesSplitRecoveryTestBase {
       // TMP_DIR under family path
       tmpPath = new Path(tmpPath, LoadIncrementalHFiles.TMP_DIR);
       FileSystem fs = bulk.getFileSystem(util.getConfiguration());
-      // HFiles have been splitted, there is TMP_DIR
+      // HFiles have been split, there is TMP_DIR
       assertTrue(fs.exists(tmpPath));
       // TMP_DIR should have been cleaned-up
       assertNull(CommonFSUtils.listStatus(fs, tmpPath),
@@ -645,7 +645,7 @@ public class BulkLoadHFilesSplitRecoveryTestBase {
       Admin admin = connection.getAdmin()) {
       loader.doBulkLoad(dir, admin, t, locator);
     } catch (Exception e) {
-      LOG.error("exeception=", e);
+      LOG.error("exception=", e);
     }
     // check if all the data are loaded into the table.
     this.assertExpectedTable(tableName, ROWCOUNT, 2);

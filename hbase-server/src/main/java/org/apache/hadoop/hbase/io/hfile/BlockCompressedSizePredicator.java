@@ -42,8 +42,8 @@ public interface BlockCompressedSizePredicator {
 
   /**
    * Updates the predicator with both compressed and uncompressed sizes of latest block written. To
-   * be called once the block is finshed and flushed to disk after compression.
-   * @param context      the HFileContext containg the configured max block size.
+   * be called once the block is finished and flushed to disk after compression.
+   * @param context      the HFileContext containing the configured max block size.
    * @param uncompressed the uncompressed size of last block written.
    * @param compressed   the compressed size of last block written.
    */

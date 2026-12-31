@@ -239,7 +239,7 @@ public class RegionStateStore {
         }
       }
     } catch (IOException e) {
-      // TODO: Revist!!!! Means that if a server is loaded, then we will abort our host!
+      // TODO: Revisit!!!! Means that if a server is loaded, then we will abort our host!
       // In tests we abort the Master!
       String msg = String.format("FAILED persisting region=%s state=%s",
         regionInfo.getShortNameToLog(), state);

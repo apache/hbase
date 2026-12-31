@@ -331,7 +331,7 @@ public class DefaultVisibilityLabelServiceImpl implements VisibilityLabelService
     int i = 0;
     boolean updateZk = false;
     for (OperationStatus status : opStatus) {
-      // Update the zk when atleast one of the mutation was added successfully.
+      // Update the zk when at least one of the mutation was added successfully.
       updateZk = updateZk || (status.getOperationStatusCode() == OperationStatusCode.SUCCESS);
       for (; i < finalOpStatus.length; i++) {
         if (finalOpStatus[i] == null) {

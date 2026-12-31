@@ -179,7 +179,7 @@ public class MetricsSource implements BaseSource {
   }
 
   /**
-   * Add on the the number of log edits read
+   * Add on the number of log edits read
    * @param delta the number of log edits read.
    */
   private void incrLogEditsRead(long delta) {
@@ -207,7 +207,7 @@ public class MetricsSource implements BaseSource {
   }
 
   /**
-   * Convience method to apply changes to metrics do to shipping a batch of logs.
+   * Convenience method to apply changes to metrics do to shipping a batch of logs.
    * @param batchSize the size of the batch that was shipped to sinks.
    */
   public void shipBatch(long batchSize, int sizeInBytes) {
@@ -254,7 +254,7 @@ public class MetricsSource implements BaseSource {
   }
 
   /**
-   * Convience method to apply changes to metrics do to shipping a batch of logs.
+   * Convenience method to apply changes to metrics do to shipping a batch of logs.
    * @param batchSize the size of the batch that was shipped to sinks.
    * @param hfiles    total number of hfiles shipped to sinks.
    */

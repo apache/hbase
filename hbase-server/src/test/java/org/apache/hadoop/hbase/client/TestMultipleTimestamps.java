@@ -464,7 +464,7 @@ public class TestMultipleTimestamps {
   }
 
   /**
-   * For row/column specified by rowIdx/colIdx, delete all cells preceeding the specified version.
+   * For row/column specified by rowIdx/colIdx, delete all cells preceding the specified version.
    */
   private void deleteAllVersionsBefore(Table ht, byte[] cf, int rowIdx, int colIdx, long version)
     throws IOException {

@@ -77,7 +77,7 @@ public class SnapshotFileCache implements Stoppable {
   interface SnapshotFileInspector {
     /**
      * Returns a collection of file names needed by the snapshot.
-     * @param fs          {@link FileSystem} where snapshot mainifest files are stored
+     * @param fs          {@link FileSystem} where snapshot manifest files are stored
      * @param snapshotDir {@link Path} to the snapshot directory to scan.
      * @return the collection of file names needed by the snapshot.
      */
@@ -127,8 +127,7 @@ public class SnapshotFileCache implements Stoppable {
    * filesystem
    * @param fs                   {@link FileSystem} where the snapshots are stored
    * @param rootDir              hbase root directory
-   * @param workingFs            {@link FileSystem} where ongoing snapshot mainifest files are
-   *                             stored
+   * @param workingFs            {@link FileSystem} where ongoing snapshot manifest files are stored
    * @param workingDir           Location to store ongoing snapshot manifest files
    * @param cacheRefreshPeriod   period (ms) with which the cache should be refreshed
    * @param cacheRefreshDelay    amount of time to wait for the cache to be refreshed

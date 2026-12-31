@@ -59,7 +59,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.SnapshotProtos.Snapshot
  * files directly from the file system, the user who is running the MR job must have sufficient
  * permissions to access snapshot and reference files. This means that to run mapreduce over
  * snapshot files, the job has to be run as the HBase user or the user must have group or other
- * priviledges in the filesystem (See HBASE-8369). Note that, given other users access to read from
+ * privileges in the filesystem (See HBASE-8369). Note that, given other users access to read from
  * snapshot/data files will completely circumvent the access control enforced by HBase. See
  * org.apache.hadoop.hbase.mapreduce.TableSnapshotInputFormat.
  */

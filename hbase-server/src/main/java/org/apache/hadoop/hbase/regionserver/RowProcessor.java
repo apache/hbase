@@ -59,7 +59,7 @@ public interface RowProcessor<S extends Message, T extends Message> {
   /**
    * Is this operation read only? If this is true, process() should not add any mutations or it
    * throws IOException.
-   * @return ture if read only operation
+   * @return true if read only operation
    */
   boolean readOnly();
 

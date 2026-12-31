@@ -68,7 +68,7 @@ public class WALFactory {
    * After removing the sequence file based WAL, we always use protobuf based WAL reader, and we
    * will also determine whether the WAL file is encrypted and we should use
    * {@link org.apache.hadoop.hbase.regionserver.wal.SecureWALCellCodec} to decode by check the
-   * header of the WAL file, so we do not need to specify a specical reader to read the WAL file
+   * header of the WAL file, so we do not need to specify a special reader to read the WAL file
    * either.
    * <p/>
    * So typically you should not use this config in production.
@@ -106,7 +106,7 @@ public class WALFactory {
   private final WALProvider provider;
   // The meta updates are written to a different wal. If this
   // regionserver holds meta regions, then this ref will be non-null.
-  // lazily intialized; most RegionServers don't deal with META
+  // lazily initialized; most RegionServers don't deal with META
   private final AtomicReference<WALProvider> metaProvider = new AtomicReference<>();
 
   /**
