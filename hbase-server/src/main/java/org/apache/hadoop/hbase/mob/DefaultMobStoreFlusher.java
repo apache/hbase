@@ -180,16 +180,7 @@ public class DefaultMobStoreFlusher extends DefaultStoreFlusher {
     long mobCount = 0;
     long mobSize = 0;
     long time = snapshot.getTimeRangeTracker().getMax();
-    mobFileWriter = mobStore.getStoreEngine().requireWritingToTmpDirFirst()
-      ? mobStore.createWriterInTmp(new Date(time), snapshot.getCellsCount(),
-        store.getColumnFamilyDescriptor().getCompressionType(), store.getRegionInfo().getStartKey(),
-        false)
-      : mobStore.createWriter(new Date(time), snapshot.getCellsCount(),
-        store.getColumnFamilyDescriptor().getCompressionType(), store.getRegionInfo().getStartKey(),
-        false, writerCreationTracker);
-    // the target path is {tableName}/.mob/{cfName}/mobFiles
-    // the relative path is mobFiles
-    byte[] fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+    byte[] fileName = null;
     ScannerContext scannerContext =
       ScannerContext.newBuilder().setBatchLimit(compactionKVMax).build();
     List<Cell> cells = new ArrayList<>();
@@ -217,6 +208,16 @@ public class DefaultMobStoreFlusher extends DefaultStoreFlusher {
             ) {
               writer.append(c);
             } else {
+              if (mobFileWriter == null) {
+                mobFileWriter = mobStore.getStoreEngine().requireWritingToTmpDirFirst()
+                  ? mobStore.createWriterInTmp(new Date(time), snapshot.getCellsCount(),
+                    store.getColumnFamilyDescriptor().getCompressionType(),
+                    store.getRegionInfo().getStartKey(), false)
+                  : mobStore.createWriter(new Date(time), snapshot.getCellsCount(),
+                    store.getColumnFamilyDescriptor().getCompressionType(),
+                    store.getRegionInfo().getStartKey(), false, writerCreationTracker);
+                fileName = Bytes.toBytes(mobFileWriter.getPath().getName());
+              }
               // append the original keyValue in the mob file.
               mobFileWriter.append(c);
               mobSize += c.getValueLength();
@@ -245,7 +246,7 @@ public class DefaultMobStoreFlusher extends DefaultStoreFlusher {
       if (control) {
         throughputController.finish(flushName);
       }
-      if (ioe != null) {
+      if (ioe != null && mobFileWriter != null) {
         mobFileWriter.close();
       }
     }
@@ -266,15 +267,6 @@ public class DefaultMobStoreFlusher extends DefaultStoreFlusher {
       mobStore.updateMobFlushedCellsSize(mobSize);
       // Add mob reference to store file metadata
       mobRefSet.get().add(mobFileWriter.getPath().getName());
-    } else {
-      try {
-        status.setStatus("Flushing mob file " + store + ": no mob cells, closing flushed file");
-        mobFileWriter.close();
-        // If the mob file is empty, delete it instead of committing.
-        store.getFileSystem().delete(mobFileWriter.getPath(), true);
-      } catch (IOException e) {
-        LOG.error("Failed to delete the temp mob file", e);
-      }
     }
   }
 
