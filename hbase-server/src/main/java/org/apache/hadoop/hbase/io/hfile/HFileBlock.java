@@ -235,7 +235,7 @@ public class HFileBlock implements Cacheable {
   /**
    * Space for metadata on a block that gets stored along with the block when we cache it. There are
    * a few bytes stuck on the end of the HFileBlock that we pull in from HDFS. 8 bytes are for the
-   * offset of this block (long) in the file. Offset is important because is is used when we remake
+   * offset of this block (long) in the file. Offset is important because it is used when we remake
    * the CacheKey when we return block to the cache when done. There is also a flag on whether
    * checksumming is being done by hbase or not. See class comment for note on uncertain state of
    * checksumming of blocks that come out of cache (should we or should we not?). Finally there are
@@ -1205,7 +1205,7 @@ public class HFileBlock implements Cacheable {
      * HFileBlock which is used only while writing blocks and caching.
      * <p>
      * TODO: Should there be an option where a cache can ask that hbase preserve block checksums for
-     * checking after a block comes out of the cache? Otehrwise, cache is responsible for blocks
+     * checking after a block comes out of the cache? Otherwise, cache is responsible for blocks
      * being wholesome (ECC memory or if file-backed, it does checksumming).
      */
     HFileBlock getBlockForCaching(CacheConfig cacheConf) {

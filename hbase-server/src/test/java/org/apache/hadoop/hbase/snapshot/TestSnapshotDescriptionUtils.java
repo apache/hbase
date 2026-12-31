@@ -106,7 +106,7 @@ public class TestSnapshotDescriptionUtils {
       SnapshotDescriptionUtils.completeSnapshot(finishedDir, workingDir, fs, workingFs, conf);
       fail("Shouldn't successfully complete move of a non-existent directory.");
     } catch (IOException e) {
-      LOG.info("Correctly failed to move non-existant directory: " + e.getMessage());
+      LOG.info("Correctly failed to move non-existent directory: " + e.getMessage());
     }
   }
 

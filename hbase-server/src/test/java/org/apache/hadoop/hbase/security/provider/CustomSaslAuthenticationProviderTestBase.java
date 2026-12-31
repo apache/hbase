@@ -549,7 +549,7 @@ public abstract class CustomSaslAuthenticationProviderTestBase {
         // use async client connection implementation which throws if there is an exception when
         // fetching the clusterId(). 2.x branches that use non-async client falls back to using a
         // DEFAULT cluster ID in such cases. 3.x behavior makes more sense, especially if the
-        // exception is of type InvalidToken (digest mis-match), however I did not want to fix it
+        // exception is of type InvalidToken (digest mismatch), however I did not want to fix it
         // since it makes sense only when master registry is in use (which has RPCs to master).
         // That is the reason if you see a slight difference in the test between 3.x and 2.x.
         try (Connection conn = ConnectionFactory.createConnection(clientConf);

@@ -69,7 +69,7 @@ public class TestSaslServerAuthenticationProviders {
     assertEquals(InitCheckingSaslServerAuthenticationProvider.class, provider.getClass());
 
     assertTrue(((InitCheckingSaslServerAuthenticationProvider) provider).isInitialized(),
-      "Provider was not inititalized");
+      "Provider was not initialized");
   }
 
   public static class InitCheckingSaslServerAuthenticationProvider

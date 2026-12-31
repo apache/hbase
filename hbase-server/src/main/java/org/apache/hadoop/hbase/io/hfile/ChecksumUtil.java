@@ -48,9 +48,9 @@ public class ChecksumUtil {
   /**
    * Generates a checksum for all the data in indata. The checksum is written to outdata.
    * @param indata           input data stream
-   * @param startOffset      starting offset in the indata stream from where to compute checkums
+   * @param startOffset      starting offset in the indata stream from where to compute checksums
    *                         from
-   * @param endOffset        ending offset in the indata stream upto which checksums needs to be
+   * @param endOffset        ending offset in the indata stream up to which checksums needs to be
    *                         computed
    * @param outdata          the output buffer where checksum values are written
    * @param outOffset        the starting offset in the outdata where the checksum values are

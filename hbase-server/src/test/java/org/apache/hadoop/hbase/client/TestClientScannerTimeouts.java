@@ -155,7 +155,7 @@ public class TestClientScannerTimeouts {
 
     table.getRegionLocator().getAllRegionLocations();
 
-    // reset again incase the creation/population caused anything to trigger
+    // reset again in case the creation/population caused anything to trigger
     RSRpcServicesWithScanTimeout.reset();
   }
 
@@ -459,7 +459,7 @@ public class TestClientScannerTimeouts {
     long start = System.nanoTime();
     ResultScanner scanner = scannerSupplier.get();
     scanner.next();
-    // close doesnt throw or return anything, so we can't verify it directly.
+    // close doesn't throw or return anything, so we can't verify it directly.
     // but we can verify that it took as long as we expect below
     scanner.close();
     expectTimeout(start, timeout);

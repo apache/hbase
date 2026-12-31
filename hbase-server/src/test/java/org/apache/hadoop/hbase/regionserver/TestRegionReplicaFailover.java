@@ -319,7 +319,7 @@ public class TestRegionReplicaFailover {
     htd = HTU.createTableDescriptor(tableName);
     htd.setRegionReplication(regionReplication);
 
-    // dont care about splits themselves too much
+    // don't care about splits themselves too much
     byte[] startKey = Bytes.toBytes("aaa");
     byte[] endKey = Bytes.toBytes("zzz");
     byte[][] splits = HTU.getRegionSplitStartKeys(startKey, endKey, numRegions);

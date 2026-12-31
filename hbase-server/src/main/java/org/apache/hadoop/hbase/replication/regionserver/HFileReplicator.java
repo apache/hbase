@@ -62,10 +62,10 @@ import org.slf4j.LoggerFactory;
 import org.apache.hbase.thirdparty.com.google.common.util.concurrent.ThreadFactoryBuilder;
 
 /**
- * It is used for replicating HFile entries. It will first copy parallely all the hfiles to a local
- * staging directory and then it will use ({@link LoadIncrementalHFiles} to prepare a collection of
- * {@link LoadQueueItem} which will finally be loaded(replicated) into the table of this cluster.
- * Call {@link #close()} when done.
+ * It is used for replicating HFile entries. It will first copy in parallel all the hfiles to a
+ * local staging directory and then it will use ({@link LoadIncrementalHFiles} to prepare a
+ * collection of {@link LoadQueueItem} which will finally be loaded(replicated) into the table of
+ * this cluster. Call {@link #close()} when done.
  */
 @InterfaceAudience.Private
 public class HFileReplicator implements Closeable {
@@ -279,7 +279,7 @@ public class HFileReplicator implements Closeable {
           Callable<Void> c;
           Future<Void> future;
           int currentCopied = 0;
-          // Copy the hfiles parallely
+          // Copy the hfiles in parallel
           while (totalNoOfHFiles > currentCopied + this.copiesPerThread) {
             c = new Copier(sourceFs, familyStagingDir,
               hfilePaths.subList(currentCopied, currentCopied + this.copiesPerThread));

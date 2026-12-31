@@ -206,9 +206,9 @@ public final class Constraints {
    * Each constraint, when added to the table, will have a specific priority, dictating the order in
    * which the {@link Constraint} will be run. A {@link Constraint} added will run on the
    * regionserver before those added to the {@link HTableDescriptor} later. table descriptor to the
-   * constraint to to be added configuration associated with the constraint if any constraint could
-   * not be deserialized. Assumes if 1 constraint is not loaded properly, something has gone
-   * terribly wrong and that all constraints need to be enforced.
+   * constraint to be added configuration associated with the constraint if any constraint could not
+   * be deserialized. Assumes if 1 constraint is not loaded properly, something has gone terribly
+   * wrong and that all constraints need to be enforced.
    */
   public static void add(HTableDescriptor desc, Class<? extends Constraint> constraint,
     Configuration conf) throws IOException {

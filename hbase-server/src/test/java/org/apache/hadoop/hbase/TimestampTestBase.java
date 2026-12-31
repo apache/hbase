@@ -81,7 +81,7 @@ public class TimestampTestBase {
     assertVersions(table, new long[] { HConstants.LATEST_TIMESTAMP, T1, T0 });
 
     // Now try deleting all from T2 back inclusive (We first need to add T2
-    // back into the mix and to make things a little interesting, delete and then readd T1.
+    // back into the mix and to make things a little interesting, delete and then re-add T1.
     put(table, T2);
     delete(table, T1);
     put(table, T1);

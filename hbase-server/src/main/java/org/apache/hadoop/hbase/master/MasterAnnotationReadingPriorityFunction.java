@@ -37,7 +37,7 @@ import org.apache.hadoop.hbase.shaded.protobuf.generated.RegionServerStatusProto
  * that a region is in transition master will try and edit the meta table. That edit will block the
  * thread until successful. However if at the same time meta is also moving then we need to ensure
  * that the regular region that's moving isn't blocking processing of the request to online meta. To
- * accomplish this this priority function makes sure that all requests to transition meta are
+ * accomplish this, this priority function makes sure that all requests to transition meta are
  * handled in different threads from other report region in transition calls. After HBASE-21754,
  * ReportRegionStateTransitionRequest for meta region will be assigned a META_QOS , a separate
  * executor called metaTransitionExecutor will execute it. Other transition request will be executed

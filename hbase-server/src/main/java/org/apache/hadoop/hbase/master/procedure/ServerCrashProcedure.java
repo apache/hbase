@@ -323,7 +323,7 @@ public class ServerCrashProcedure extends
   }
 
   /**
-   * Split hbase:meta logs using 'classic' zk-based coordination. Superceded by procedure-based WAL
+   * Split hbase:meta logs using 'classic' zk-based coordination. Superseded by procedure-based WAL
    * splitting.
    * @see #createSplittingWalProcedures(MasterProcedureEnv, boolean)
    */
@@ -338,7 +338,7 @@ public class ServerCrashProcedure extends
   }
 
   /**
-   * Split logs using 'classic' zk-based coordination. Superceded by procedure-based WAL splitting.
+   * Split logs using 'classic' zk-based coordination. Superseded by procedure-based WAL splitting.
    * @see #createSplittingWalProcedures(MasterProcedureEnv, boolean)
    */
   private void zkCoordinatedSplitLogs(final MasterProcedureEnv env) throws IOException {

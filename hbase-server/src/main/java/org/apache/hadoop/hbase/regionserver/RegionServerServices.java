@@ -62,13 +62,13 @@ public interface RegionServerServices extends Server, MutableOnlineRegions, Favo
 
   /**
    * @return Implementation of {@link FlushRequester} or null. Usually it will not be null unless
-   *         during intialization.
+   *         during initialization.
    */
   FlushRequester getFlushRequester();
 
   /**
    * @return Implementation of {@link CompactionRequester} or null. Usually it will not be null
-   *         unless during intialization.
+   *         unless during initialization.
    */
   CompactionRequester getCompactionRequestor();
 

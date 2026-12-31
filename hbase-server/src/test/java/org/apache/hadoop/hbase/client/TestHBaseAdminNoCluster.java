@@ -64,7 +64,7 @@ public class TestHBaseAdminNoCluster {
   /**
    * Verify that PleaseHoldException gets retried. HBASE-8764
    */
-  // TODO: Clean up, with Procedure V2 and nonce to prevent the same procedure to call mulitple
+  // TODO: Clean up, with Procedure V2 and nonce to prevent the same procedure to call multiple
   // time, this test is invalid anymore. Just keep the test around for some time before
   // fully removing it.
   @Disabled

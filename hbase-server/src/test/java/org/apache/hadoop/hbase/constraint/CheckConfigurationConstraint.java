@@ -52,7 +52,7 @@ public class CheckConfigurationConstraint extends BaseConstraint {
         conf.getRaw("fs.file.impl") != null
       ) throw new IllegalArgumentException(
         "Configuration was created using 'new Configuration()', should be "
-          + "done via 'new Configuration(false) to exclude defaut hadoop "
+          + "done via 'new Configuration(false) to exclude default hadoop "
           + "configurations values.");
     }
   }

@@ -38,7 +38,7 @@ class CatalogReplicationSource extends ReplicationSource {
   public void logPositionAndCleanOldLogs(WALEntryBatch entryBatch) {
     // Noop. This CatalogReplicationSource implementation does not persist state to backing storage
     // nor does it keep its WALs in a general map up in ReplicationSourceManager --
-    // CatalogReplicationSource is used by the Catalog Read Replica feature which resets everytime
+    // CatalogReplicationSource is used by the Catalog Read Replica feature which resets every time
     // the WAL source process crashes. Skip calling through to the default implementation.
     // See "4.1 Skip maintaining zookeeper replication queue (offsets/WALs)" in the
     // design doc attached to HBASE-18070 'Enable memstore replication for meta replica for detail'

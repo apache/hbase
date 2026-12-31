@@ -31,7 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Distributed procedure member's Subprocedure. A procedure is sarted on a ProcedureCoordinator
+ * Distributed procedure member's Subprocedure. A procedure is started on a ProcedureCoordinator
  * which communicates with ProcedureMembers who create and start its part of the Procedure. This sub
  * part is called a Subprocedure Users should subclass this and implement {@link #acquireBarrier()}
  * (get local barrier for this member), {@link #insideBarrier()} (execute while globally barriered
@@ -166,7 +166,7 @@ abstract public class Subprocedure implements Callable<Void> {
       LOG.debug("Subprocedure '" + barrierName + "' coordinator notified of 'acquire', waiting on"
         + " 'reached' or 'abort' from coordinator");
 
-      // wait for the procedure to reach global barrier before proceding
+      // wait for the procedure to reach global barrier before proceeding
       waitForReachedGlobalBarrier();
       rethrowException(); // if Coordinator aborts, will bail from here with exception
 
@@ -266,7 +266,7 @@ abstract public class Subprocedure implements Callable<Void> {
 
   /**
    * Callback for the member rpcs to call when the global barrier has been reached. This unblocks
-   * the main subprocedure exectuion thread so that the Subprocedure's {@link #insideBarrier()}
+   * the main subprocedure execution thread so that the Subprocedure's {@link #insideBarrier()}
    * method can be run.
    */
   public void receiveReachedGlobalBarrier() {

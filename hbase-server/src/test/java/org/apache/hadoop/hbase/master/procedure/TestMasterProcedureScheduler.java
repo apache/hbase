@@ -427,7 +427,7 @@ public class TestMasterProcedureScheduler {
     // release the table lock
     queue.wakeTableExclusiveLock(proc, tableName);
 
-    // Fetch the 2nd item and the the lock on regionA and regionB
+    // Fetch the 2nd item and the lock on regionA and regionB
     Procedure<?> mergeProc = queue.poll();
     assertEquals(2, mergeProc.getProcId());
     assertEquals(false, queue.waitRegions(mergeProc, tableName, regionA, regionB));

@@ -193,7 +193,7 @@ public class BaseTestHBaseFsck {
             new Path(CommonFSUtils.getTableDir(rootDir, htd.getTableName()), hri.getEncodedName());
           HBaseFsck.debugLsr(conf, p);
           boolean success = fs.delete(p, true);
-          LOG.info("Deleted " + p + " sucessfully? " + success);
+          LOG.info("Deleted " + p + " successfully? " + success);
           HBaseFsck.debugLsr(conf, p);
         }
 
@@ -329,7 +329,7 @@ public class BaseTestHBaseFsck {
     Path p = CommonFSUtils.getTableDir(rootDir, table);
     HBaseFsck.debugLsr(conf, p);
     boolean success = fs.delete(p, true);
-    LOG.info("Deleted " + p + " sucessfully? " + success);
+    LOG.info("Deleted " + p + " successfully? " + success);
   }
 
   /**
@@ -541,7 +541,7 @@ public class BaseTestHBaseFsck {
         new Path(rootDir + "/" + TableName.META_TABLE_NAME.getNameAsString(), hri.getEncodedName());
       HBaseFsck.debugLsr(conf, p);
       boolean success = fs.delete(p, true);
-      LOG.info("Deleted " + p + " sucessfully? " + success);
+      LOG.info("Deleted " + p + " successfully? " + success);
       HBaseFsck.debugLsr(conf, p);
     }
   }

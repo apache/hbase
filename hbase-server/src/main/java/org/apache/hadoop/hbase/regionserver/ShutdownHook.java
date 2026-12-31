@@ -141,7 +141,7 @@ public class ShutdownHook {
    * fragile and susceptible to breaking if Hadoop changes anything about the way this cleanup is
    * managed. Keep an eye on things.
    * @return The fs shutdown hook
-   * @throws RuntimeException if we fail to find or grap the shutdown hook.
+   * @throws RuntimeException if we fail to find or grab the shutdown hook.
    */
   private static Runnable suppressHdfsShutdownHook(final FileSystem fs) {
     try {
@@ -182,7 +182,7 @@ public class ShutdownHook {
         Object cacheInstance = cacheField.get(fs);
         hdfsClientFinalizer = (Runnable) field.get(cacheInstance);
       } else {
-        // Then we didnt' find clientFinalizer in Cache. Presume clean 0.20 hadoop.
+        // Then we didn't find clientFinalizer in Cache. Presume clean 0.20 hadoop.
         field = FileSystem.class.getDeclaredField(CLIENT_FINALIZER_DATA_METHOD);
         field.setAccessible(true);
         hdfsClientFinalizer = (Runnable) field.get(null);

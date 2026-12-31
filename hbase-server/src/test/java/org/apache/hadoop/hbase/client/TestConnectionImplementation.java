@@ -223,7 +223,7 @@ public class TestConnectionImplementation {
   // May only fail on non-linux machines? E.g. macosx.
   @Disabled
   @Test
-  // Depends on mulitcast messaging facility that seems broken in hbase2
+  // Depends on multicast messaging facility that seems broken in hbase2
   // See HBASE-19261 "ClusterStatusPublisher where Master could optionally broadcast notice of
   // dead servers is broke"
   public void testClusterStatus() throws Exception {
