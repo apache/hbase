@@ -243,19 +243,22 @@ public final class WALSplitUtil {
     // directly without converting it to default replica's regioninfo.
     Path regionWALDir =
       CommonFSUtils.getWALRegionDir(conf, regionInfo.getTable(), regionInfo.getEncodedName());
-    Path regionDir = FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), regionInfo);
-    Path wrongRegionWALDir =
-      CommonFSUtils.getWrongWALRegionDir(conf, regionInfo.getTable(), regionInfo.getEncodedName());
     FileSystem walFs = CommonFSUtils.getWALFileSystem(conf);
-    FileSystem rootFs = CommonFSUtils.getRootDirFileSystem(conf);
     NavigableSet<Path> files = getSplitEditFilesSorted(walFs, regionWALDir);
     if (!files.isEmpty()) {
       return true;
     }
+    if (!CommonFSUtils.shouldCheckLegacyWALDirs(conf)) {
+      return false;
+    }
+    Path regionDir = FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), regionInfo);
+    FileSystem rootFs = CommonFSUtils.getRootDirFileSystem(conf);
     files = getSplitEditFilesSorted(rootFs, regionDir);
     if (!files.isEmpty()) {
       return true;
     }
+    Path wrongRegionWALDir =
+      CommonFSUtils.getWrongWALRegionDir(conf, regionInfo.getTable(), regionInfo.getEncodedName());
     files = getSplitEditFilesSorted(walFs, wrongRegionWALDir);
     return !files.isEmpty();
   }
@@ -263,7 +266,9 @@ public final class WALSplitUtil {
   /**
    * This method will check 3 places for finding the max sequence id file. One is the expected
    * place, another is the old place under the region directory, and the last one is the wrong one
-   * we introduced in HBASE-20734. See HBASE-22617 for more details.
+   * we introduced in HBASE-20734. See HBASE-22617 for more details. Set
+   * {@value CommonFSUtils#CHECK_LEGACY_WAL_DIRS} to false to check only the expected place. This
+   * setting defaults to true and must only be disabled when no legacy WAL files are needed.
    * <p/>
    * Notice that, you should always call this method instead of
    * {@link #getMaxRegionSequenceId(FileSystem, Path)} until 4.0.0 release.
@@ -273,16 +278,19 @@ public final class WALSplitUtil {
   public static long getMaxRegionSequenceId(Configuration conf, RegionInfo region,
     IOExceptionSupplier<FileSystem> rootFsSupplier, IOExceptionSupplier<FileSystem> walFsSupplier)
     throws IOException {
-    FileSystem rootFs = rootFsSupplier.get();
     FileSystem walFs = walFsSupplier.get();
     Path regionWALDir =
       CommonFSUtils.getWALRegionDir(conf, region.getTable(), region.getEncodedName());
+    long maxSeqId = getMaxRegionSequenceId(walFs, regionWALDir);
+    if (!CommonFSUtils.shouldCheckLegacyWALDirs(conf)) {
+      return maxSeqId;
+    }
+    FileSystem rootFs = rootFsSupplier.get();
     // This is the old place where we store max sequence id file
     Path regionDir = FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), region);
     // This is for HBASE-20734, where we use a wrong directory, see HBASE-22617 for more details.
     Path wrongRegionWALDir =
       CommonFSUtils.getWrongWALRegionDir(conf, region.getTable(), region.getEncodedName());
-    long maxSeqId = getMaxRegionSequenceId(walFs, regionWALDir);
     maxSeqId = Math.max(maxSeqId, getMaxRegionSequenceId(rootFs, regionDir));
     maxSeqId = Math.max(maxSeqId, getMaxRegionSequenceId(walFs, wrongRegionWALDir));
     return maxSeqId;

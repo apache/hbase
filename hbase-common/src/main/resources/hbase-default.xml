@@ -1457,6 +1457,16 @@ possible configurations would overwhelm and obscure the important.
       if it does not match.</description>
   </property>
   <property>
+    <name>hbase.wal.check.legacy.dirs</name>
+    <value>true</value>
+    <description>Set to false to skip legacy WAL directories and reduce filesystem operations.
+      This is advantageous when using a filesystem with slow listings, for example object store services.
+      Safe for clusters created with HBase 2.1.6 / 2.2.1 or later that have not inherited files
+      from older clusters. For clusters upgraded from older versions, leave true unless
+      legacy recovered edits and sequence ID files are no longer needed; disabling
+      prematurely can cause data loss. Use the same value on masters and RegionServers.</description>
+  </property>
+  <property>
     <name>hbase.data.umask.enable</name>
     <value>false</value>
     <description>Enable, if true, that file permissions should be assigned

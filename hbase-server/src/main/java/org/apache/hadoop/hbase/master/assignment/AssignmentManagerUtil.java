@@ -330,13 +330,18 @@ final class AssignmentManagerUtil {
       Configuration conf = env.getMasterConfiguration();
       Path regionWALDir =
         CommonFSUtils.getWALRegionDir(conf, regionInfo.getTable(), regionInfo.getEncodedName());
+      FileSystem walFs = CommonFSUtils.getWALFileSystem(conf);
+      if (!dropStaleEditsUnder(walFs, regionWALDir, durableSeqId, regionInfo)) {
+        return false;
+      }
+      if (!CommonFSUtils.shouldCheckLegacyWALDirs(conf)) {
+        return true;
+      }
       Path regionDir = FSUtils.getRegionDirFromRootDir(CommonFSUtils.getRootDir(conf), regionInfo);
       Path wrongRegionWALDir = CommonFSUtils.getWrongWALRegionDir(conf, regionInfo.getTable(),
         regionInfo.getEncodedName());
-      FileSystem walFs = CommonFSUtils.getWALFileSystem(conf);
       FileSystem rootFs = CommonFSUtils.getRootDirFileSystem(conf);
-      return dropStaleEditsUnder(walFs, regionWALDir, durableSeqId, regionInfo)
-        && dropStaleEditsUnder(rootFs, regionDir, durableSeqId, regionInfo)
+      return dropStaleEditsUnder(rootFs, regionDir, durableSeqId, regionInfo)
         && dropStaleEditsUnder(walFs, wrongRegionWALDir, durableSeqId, regionInfo);
     } catch (IOException e) {
       LOG.warn("Failed to inspect recovered.edits for {}; falling back to abort", regionInfo, e);
