@@ -390,11 +390,15 @@ class AsyncScanSingleRegionRpcRetryingCaller {
   }
 
   private void completeExceptionally(boolean closeScanner) {
+    completeExceptionally(closeScanner, new RetriesExhaustedException(tries - 1, exceptions));
+  }
+
+  private void completeExceptionally(boolean closeScanner, Throwable error) {
     resultCache.clear();
     if (closeScanner) {
       closeScanner();
     }
-    future.completeExceptionally(new RetriesExhaustedException(tries - 1, exceptions));
+    future.completeExceptionally(error);
   }
 
   private void completeNoMoreResults() {
@@ -430,6 +434,24 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     boolean scannerClosed =
       error instanceof UnknownScannerException || error instanceof NotServingRegionException
         || error instanceof RegionServerStoppedException || error instanceof ScannerResetException;
+    // For a scan, a DoNotRetryIOException does not always mean the whole scan should stop. It may
+    // only mean that the current server side scanner can not be used any more and a new one needs
+    // to be opened. So there are three things to test here:
+    // 1. The exception types in the scannerClosed test above all mean the server side scanner is
+    // gone. We start a new scanner instead of failing the whole scan.
+    // 2. On OutOfOrderScannerNextException the server side scanner can not be used any more
+    // either, but the scan itself can go on. We close the current server side scanner and open a
+    // new one.
+    // 3. Any other DoNotRetryIOException is not related to the scanner logic. We fail the whole
+    // scan immediately and pass the exception to the caller as is, without checking retry limits
+    // or backoff, and without wrapping it in a RetriesExhaustedException.
+    if (
+      error instanceof DoNotRetryIOException && !scannerClosed
+        && !(error instanceof OutOfOrderScannerNextException)
+    ) {
+      completeExceptionally(true, error);
+      return;
+    }
     RetriesExhaustedException.ThrowableWithExtraContext qt =
       new RetriesExhaustedException.ThrowableWithExtraContext(error,
         EnvironmentEdgeManager.currentTime(), "");
@@ -452,10 +474,6 @@ class AsyncScanSingleRegionRpcRetryingCaller {
     }
     if (error instanceof OutOfOrderScannerNextException) {
       completeWhenError(true);
-      return;
-    }
-    if (error instanceof DoNotRetryIOException) {
-      completeExceptionally(true);
       return;
     }
     tries++;

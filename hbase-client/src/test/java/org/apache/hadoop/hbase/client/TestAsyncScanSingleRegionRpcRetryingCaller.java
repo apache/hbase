@@ -19,6 +19,9 @@ package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -29,12 +32,14 @@ import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellBuilderFactory;
 import org.apache.hadoop.hbase.CellBuilderType;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HRegionLocation;
@@ -45,6 +50,7 @@ import org.apache.hadoop.hbase.exceptions.OutOfOrderScannerNextException;
 import org.apache.hadoop.hbase.exceptions.ScannerResetException;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
 import org.apache.hadoop.hbase.ipc.HBaseRpcControllerImpl;
+import org.apache.hadoop.hbase.security.AccessDeniedException;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -120,24 +126,33 @@ public class TestAsyncScanSingleRegionRpcRetryingCaller {
     assertResultsMetrics(true);
   }
 
+  /**
+   * Returns a mock regionserver stub that acknowledges scanner close RPCs and fails next() requests
+   * with the given error.
+   */
+  private static ClientService.Interface createFailingStub(IOException error) {
+    ClientService.Interface stub = mock(ClientService.Interface.class);
+    doAnswer(invocation -> {
+      HBaseRpcController controller = invocation.getArgument(0);
+      ScanRequest request = invocation.getArgument(1);
+      RpcCallback<ScanResponse> done = invocation.getArgument(2);
+      if (request.getCloseScanner()) {
+        done.run(ScanResponse.getDefaultInstance());
+      } else {
+        controller.setFailed(error);
+        done.run(null);
+      }
+      return null;
+    }).when(stub).scan(any(), any(), any());
+    return stub;
+  }
+
   private void assertRetryMetrics(IOException error, boolean closeScanner) throws Exception {
     Configuration conf = HBaseConfiguration.create();
     User user = User.getCurrent();
     try (AsyncConnectionImpl conn = new AsyncConnectionImpl(conf,
       new DoNothingConnectionRegistry(conf, user), "test", null, user)) {
-      ClientService.Interface stub = mock(ClientService.Interface.class);
-      doAnswer(invocation -> {
-        HBaseRpcController controller = invocation.getArgument(0);
-        ScanRequest request = invocation.getArgument(1);
-        RpcCallback<ScanResponse> done = invocation.getArgument(2);
-        if (request.getCloseScanner()) {
-          done.run(ScanResponse.getDefaultInstance());
-        } else {
-          controller.setFailed(error);
-          done.run(null);
-        }
-        return null;
-      }).when(stub).scan(any(), any(), any());
+      ClientService.Interface stub = createFailingStub(error);
 
       ScanMetrics metrics = new ScanMetrics();
       AsyncScanSingleRegionRpcRetryingCaller caller = createCaller(conn, stub, metrics);
@@ -164,5 +179,55 @@ public class TestAsyncScanSingleRegionRpcRetryingCaller {
   @TestTemplate
   public void testRetryMetricsAfterOutOfOrderScannerNext() throws Exception {
     assertRetryMetrics(new OutOfOrderScannerNextException("Injected out-of-order scan"), true);
+  }
+
+  /**
+   * Drives a scan past a successful open into a failing next() RPC and returns the resulting
+   * failure cause.
+   */
+  private Throwable failScanInTheMiddle(IOException error, ClientService.Interface stub,
+    ScanMetrics metrics) throws Exception {
+    Configuration conf = HBaseConfiguration.create();
+    User user = User.getCurrent();
+    try (AsyncConnectionImpl conn = new AsyncConnectionImpl(conf,
+      new DoNothingConnectionRegistry(conf, user), "test", null, user)) {
+      AsyncScanSingleRegionRpcRetryingCaller caller = createCaller(conn, stub, metrics);
+      ExecutionException e = assertThrows(ExecutionException.class,
+        () -> caller
+          .start(new HBaseRpcControllerImpl(),
+            ScanResponse.newBuilder().setMoreResultsInRegion(true).build())
+          .get(30, TimeUnit.SECONDS));
+      return e.getCause();
+    }
+  }
+
+  @TestTemplate
+  public void testDoNotRetryErrorInTheMiddleOfScan() throws Exception {
+    AccessDeniedException error = new AccessDeniedException("Injected access denied");
+    ClientService.Interface stub = createFailingStub(error);
+    ScanMetrics metrics = new ScanMetrics();
+    // Nonretryable errors should propagate directly without RetriesExhaustedException.
+    assertSame(error, failScanInTheMiddle(error, stub, metrics));
+    // The failed attempt should not be retried and must still close the server side scanner.
+    verify(stub).scan(any(), argThat(request -> !request.getCloseScanner()), any());
+    verify(stub).scan(any(), argThat(ScanRequest::getCloseScanner), any());
+    assertEquals(0, metrics.countOfRPCRetries.get());
+  }
+
+  @TestTemplate
+  public void testRetriesExhaustedInTheMiddleOfScan() throws Exception {
+    IOException error = new IOException("Injected IO error");
+    ClientService.Interface stub = createFailingStub(error);
+    Throwable failure = failScanInTheMiddle(error, stub, new ScanMetrics());
+    // Retriable errors should still exhaust attempts and surface as RetriesExhaustedException.
+    assertInstanceOf(RetriesExhaustedException.class, failure);
+    assertSame(error, failure.getCause());
+    verify(stub, times(3)).scan(any(), argThat(request -> !request.getCloseScanner()), any());
+  }
+
+  @TestTemplate
+  public void testDoNotRetryIOExceptionInTheMiddleOfScan() throws Exception {
+    DoNotRetryIOException error = new DoNotRetryIOException("Injected do not retry");
+    assertSame(error, failScanInTheMiddle(error, createFailingStub(error), new ScanMetrics()));
   }
 }
