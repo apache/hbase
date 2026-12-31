@@ -115,4 +115,44 @@ public class TestMemorySizeUtil {
     assertTrue(globalMemStoreHeapPercent < 0.4f);
     MemorySizeUtil.validateRegionServerHeapMemoryAllocation(conf);
   }
+
+  /** The message has to name the key that the operator has to fix. */
+  @Test
+  public void testValidateOnlineHeapMemoryChangeNamesTheKeyInUse() {
+    String tooLarge = String.valueOf(Long.MAX_VALUE / 2);
+    for (String key : new String[] { HConstants.HFILE_BLOCK_CACHE_MEMORY_SIZE_KEY,
+      MemorySizeUtil.MEMSTORE_MEMORY_SIZE_KEY }) {
+      Configuration conf = new Configuration();
+      conf.set(key, tooLarge);
+      assertStartsWith(key, conf);
+    }
+    for (String key : new String[] { HConstants.HFILE_BLOCK_CACHE_SIZE_KEY,
+      MemorySizeUtil.MEMSTORE_SIZE_KEY, MemorySizeUtil.MEMSTORE_SIZE_LOWER_LIMIT_KEY }) {
+      Configuration conf = new Configuration();
+      conf.set(key, "1.5");
+      assertStartsWith(key, conf);
+    }
+  }
+
+  @Test
+  public void testUnparsableSizeNamesTheKey() {
+    MemorySizeUtil.checkHeapMemorySizesParsable(new Configuration());
+    for (String key : new String[] { MemorySizeUtil.MEMSTORE_SIZE_KEY,
+      MemorySizeUtil.MEMSTORE_SIZE_OLD_KEY, MemorySizeUtil.MEMSTORE_MEMORY_SIZE_KEY,
+      MemorySizeUtil.MEMSTORE_SIZE_LOWER_LIMIT_KEY,
+      MemorySizeUtil.MEMSTORE_SIZE_LOWER_LIMIT_OLD_KEY, HConstants.HFILE_BLOCK_CACHE_SIZE_KEY,
+      HConstants.HFILE_BLOCK_CACHE_MEMORY_SIZE_KEY }) {
+      Configuration conf = new Configuration();
+      conf.set(key, "abc");
+      String message = assertThrows(IllegalArgumentException.class,
+        () -> MemorySizeUtil.checkHeapMemorySizesParsable(conf)).getMessage();
+      assertEquals("Can not parse the value of " + key + ": abc", message);
+    }
+  }
+
+  private static void assertStartsWith(String key, Configuration conf) {
+    String message = assertThrows(IllegalArgumentException.class,
+      () -> MemorySizeUtil.validateOnlineHeapMemoryChange(conf)).getMessage();
+    assertTrue(message.startsWith(key + " "), message);
+  }
 }

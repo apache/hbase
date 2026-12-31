@@ -229,6 +229,11 @@ public interface MetricsRegionServerSource extends BaseSource, JvmPauseMonitorSo
   String MEMSTORE_SIZE_DESC = "Size of the memstore";
   String MEMSTORE_HEAP_SIZE = "memStoreHeapSize";
   String MEMSTORE_HEAP_SIZE_DESC = "On-heap Size of the memstore";
+  String MEMSTORE_HEAP_LIMIT = "memStoreHeapLimit";
+  String MEMSTORE_HEAP_LIMIT_DESC = "On-heap size of all memstores above which updates are blocked";
+  String MEMSTORE_HEAP_LOW_MARK = "memStoreHeapLowMark";
+  String MEMSTORE_HEAP_LOW_MARK_DESC =
+    "On-heap size of all memstores above which flushes are forced";
   String MEMSTORE_OFFHEAP_SIZE = "memStoreOffHeapSize";
   String MEMSTORE_OFFHEAP_SIZE_DESC = "Off-heap Size of the memstore";
   String STOREFILE_SIZE = "storeFileSize";
