@@ -17,9 +17,16 @@
  */
 package org.apache.hadoop.hbase.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.Optional;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.FileStatus;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hbase.HBaseParameterizedTestTemplate;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
@@ -30,7 +37,10 @@ import org.apache.hadoop.hbase.coprocessor.RegionCoprocessorEnvironment;
 import org.apache.hadoop.hbase.coprocessor.RegionObserver;
 import org.apache.hadoop.hbase.master.cleaner.TimeToLiveHFileCleaner;
 import org.apache.hadoop.hbase.mob.MobConstants;
+import org.apache.hadoop.hbase.mob.MobFileCleanupUtil;
+import org.apache.hadoop.hbase.mob.MobUtils;
 import org.apache.hadoop.hbase.regionserver.FlushLifeCycleTracker;
+import org.apache.hadoop.hbase.regionserver.StoreFileInfo;
 import org.apache.hadoop.hbase.regionserver.storefiletracker.StoreFileTrackerFactory;
 import org.apache.hadoop.hbase.snapshot.MobSnapshotTestingUtils;
 import org.apache.hadoop.hbase.snapshot.SnapshotTestingUtils;
@@ -110,6 +120,34 @@ public class TestMobCloneSnapshotFromClientCloneLinksAfterDelete
   @Override
   protected int countRows(Table table) throws IOException {
     return MobSnapshotTestingUtils.countMobRows(table);
+  }
+
+  @TestTemplate
+  public void testMobCleanerKeepsReferencedLinks() throws Exception {
+    TableName clone = TableName.valueOf(getValidMethodName());
+    admin.cloneSnapshot(snapshotName1, clone);
+    try (Table table = TEST_UTIL.getConnection().getTable(clone)) {
+      TEST_UTIL.deleteTable(tableName);
+      SnapshotTestingUtils.deleteAllSnapshots(admin);
+      assertEquals(snapshot1Rows, countRows(table));
+
+      Configuration conf = new Configuration(TEST_UTIL.getConfiguration());
+      conf.setLong(MobConstants.MIN_AGE_TO_ARCHIVE_KEY, 0);
+      FileSystem fs = TEST_UTIL.getTestFileSystem();
+      Path familyDir = MobUtils.getMobFamilyPath(conf, clone, Bytes.toString(FAMILY));
+      FileStatus[] links = fs.listStatus(familyDir, p -> StoreFileInfo.isMobFileLink(p.getName()));
+      assertTrue(links.length > 0, "Expected MOB links in the cloned table");
+
+      MobFileCleanupUtil.cleanupObsoleteMobFiles(conf, clone, admin);
+      TEST_UTIL.getMiniHBaseCluster().getMaster().getHFileCleaner().triggerCleanerNow().get();
+
+      assertEquals(snapshot1Rows, countRows(table));
+      for (FileStatus link : links) {
+        assertTrue(fs.exists(link.getPath()), "Archived live MOB link " + link.getPath());
+      }
+    } finally {
+      TEST_UTIL.deleteTable(clone);
+    }
   }
 
   @TestTemplate
