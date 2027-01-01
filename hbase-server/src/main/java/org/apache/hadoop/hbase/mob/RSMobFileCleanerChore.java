@@ -220,9 +220,10 @@ public class RSMobFileCleanerChore extends ScheduledChore {
 
             // check active or actively written mob files
             Map<String, List<String>> cfMobs = referencedMOBs.get(hcd.getNameAsString());
+            String fileName = MobFileCleanupUtil.getReferencedMobFileName(p.getName());
             if (
               cfMobs != null && cfMobs.get(regionName) != null
-                && cfMobs.get(regionName).contains(p.getName())
+                && cfMobs.get(regionName).contains(fileName)
             ) {
               LOG.trace("Keeping active MOB file: {}", p);
               continue;

@@ -223,7 +223,7 @@ public final class MobFileCleanupUtil {
     LOG.info("MOB Cleaner archived {} files, table={} family={}", toArchive.size(), table, family);
   }
 
-  private static String getReferencedMobFileName(String fileName) {
+  static String getReferencedMobFileName(String fileName) {
     // A snapshot clone stores HFileLinks, but MOB_FILE_REFS contains the original MOB file names.
     return StoreFileInfo.isMobFileLink(fileName)
       ? HFileLink.getReferencedHFileName(fileName)
