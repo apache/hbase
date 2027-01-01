@@ -135,7 +135,6 @@ import org.apache.hadoop.hbase.errorhandling.ForeignExceptionSnare;
 import org.apache.hadoop.hbase.exceptions.FailedSanityCheckException;
 import org.apache.hadoop.hbase.exceptions.TimeoutIOException;
 import org.apache.hadoop.hbase.exceptions.UnknownProtocolException;
-import org.apache.hadoop.hbase.filter.BinaryComparator;
 import org.apache.hadoop.hbase.filter.ByteArrayComparable;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.HFileLink;
@@ -5060,8 +5059,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     ByteArrayComparable comparator, TimeRange timeRange, Mutation mutation) throws IOException {
     CheckAndMutate checkAndMutate;
     try {
-      CheckAndMutate.Builder builder = CheckAndMutate.newBuilder(row)
-        .ifMatches(family, qualifier, op, comparator.getValue()).timeRange(timeRange);
+      CheckAndMutate.Builder builder = ClientInternalHelper
+        .ifMatches(CheckAndMutate.newBuilder(row), family, qualifier, op, comparator)
+        .timeRange(timeRange);
       if (mutation instanceof Put) {
         checkAndMutate = builder.build((Put) mutation);
       } else if (mutation instanceof Delete) {
@@ -5104,8 +5104,9 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
     ByteArrayComparable comparator, TimeRange timeRange, RowMutations rm) throws IOException {
     CheckAndMutate checkAndMutate;
     try {
-      checkAndMutate = CheckAndMutate.newBuilder(row)
-        .ifMatches(family, qualifier, op, comparator.getValue()).timeRange(timeRange).build(rm);
+      checkAndMutate = ClientInternalHelper
+        .ifMatches(CheckAndMutate.newBuilder(row), family, qualifier, op, comparator)
+        .timeRange(timeRange).build(rm);
     } catch (IllegalArgumentException e) {
       throw new DoNotRetryIOException(e.getMessage());
     }
@@ -5151,7 +5152,7 @@ public class HRegion implements HeapSize, PropagatingConfigurationObserver, Regi
       family = checkAndMutate.getFamily();
       qualifier = checkAndMutate.getQualifier();
       op = checkAndMutate.getCompareOp();
-      comparator = new BinaryComparator(checkAndMutate.getValue());
+      comparator = ClientInternalHelper.getComparator(checkAndMutate);
     }
     TimeRange timeRange = checkAndMutate.getTimeRange();
 

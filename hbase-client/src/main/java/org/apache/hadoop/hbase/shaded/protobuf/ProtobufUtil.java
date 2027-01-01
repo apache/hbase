@@ -3664,9 +3664,10 @@ public final class ProtobufUtil {
     if (filter != null) {
       builder.ifMatches(filter);
     } else {
-      builder.ifMatches(condition.getFamily().toByteArray(), condition.getQualifier().toByteArray(),
+      ClientInternalHelper.ifMatches(builder, condition.getFamily().toByteArray(),
+        condition.getQualifier().toByteArray(),
         CompareOperator.valueOf(condition.getCompareType().name()),
-        ProtobufUtil.toComparator(condition.getComparator()).getValue());
+        ProtobufUtil.toComparator(condition.getComparator()));
     }
     TimeRange timeRange = condition.hasTimeRange()
       ? ProtobufUtil.toTimeRange(condition.getTimeRange())
@@ -3702,9 +3703,10 @@ public final class ProtobufUtil {
     if (filter != null) {
       builder.ifMatches(filter);
     } else {
-      builder.ifMatches(condition.getFamily().toByteArray(), condition.getQualifier().toByteArray(),
+      ClientInternalHelper.ifMatches(builder, condition.getFamily().toByteArray(),
+        condition.getQualifier().toByteArray(),
         CompareOperator.valueOf(condition.getCompareType().name()),
-        ProtobufUtil.toComparator(condition.getComparator()).getValue());
+        ProtobufUtil.toComparator(condition.getComparator()));
     }
     TimeRange timeRange = condition.hasTimeRange()
       ? ProtobufUtil.toTimeRange(condition.getTimeRange())

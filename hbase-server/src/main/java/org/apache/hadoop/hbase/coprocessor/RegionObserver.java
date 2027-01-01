@@ -29,6 +29,7 @@ import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.client.Append;
 import org.apache.hadoop.hbase.client.CheckAndMutate;
 import org.apache.hadoop.hbase.client.CheckAndMutateResult;
+import org.apache.hadoop.hbase.client.ClientInternalHelper;
 import org.apache.hadoop.hbase.client.Delete;
 import org.apache.hadoop.hbase.client.Durability;
 import org.apache.hadoop.hbase.client.Get;
@@ -38,7 +39,6 @@ import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.Scan;
-import org.apache.hadoop.hbase.filter.BinaryComparator;
 import org.apache.hadoop.hbase.filter.ByteArrayComparable;
 import org.apache.hadoop.hbase.filter.Filter;
 import org.apache.hadoop.hbase.io.FSDataInputStreamWrapper;
@@ -954,7 +954,7 @@ public interface RegionObserver {
       } else {
         success = preCheckAndPut(c, checkAndMutate.getRow(), checkAndMutate.getFamily(),
           checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Put) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Put) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);
@@ -966,7 +966,7 @@ public interface RegionObserver {
       } else {
         success = preCheckAndDelete(c, checkAndMutate.getRow(), checkAndMutate.getFamily(),
           checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Delete) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Delete) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);
@@ -1003,7 +1003,7 @@ public interface RegionObserver {
       } else {
         success = preCheckAndPutAfterRowLock(c, checkAndMutate.getRow(), checkAndMutate.getFamily(),
           checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Put) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Put) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);
@@ -1015,7 +1015,7 @@ public interface RegionObserver {
       } else {
         success = preCheckAndDeleteAfterRowLock(c, checkAndMutate.getRow(),
           checkAndMutate.getFamily(), checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Delete) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Delete) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);
@@ -1045,7 +1045,7 @@ public interface RegionObserver {
       } else {
         success = postCheckAndPut(c, checkAndMutate.getRow(), checkAndMutate.getFamily(),
           checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Put) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Put) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);
@@ -1057,7 +1057,7 @@ public interface RegionObserver {
       } else {
         success = postCheckAndDelete(c, checkAndMutate.getRow(), checkAndMutate.getFamily(),
           checkAndMutate.getQualifier(), checkAndMutate.getCompareOp(),
-          new BinaryComparator(checkAndMutate.getValue()), (Delete) checkAndMutate.getAction(),
+          ClientInternalHelper.getComparator(checkAndMutate), (Delete) checkAndMutate.getAction(),
           result.isSuccess());
       }
       return new CheckAndMutateResult(success, null);

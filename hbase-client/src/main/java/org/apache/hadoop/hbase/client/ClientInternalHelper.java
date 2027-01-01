@@ -19,7 +19,9 @@ package org.apache.hadoop.hbase.client;
 
 import java.util.List;
 import java.util.NavigableMap;
+import org.apache.hadoop.hbase.CompareOperator;
 import org.apache.hadoop.hbase.ExtendedCell;
+import org.apache.hadoop.hbase.filter.ByteArrayComparable;
 import org.apache.yetus.audience.InterfaceAudience;
 
 /**
@@ -57,5 +59,14 @@ public class ClientInternalHelper {
   public static Result createResult(ExtendedCell[] cells, Boolean exists, boolean stale,
     boolean mayHaveMoreCellsInRow) {
     return Result.create(cells, exists, stale, mayHaveMoreCellsInRow);
+  }
+
+  public static CheckAndMutate.Builder ifMatches(CheckAndMutate.Builder builder, byte[] family,
+    byte[] qualifier, CompareOperator compareOp, ByteArrayComparable comparator) {
+    return builder.ifMatches(family, qualifier, compareOp, comparator);
+  }
+
+  public static ByteArrayComparable getComparator(CheckAndMutate checkAndMutate) {
+    return checkAndMutate.getComparator();
   }
 }
