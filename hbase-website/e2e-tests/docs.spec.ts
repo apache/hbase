@@ -84,19 +84,18 @@ test.describe("Documentation Page - Sidebar Navigation", () => {
     await page.goto("/docs");
     await page.waitForLoadState("networkidle");
 
-    // Look for collapse button (use .first() for desktop version)
-    const collapseButton = page.getByRole("button", { name: /Collapse Sidebar/i }).first();
+    const sidebar = page.locator("#nd-sidebar");
+    await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+    await sidebar.getByRole("button", { name: "Collapse Sidebar", exact: true }).click();
+    await expect(sidebar).toHaveAttribute("data-collapsed", "true");
 
-    if ((await collapseButton.count()) > 0) {
-      await expect(collapseButton).toBeVisible();
-
-      // Click to collapse
-      await collapseButton.click();
-      await page.waitForTimeout(300);
-
-      // The button should still exist (might change text or icon)
-      expect(true).toBe(true);
-    }
+    // Move away from the sidebar's hover area so the expand control is actionable.
+    await page.getByRole("heading", { name: "Preface", exact: true }).hover();
+    await page
+      .locator("[data-sidebar-panel]")
+      .getByRole("button", { name: "Collapse Sidebar", exact: true })
+      .click();
+    await expect(sidebar).toHaveAttribute("data-collapsed", "false");
   });
 });
 
