@@ -411,6 +411,11 @@ public final class LockProcedure extends Procedure<MasterProcedureEnv>
     return description;
   }
 
+  /** Returns the target namespace for a namespace scoped lock, or null otherwise. */
+  public String getNamespace() {
+    return namespace;
+  }
+
   public boolean isLocked() {
     return locked.get();
   }

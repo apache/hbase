@@ -24,6 +24,8 @@ import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.RegionInfo;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.procedure2.LockType;
+import org.apache.hadoop.hbase.security.User;
+import org.apache.hadoop.hbase.security.access.AccessChecker;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.hadoop.hbase.util.NonceKey;
 import org.apache.yetus.audience.InterfaceAudience;
@@ -234,6 +236,7 @@ public final class LockManager {
         master.getMasterProcedureExecutor().getProcedure(LockProcedure.class, procId);
       if (proc == null) return false;
 
+      checkHeartbeatPermission(proc, keepAlive);
       master.getMasterCoprocessorHost().preLockHeartbeat(proc, keepAlive);
 
       proc.updateHeartBeat();
@@ -244,6 +247,31 @@ public final class LockManager {
       master.getMasterCoprocessorHost().postLockHeartbeat(proc, keepAlive);
 
       return proc.isLocked();
+    }
+
+    /**
+     * Authorizes a heartbeat or release on an existing lock. The lock owner is always permitted.
+     * Other callers must hold lock permissions at the lock's scope (namespace or table), which
+     * includes global administrators and superusers.
+     */
+    private void checkHeartbeatPermission(final LockProcedure proc, final boolean keepAlive)
+      throws IOException {
+      AccessChecker accessChecker = master.getAccessChecker();
+      if (accessChecker == null) {
+        return;
+      }
+      User user = master.getMasterProcedureExecutor().getEnvironment().getRequestUser();
+      if (user != null && proc.hasOwner() && proc.getOwner().equals(user.getShortName())) {
+        return;
+      }
+      String reason = String.format("%s lock procId=%d, Description=%s",
+        keepAlive ? "Heartbeat" : "Release", proc.getProcId(), proc.getDescription());
+      String namespace = proc.getNamespace();
+      if (namespace != null) {
+        accessChecker.checkLockPermissions(user, namespace, null, null, reason);
+      } else {
+        accessChecker.checkLockPermissions(user, null, proc.getTableName(), null, reason);
+      }
     }
   }
 }

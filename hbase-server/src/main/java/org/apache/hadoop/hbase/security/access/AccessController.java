@@ -94,6 +94,7 @@ import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.ipc.CoprocessorRpcUtils;
 import org.apache.hadoop.hbase.ipc.RpcServer;
 import org.apache.hadoop.hbase.master.MasterServices;
+import org.apache.hadoop.hbase.master.procedure.TableProcedureInterface;
 import org.apache.hadoop.hbase.net.Address;
 import org.apache.hadoop.hbase.quotas.GlobalQuotaSettings;
 import org.apache.hadoop.hbase.regionserver.BloomType;
@@ -2316,6 +2317,11 @@ public class AccessController implements MasterCoprocessor, RegionCoprocessor,
   @Override
   public void preLockHeartbeat(ObserverContext<MasterCoprocessorEnvironment> ctx,
     TableName tableName, String description) throws IOException {
+    // Namespace locks pass a sentinel table name to this hook and are authorized at the namespace
+    // scope by the master before invoking coprocessors.
+    if (TableProcedureInterface.DUMMY_NAMESPACE_TABLE_NAME.equals(tableName)) {
+      return;
+    }
     checkLockPermissions(ctx, null, tableName, null, description);
   }
 
