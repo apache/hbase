@@ -1247,6 +1247,33 @@ public class TestFilterHintForRejectedRow {
   }
 
   @Test
+  public void testNestedMultipleColumnPrefixesInScan() throws IOException {
+    List<String> expected = List.of("aa", "ab", "ac", "ad", "ba", "da");
+    Put put = new Put(Bytes.toBytes("row"));
+    put.setDurability(Durability.SKIP_WAL);
+    for (String qualifier : expected) {
+      put.addColumn(FAMILY, Bytes.toBytes(qualifier), 2000, VALUE);
+    }
+    put.addColumn(FAMILY, Bytes.toBytes("0"), 2000, VALUE);
+    put.addColumn(FAMILY, Bytes.toBytes("c"), 2000, VALUE);
+    // The time range excludes "aca", but a skip hint must not skip "ad".
+    put.addColumn(FAMILY, Bytes.toBytes("aca"), 500, VALUE);
+    region.put(put);
+    region.flush(true);
+
+    byte[][] prefixes =
+      { Bytes.toBytes("a"), Bytes.toBytes("ab"), Bytes.toBytes("b"), Bytes.toBytes("d") };
+    List<Filter> filters = List.of(new MultipleColumnPrefixFilter(prefixes),
+      new FilterList(new MultipleColumnPrefixFilter(prefixes), new KeyOnlyFilter()));
+    for (Filter filter : filters) {
+      Scan scan = new Scan().addFamily(FAMILY).setTimeRange(1000, 3000).setFilter(filter);
+      List<String> qualifiers =
+        scanAll(scan).stream().map(cell -> Bytes.toString(CellUtil.cloneQualifier(cell))).toList();
+      assertEquals(expected, qualifiers, filter.getClass().getSimpleName());
+    }
+  }
+
+  @Test
   public void testFilterListANDGetSkipHintComposition() throws IOException {
     final long insideTs = 2000;
     final long outsideTs = 500;
