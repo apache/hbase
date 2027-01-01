@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.replication;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
+import java.util.Locale;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.hbase.Coprocessor;
@@ -81,7 +82,7 @@ public final class ReplicationStorageFactory {
     try {
       ReplicationPeerStorageType type = ReplicationPeerStorageType.valueOf(
         conf.get(REPLICATION_PEER_STORAGE_IMPL, DEFAULT_REPLICATION_PEER_STORAGE_IMPL.name())
-          .toUpperCase());
+          .toUpperCase(Locale.ROOT));
       return type.getClazz();
     } catch (IllegalArgumentException e) {
       return conf.getClass(REPLICATION_PEER_STORAGE_IMPL,
