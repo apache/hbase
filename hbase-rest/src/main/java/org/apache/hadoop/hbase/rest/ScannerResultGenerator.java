@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.rest;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Iterator;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellUtil;
@@ -153,6 +154,7 @@ public class ScannerResultGenerator extends ResultGenerator {
       throw new IllegalArgumentException(e);
     } catch (IOException e) {
       LOG.error(StringUtils.stringifyException(e));
+      throw new UncheckedIOException(e);
     }
     return cached != null;
   }
@@ -190,6 +192,7 @@ public class ScannerResultGenerator extends ResultGenerator {
           throw new IllegalArgumentException(tnfe);
         } catch (IOException e) {
           LOG.error(StringUtils.stringifyException(e));
+          throw new UncheckedIOException(e);
         }
         if (result != null && !result.isEmpty()) {
           rowI = result.listCells().iterator();

@@ -18,6 +18,7 @@
 package org.apache.hadoop.hbase.rest;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import org.apache.hadoop.hbase.TableNotFoundException;
 import org.apache.hadoop.hbase.client.RetriesExhaustedException;
 import org.apache.hadoop.hbase.regionserver.NoSuchColumnFamilyException;
@@ -42,6 +43,9 @@ public class ResourceBase implements Constants {
   }
 
   protected Response processException(Throwable exp) {
+    if (exp instanceof UncheckedIOException) {
+      exp = exp.getCause();
+    }
     Throwable curr = exp;
     if (accessDeniedClazz != null) {
       // some access denied exceptions are buried
