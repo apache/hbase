@@ -51,6 +51,7 @@ import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.backoff.ClientBackoffPolicy;
 import org.apache.hadoop.hbase.client.backoff.ClientBackoffPolicyFactory;
+import org.apache.hadoop.hbase.ipc.FailedServers;
 import org.apache.hadoop.hbase.ipc.RpcClient;
 import org.apache.hadoop.hbase.ipc.RpcClientFactory;
 import org.apache.hadoop.hbase.ipc.RpcControllerFactory;
@@ -455,6 +456,10 @@ public class AsyncConnectionImpl implements AsyncConnection {
   @Override
   public Hbck getHbck(ServerName masterServer) {
     return TraceUtil.trace(() -> getHbckInternal(masterServer), "AsyncConnection.getHbck");
+  }
+
+  FailedServers getFailedServers() {
+    return rpcClient.getFailedServers();
   }
 
   Optional<MetricsConnection> getConnectionMetrics() {

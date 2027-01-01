@@ -21,6 +21,7 @@ import static org.apache.hadoop.hbase.exceptions.ClientExceptionsUtil.findExcept
 import static org.apache.hadoop.hbase.exceptions.ClientExceptionsUtil.isMetaClearingException;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.apache.commons.lang3.ObjectUtils;
@@ -58,14 +59,12 @@ final class AsyncRegionLocatorHelper {
   static void updateCachedLocationOnError(HRegionLocation loc, Throwable exception,
     Function<HRegionLocation, HRegionLocation> cachedLocationSupplier,
     Consumer<HRegionLocation> addToCache, Consumer<HRegionLocation> removeFromCache,
-    MetricsConnection metrics) {
+    Consumer<HRegionLocation> removeServerFromCache, MetricsConnection metrics,
+    BooleanSupplier isFailedServerAndClaimCacheClear) {
     HRegionLocation oldLoc = cachedLocationSupplier.apply(loc);
     if (LOG.isDebugEnabled()) {
       LOG.debug("Try updating {} , the old value is {}, error={}", loc, oldLoc,
         exception != null ? exception.toString() : "none");
-    }
-    if (!canUpdateOnError(loc, oldLoc)) {
-      return;
     }
     Throwable cause = findException(exception);
     if (LOG.isDebugEnabled()) {
@@ -75,6 +74,24 @@ final class AsyncRegionLocatorHelper {
     if (cause == null || !isMetaClearingException(cause)) {
       LOG.debug("Will not update {} because the exception is null or not the one we care about",
         loc);
+      return;
+    }
+    // We may not be able to connect to a failed server for a while. Clear all the cached locations
+    // of the server, otherwise we may get the same exception once per cached region of the server.
+    // This does not depend on whether the location of the triggering region has already been
+    // refreshed, as only the locations which still point at the failed server are removed.
+    if (
+      !(cause instanceof RegionMovedException) && isFailedServerAndClaimCacheClear.getAsBoolean()
+    ) {
+      if (metrics != null) {
+        metrics.incrCacheDroppingExceptions(exception);
+      }
+      LOG.debug("Try clearing all cached region locations of the failed server {}",
+        loc.getServerName());
+      removeServerFromCache.accept(loc);
+      return;
+    }
+    if (!canUpdateOnError(loc, oldLoc)) {
       return;
     }
     if (cause instanceof RegionMovedException) {

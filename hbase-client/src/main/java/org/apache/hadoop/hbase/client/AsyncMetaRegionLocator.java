@@ -36,15 +36,15 @@ import org.apache.yetus.audience.InterfaceAudience;
 @InterfaceAudience.Private
 class AsyncMetaRegionLocator {
 
-  private final ConnectionRegistry registry;
+  private final AsyncConnectionImpl conn;
 
   private final AtomicReference<RegionLocations> metaRegionLocations = new AtomicReference<>();
 
   private final AtomicReference<CompletableFuture<RegionLocations>> metaRelocateFuture =
     new AtomicReference<>();
 
-  AsyncMetaRegionLocator(ConnectionRegistry registry) {
-    this.registry = registry;
+  AsyncMetaRegionLocator(AsyncConnectionImpl conn) {
+    this.conn = conn;
   }
 
   /**
@@ -58,15 +58,16 @@ class AsyncMetaRegionLocator {
    */
   CompletableFuture<RegionLocations> getRegionLocations(int replicaId, boolean reload) {
     return ConnectionUtils.getOrFetch(metaRegionLocations, metaRelocateFuture, reload,
-      registry::getMetaRegionLocations, locs -> isGood(locs, replicaId), "meta region location");
+      conn.registry::getMetaRegionLocations, locs -> isGood(locs, replicaId),
+      "meta region location");
   }
 
-  private HRegionLocation getCacheLocation(HRegionLocation loc) {
+  HRegionLocation getCacheLocation(HRegionLocation loc) {
     RegionLocations locs = metaRegionLocations.get();
     return locs != null ? locs.getRegionLocation(loc.getRegion().getReplicaId()) : null;
   }
 
-  private void addLocationToCache(HRegionLocation loc) {
+  void addLocationToCache(HRegionLocation loc) {
     for (;;) {
       int replicaId = loc.getRegion().getReplicaId();
       RegionLocations oldLocs = metaRegionLocations.get();
@@ -75,6 +76,7 @@ class AsyncMetaRegionLocator {
         if (metaRegionLocations.compareAndSet(null, newLocs)) {
           return;
         }
+        continue;
       }
       HRegionLocation oldLoc = oldLocs.getRegionLocation(replicaId);
       if (
@@ -107,30 +109,45 @@ class AsyncMetaRegionLocator {
     }
   }
 
+  boolean removeServerLocationFromCache(HRegionLocation loc) {
+    boolean removed = clearCache(loc.getServerName());
+    if (removed) {
+      conn.getConnectionMetrics().ifPresent(MetricsConnection::incrMetaCacheNumClearServer);
+    }
+    return removed;
+  }
+
   void updateCachedLocationOnError(HRegionLocation loc, Throwable exception) {
     AsyncRegionLocatorHelper.updateCachedLocationOnError(loc, exception, this::getCacheLocation,
-      this::addLocationToCache, this::removeLocationFromCache, null);
+      this::addLocationToCache, this::removeLocationFromCache, this::removeServerLocationFromCache,
+      null, () -> isFailedServerAndClaimCacheClear(loc));
+  }
+
+  private boolean isFailedServerAndClaimCacheClear(HRegionLocation loc) {
+    return loc != null && loc.getServerName() != null
+      && conn.getFailedServers().isFailedServerAndClaimCacheClear(loc.getServerName().getAddress(),
+        this, loc.getServerName());
   }
 
   void clearCache() {
     metaRegionLocations.set(null);
   }
 
-  void clearCache(ServerName serverName) {
+  boolean clearCache(ServerName serverName) {
     for (;;) {
       RegionLocations locs = metaRegionLocations.get();
       if (locs == null) {
-        return;
+        return false;
       }
       RegionLocations newLocs = locs.removeByServer(serverName);
       if (locs == newLocs) {
-        return;
+        return false;
       }
       if (newLocs.isEmpty()) {
         newLocs = null;
       }
       if (metaRegionLocations.compareAndSet(locs, newLocs)) {
-        return;
+        return true;
       }
     }
   }

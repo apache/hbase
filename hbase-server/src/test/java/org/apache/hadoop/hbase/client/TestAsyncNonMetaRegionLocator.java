@@ -25,13 +25,20 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
@@ -50,6 +57,9 @@ import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.TableNotFoundException;
 import org.apache.hadoop.hbase.Waiter.ExplainingPredicate;
 import org.apache.hadoop.hbase.client.RegionReplicaTestHelper.Locator;
+import org.apache.hadoop.hbase.exceptions.RegionMovedException;
+import org.apache.hadoop.hbase.ipc.CallTimeoutException;
+import org.apache.hadoop.hbase.ipc.FailedServers;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.testclassification.ClientTests;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
@@ -537,5 +547,151 @@ public class TestAsyncNonMetaRegionLocator {
         assertNotNull(fromCache);
       }
     }
+  }
+
+  // A failed server's locations are dropped across all the table caches, while the ones on other
+  // servers remain.
+  @TestTemplate
+  public void testFailedServerClearsLocationsAcrossTablesAndPreservesOthers() {
+    TableName table2 = TableName.valueOf("async-failed-server-2");
+    ServerName failedServer = ServerName.valueOf("failed", 1234, 1L);
+    ServerName otherServer = ServerName.valueOf("other", 1234, 1L);
+    HRegionLocation trigger = location(TABLE_NAME, Bytes.toBytes("a"), failedServer);
+    HRegionLocation sameServerOtherTable = location(table2, Bytes.toBytes("a"), failedServer);
+    HRegionLocation other1 = location(TABLE_NAME, Bytes.toBytes("m"), otherServer);
+    HRegionLocation other2 = location(table2, Bytes.toBytes("m"), otherServer);
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServerOtherTable);
+    locator.addLocationToCache(other1);
+    locator.addLocationToCache(other2);
+    Throwable error = new CallTimeoutException("failed server");
+    conn.getFailedServers().addToFailedServers(failedServer.getAddress(), error);
+
+    locator.updateCachedLocationOnError(trigger, error);
+
+    assertNull(locator.getRegionLocationInCache(TABLE_NAME, trigger.getRegion().getStartKey()));
+    assertNull(
+      locator.getRegionLocationInCache(table2, sameServerOtherTable.getRegion().getStartKey()));
+    assertNotNull(locator.getRegionLocationInCache(TABLE_NAME, other1.getRegion().getStartKey()));
+    assertNotNull(locator.getRegionLocationInCache(table2, other2.getRegion().getStartKey()));
+  }
+
+  @TestTemplate
+  public void testFailedServerClearDoesNotDependOnTriggerLocationStillBeingCached() {
+    ServerName failedServer = ServerName.valueOf("failed-race", 1234, 1L);
+    ServerName replacementServer = ServerName.valueOf("replacement", 1234, 1L);
+    HRegionLocation trigger = location(TABLE_NAME, Bytes.toBytes("a"), failedServer);
+    HRegionLocation sameServer = location(TABLE_NAME, Bytes.toBytes("m"), failedServer);
+    HRegionLocation replacement =
+      new HRegionLocation(trigger.getRegion(), replacementServer, trigger.getSeqNum() + 1);
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+    locator.addLocationToCache(replacement);
+    Throwable error = new CallTimeoutException("failed server");
+    conn.getFailedServers().addToFailedServers(failedServer.getAddress(), error);
+
+    locator.updateCachedLocationOnError(trigger, error);
+
+    assertSame(replacement,
+      locator.getRegionLocationInCache(TABLE_NAME, trigger.getRegion().getStartKey())
+        .getDefaultRegionLocation());
+    assertNull(locator.getRegionLocationInCache(TABLE_NAME, sameServer.getRegion().getStartKey()));
+  }
+
+  // RegionMovedException tells the new location, so it is used instead of clearing the server.
+  @TestTemplate
+  public void testFailedServerWithRegionMovedExceptionUpdatesLocation() {
+    ServerName failedServer = ServerName.valueOf("failed-moved", 1234, 1L);
+    ServerName newServer = ServerName.valueOf("new", 1234, 1L);
+    HRegionLocation trigger = location(TABLE_NAME, Bytes.toBytes("a"), failedServer);
+    HRegionLocation sameServer = location(TABLE_NAME, Bytes.toBytes("m"), failedServer);
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+    conn.getFailedServers().addToFailedServers(failedServer.getAddress(),
+      new CallTimeoutException("failed server"));
+
+    locator.updateCachedLocationOnError(trigger,
+      new RegionMovedException(newServer, trigger.getSeqNum() + 1));
+
+    assertEquals(newServer,
+      locator.getRegionLocationInCache(TABLE_NAME, trigger.getRegion().getStartKey())
+        .getDefaultRegionLocation().getServerName());
+    assertNotNull(
+      locator.getRegionLocationInCache(TABLE_NAME, sameServer.getRegion().getStartKey()));
+  }
+
+  // The meta and non-meta locators share FailedServers, and each clears its own cache.
+  @TestTemplate
+  public void testMetaAndNonMetaLocatorsBothClearFailedServer() {
+    Configuration conf = new Configuration(false);
+    FailedServers failedServers = new FailedServers(conf);
+    AsyncConnectionImpl mockConn = mock(AsyncConnectionImpl.class);
+    when(mockConn.getConfiguration()).thenReturn(conf);
+    when(mockConn.getFailedServers()).thenReturn(failedServers);
+    when(mockConn.getConnectionMetrics()).thenReturn(Optional.empty());
+    AsyncMetaRegionLocator metaLocator = new AsyncMetaRegionLocator(mockConn);
+    AsyncNonMetaRegionLocator nonMetaLocator =
+      new AsyncNonMetaRegionLocator(mockConn, AsyncConnectionImpl.RETRY_TIMER);
+    ServerName failedServer = ServerName.valueOf("failed-shared", 1234, 1L);
+    HRegionLocation metaLocation =
+      new HRegionLocation(RegionInfoBuilder.FIRST_META_REGIONINFO, failedServer, 1L);
+    HRegionLocation trigger = location(TABLE_NAME, Bytes.toBytes("a"), failedServer);
+    HRegionLocation sameServer = location(TABLE_NAME, Bytes.toBytes("m"), failedServer);
+    metaLocator.addLocationToCache(metaLocation);
+    nonMetaLocator.addLocationToCache(trigger);
+    nonMetaLocator.addLocationToCache(sameServer);
+    Throwable error = new CallTimeoutException("failed server");
+    failedServers.addToFailedServers(failedServer.getAddress(), error);
+
+    metaLocator.updateCachedLocationOnError(metaLocation, error);
+    nonMetaLocator.updateCachedLocationOnError(trigger, error);
+
+    assertNull(metaLocator.getCacheLocation(metaLocation));
+    assertNull(
+      nonMetaLocator.getRegionLocationInCache(TABLE_NAME, sameServer.getRegion().getStartKey()));
+  }
+
+  // A server which is not in FailedServers: only the triggering region is removed.
+  @TestTemplate
+  public void testHealthyServerUsesRegionOnlyInvalidation() {
+    ServerName healthyServer = ServerName.valueOf("healthy", 1234, 1L);
+    HRegionLocation trigger = location(TABLE_NAME, Bytes.toBytes("x"), healthyServer);
+    HRegionLocation sameServer = location(TABLE_NAME, Bytes.toBytes("z"), healthyServer);
+    locator.addLocationToCache(trigger);
+    locator.addLocationToCache(sameServer);
+
+    locator.updateCachedLocationOnError(trigger, new CallTimeoutException("timeout"));
+
+    assertNull(locator.getRegionLocationInCache(TABLE_NAME, trigger.getRegion().getStartKey()));
+    assertNotNull(
+      locator.getRegionLocationInCache(TABLE_NAME, sameServer.getRegion().getStartKey()));
+  }
+
+  // The metric is incremented only when a server-wide clear actually removed a location.
+  @TestTemplate
+  public void testServerClearMetricIncrementsOnlyWhenLocationRemoved() {
+    Configuration conf = new Configuration(false);
+    MetricsConnection metrics = mock(MetricsConnection.class);
+    AsyncConnectionImpl mockConn = mock(AsyncConnectionImpl.class);
+    when(mockConn.getConfiguration()).thenReturn(conf);
+    when(mockConn.getFailedServers()).thenReturn(new FailedServers(conf));
+    when(mockConn.getConnectionMetrics()).thenReturn(Optional.of(metrics));
+    AsyncNonMetaRegionLocator testLocator =
+      new AsyncNonMetaRegionLocator(mockConn, AsyncConnectionImpl.RETRY_TIMER);
+    HRegionLocation location =
+      location(TABLE_NAME, EMPTY_START_ROW, ServerName.valueOf("metric", 1234, 1L));
+    testLocator.addLocationToCache(location);
+
+    assertTrue(testLocator.removeServerLocationFromCache(location));
+    assertFalse(testLocator.removeServerLocationFromCache(location));
+    verify(metrics, times(1)).incrMetaCacheNumClearServer();
+  }
+
+  private static HRegionLocation location(TableName tableName, byte[] startKey,
+    ServerName serverName) {
+    byte[] endKey = Bytes.add(startKey, new byte[] { 0 });
+    RegionInfo region =
+      RegionInfoBuilder.newBuilder(tableName).setStartKey(startKey).setEndKey(endKey).build();
+    return new HRegionLocation(region, serverName, 1L);
   }
 }

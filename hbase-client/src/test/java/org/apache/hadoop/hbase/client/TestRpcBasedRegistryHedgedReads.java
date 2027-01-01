@@ -34,6 +34,7 @@ import java.util.stream.IntStream;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseCommonTestingUtil;
 import org.apache.hadoop.hbase.ServerName;
+import org.apache.hadoop.hbase.ipc.FailedServers;
 import org.apache.hadoop.hbase.ipc.RpcClient;
 import org.apache.hadoop.hbase.ipc.RpcClientFactory;
 import org.apache.hadoop.hbase.security.User;
@@ -92,8 +93,11 @@ public class TestRpcBasedRegistryHedgedReads {
 
   public static final class RpcClientImpl implements RpcClient {
 
+    private final FailedServers failedServers;
+
     public RpcClientImpl(Configuration configuration, String clusterId, SocketAddress localAddress,
       MetricsConnection metrics, Map<String, byte[]> attributes) {
+      failedServers = new FailedServers(configuration);
     }
 
     @Override
@@ -117,6 +121,11 @@ public class TestRpcBasedRegistryHedgedReads {
     @Override
     public boolean hasCellBlockSupport() {
       return false;
+    }
+
+    @Override
+    public FailedServers getFailedServers() {
+      return failedServers;
     }
   }
 

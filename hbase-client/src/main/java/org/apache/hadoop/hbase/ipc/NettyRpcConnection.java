@@ -207,10 +207,12 @@ class NettyRpcConnection extends RpcConnection {
 
   private void failInit(Channel ch, IOException e) {
     assert eventLoop.inEventLoop();
+    // Register the failed server before failing the pending calls, so that their callbacks can see
+    // it and clear the cached region locations of the whole server.
+    rpcClient.failedServers.addToFailedServers(remoteId.getAddress(), e);
     // fail all pending calls
     ch.pipeline().fireUserEventTriggered(BufferCallEvent.fail(e));
     shutdown0();
-    rpcClient.failedServers.addToFailedServers(remoteId.getAddress(), e);
   }
 
   private void saslFailInit(Channel ch, String serverPrincipal, IOException error) {

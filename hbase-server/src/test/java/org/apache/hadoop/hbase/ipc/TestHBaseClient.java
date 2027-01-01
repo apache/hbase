@@ -50,6 +50,16 @@ public class TestHBaseClient {
     fs.addToFailedServers(ia, testThrowable);
     assertTrue(fs.isFailedServer(ia));
     assertTrue(fs.isFailedServer(ia2));
+    // each pair of cache owner and clear target can claim the cache clear once per expiry window
+    Object cache1 = new Object();
+    Object cache2 = new Object();
+    Object server1 = new Object();
+    Object server2 = new Object();
+    assertTrue(fs.isFailedServerAndClaimCacheClear(ia, cache1, server1));
+    assertFalse(fs.isFailedServerAndClaimCacheClear(ia2, cache1, server1));
+    assertTrue(fs.isFailedServerAndClaimCacheClear(ia, cache1, server2));
+    assertTrue(fs.isFailedServerAndClaimCacheClear(ia, cache2, server1));
+    assertFalse(fs.isFailedServerAndClaimCacheClear(ia3, cache1, server1));
 
     ee.incValue(1);
     assertTrue(fs.isFailedServer(ia));
@@ -60,6 +70,8 @@ public class TestHBaseClient {
     assertFalse(fs.isFailedServer(ia2));
 
     fs.addToFailedServers(ia, testThrowable);
+    // the claim is released when the server is added again after its previous expiry
+    assertTrue(fs.isFailedServerAndClaimCacheClear(ia, cache1, server1));
     fs.addToFailedServers(ia3, testThrowable);
     fs.addToFailedServers(ia4, testThrowable);
 
