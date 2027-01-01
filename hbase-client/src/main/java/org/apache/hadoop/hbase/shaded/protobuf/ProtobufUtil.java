@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -325,6 +326,101 @@ public final class ProtobufUtil {
   public static void setAllowFastReflectionFallthrough(boolean val) {
     ALLOW_FAST_REFLECTION_FALLTHROUGH = val;
   }
+
+  /**
+   * Maximum nesting depth allowed when deserializing a filter tree, counting every filter along the
+   * longest path from root to leaf, inclusive.
+   */
+  public static final String FILTER_MAX_NESTING_DEPTH_KEY = "hbase.filter.max.nesting.depth";
+  public static final int DEFAULT_FILTER_MAX_NESTING_DEPTH = 100;
+
+  /**
+   * Fixed byte allowance added to the cumulative serialized byte budget for a filter tree. Because
+   * nested filter deserialization repeatedly unpacks inner payloads, the total serialized bytes
+   * across all filters in a tree (including the root) is bounded by
+   * {@link #FILTER_NESTED_BYTES_MULTIPLIER} times the root filter size plus this allowance.
+   */
+  public static final String FILTER_MAX_NESTED_BYTES_KEY = "hbase.filter.max.nested.bytes";
+  public static final long DEFAULT_FILTER_MAX_NESTED_BYTES = 32L * 1024 * 1024;
+
+  /**
+   * Multiplier applied to the root filter size when computing a filter tree's cumulative byte
+   * budget, leaving headroom for typical multi-level filter compositions.
+   */
+  public static final int FILTER_NESTED_BYTES_MULTIPLIER = 4;
+
+  /**
+   * Lazily initializes filter nesting limits from configuration, falling back to defaults when
+   * configured values are out of range.
+   */
+  private static final class FilterNestingLimitHolder {
+    private static volatile int maxDepth;
+    private static volatile long maxNestedBytes;
+
+    static {
+      Configuration conf = HBaseConfiguration.create();
+      int depth = conf.getInt(FILTER_MAX_NESTING_DEPTH_KEY, DEFAULT_FILTER_MAX_NESTING_DEPTH);
+      if (depth <= 0) {
+        LOG.warn("Invalid {}={}, it must be positive. Using the default {}",
+          FILTER_MAX_NESTING_DEPTH_KEY, depth, DEFAULT_FILTER_MAX_NESTING_DEPTH);
+        depth = DEFAULT_FILTER_MAX_NESTING_DEPTH;
+      }
+      long bytes = conf.getLong(FILTER_MAX_NESTED_BYTES_KEY, DEFAULT_FILTER_MAX_NESTED_BYTES);
+      if (bytes < 0) {
+        LOG.warn("Invalid {}={}, it must not be negative. Using the default {}",
+          FILTER_MAX_NESTED_BYTES_KEY, bytes, DEFAULT_FILTER_MAX_NESTED_BYTES);
+        bytes = DEFAULT_FILTER_MAX_NESTED_BYTES;
+      }
+      maxDepth = depth;
+      maxNestedBytes = bytes;
+    }
+  }
+
+  // Visible for tests
+  public static void setFilterMaxNestingDepth(int maxDepth) {
+    FilterNestingLimitHolder.maxDepth = maxDepth;
+  }
+
+  // Visible for tests
+  public static void setFilterMaxNestedBytes(long maxNestedBytes) {
+    FilterNestingLimitHolder.maxNestedBytes = maxNestedBytes;
+  }
+
+  /**
+   * Per-thread recursion state tracking nesting depth and cumulative serialized bytes across
+   * recursive toFilter invocations for a single filter tree.
+   */
+  private static final class FilterNestingState {
+    int depth;
+    // Cumulative serialized bytes across all filters unpacked in the current tree
+    long bytes;
+    // Maximum cumulative serialized bytes permitted for the current tree
+    long maxBytes;
+  }
+
+  private static final ThreadLocal<FilterNestingState> FILTER_NESTING_STATE =
+    ThreadLocal.withInitial(FilterNestingState::new);
+
+  /**
+   * Internal sentinel exception for filter nesting limit violations. Propagated unchanged across
+   * recursive deserialization frames to avoid nested exception wrapping, then translated into a
+   * plain DoNotRetryIOException at the top level.
+   */
+  private static final class FilterNestingLimitException extends DoNotRetryIOException {
+    private static final long serialVersionUID = 1L;
+
+    FilterNestingLimitException(String message) {
+      super(message);
+    }
+  }
+
+  /**
+   * Caches reflective parseFrom methods for dynamically loaded Filter and ByteArrayComparable
+   * subtypes that cannot be resolved by the fast reflection caches, avoiding repeated classloader
+   * lookups. Only validated subtypes are cached, bounding growth to loaded classes.
+   */
+  private static final Map<String, Method> DYNAMIC_FILTER_PARSERS = new ConcurrentHashMap<>();
+  private static final Map<String, Method> DYNAMIC_COMPARATOR_PARSERS = new ConcurrentHashMap<>();
 
   /**
    * Prepend the passed bytes with four bytes of magic, {@link ProtobufMagic#PB_MAGIC}, to flag what
@@ -1630,6 +1726,14 @@ public final class ProtobufUtil {
     byte[] value = proto.getSerializedComparator().toByteArray();
 
     try {
+      if (ALLOW_FAST_REFLECTION_FALLTHROUGH) {
+        // Check dynamically loaded comparators before the fast cache. See deserializeFilter.
+        Method parseFrom = DYNAMIC_COMPARATOR_PARSERS.get(type);
+        if (parseFrom != null) {
+          return (ByteArrayComparable) parseFrom.invoke(null, value);
+        }
+      }
+
       ByteArrayComparable result = COMPARATORS.getAndCallByName(type, value);
       if (result != null) {
         return result;
@@ -1640,15 +1744,31 @@ public final class ProtobufUtil {
           + " because fast reflection returned null and fallthrough is disabled");
       }
 
-      Class<?> c = Class.forName(type, true, ClassLoaderHolder.CLASS_LOADER);
-      Method parseFrom = c.getMethod(PARSE_FROM, byte[].class);
-      if (parseFrom == null) {
-        throw new IOException("Unable to locate function: " + PARSE_FROM + " in type: " + type);
-      }
-      return (ByteArrayComparable) parseFrom.invoke(null, value);
+      return (ByteArrayComparable) loadAndParse(type, ByteArrayComparable.class,
+        DYNAMIC_COMPARATOR_PARSERS, value);
     } catch (Exception e) {
-      throw new IOException(e);
+      // Deserialization failure will not be transient. Prevent client retries.
+      throw new DoNotRetryIOException(e);
     }
+  }
+
+  /**
+   * Loads the named class via the dynamic class loader without initializing it, verifies it is a
+   * subtype of baseClass, and invokes its static parseFrom method. Validated parseFrom handles are
+   * cached in parsers for reuse.
+   */
+  private static Object loadAndParse(String type, Class<?> baseClass, Map<String, Method> parsers,
+    byte[] value) throws Exception {
+    Method parseFrom = parsers.get(type);
+    if (parseFrom == null) {
+      Class<?> c = Class.forName(type, false, ClassLoaderHolder.CLASS_LOADER);
+      if (!baseClass.isAssignableFrom(c)) {
+        throw new DoNotRetryIOException(type + " is not a " + baseClass.getName());
+      }
+      parseFrom = c.getMethod(PARSE_FROM, byte[].class);
+      parsers.putIfAbsent(type, parseFrom);
+    }
+    return parseFrom.invoke(null, value);
   }
 
   /**
@@ -1656,33 +1776,103 @@ public final class ProtobufUtil {
    * @param proto the protocol buffer Filter to convert
    * @return the converted Filter
    */
-  @SuppressWarnings("unchecked")
   public static Filter toFilter(FilterProtos.Filter proto) throws IOException {
+    // Enforce recursion depth and cumulative byte budgets across nested toFilter calls on this
+    // thread to bound stack growth and repeated payload copying.
+    FilterNestingState state = FILTER_NESTING_STATE.get();
+    boolean outermost = state.depth == 0;
+    long size = proto.getSerializedFilter().size();
+    try {
+      if (outermost) {
+        long extra = FilterNestingLimitHolder.maxNestedBytes;
+        long fromSize = FILTER_NESTED_BYTES_MULTIPLIER * size;
+        state.bytes = 0;
+        state.maxBytes = extra > Long.MAX_VALUE - fromSize ? Long.MAX_VALUE : extra + fromSize;
+      }
+      int maxDepth = FilterNestingLimitHolder.maxDepth;
+      if (state.depth >= maxDepth) {
+        throw new FilterNestingLimitException("Filter nesting depth exceeds the limit of "
+          + maxDepth + ", see " + FILTER_MAX_NESTING_DEPTH_KEY);
+      }
+      if (state.bytes + size > state.maxBytes) {
+        throw new FilterNestingLimitException("Nested filter data exceeds the limit of "
+          + state.maxBytes + " bytes, see " + FILTER_MAX_NESTED_BYTES_KEY);
+      }
+      // Accumulate bytes across the entire tree, including completed sibling subtrees, so wide
+      // trees cannot amplify deserialization work beyond the budget.
+      state.bytes += size;
+      state.depth++;
+      try {
+        return deserializeFilter(proto);
+      } finally {
+        state.depth--;
+      }
+    } catch (FilterNestingLimitException e) {
+      if (outermost) {
+        throw new DoNotRetryIOException(e.getMessage());
+      }
+      throw e;
+    } finally {
+      if (outermost) {
+        // Clear ThreadLocal state once top level deserialization completes to avoid retaining
+        // references on pooled threads.
+        FILTER_NESTING_STATE.remove();
+      }
+    }
+  }
+
+  private static Filter deserializeFilter(FilterProtos.Filter proto) throws IOException {
     String type = proto.getName();
     final byte[] value = proto.getSerializedFilter().toByteArray();
 
     try {
+      if (ALLOW_FAST_REFLECTION_FALLTHROUGH) {
+        // Check dynamically loaded filters first because the fast cache only uses the default
+        // classloader and would otherwise perform a failing lookup on every call.
+        Method parseFrom = DYNAMIC_FILTER_PARSERS.get(type);
+        if (parseFrom != null) {
+          return (Filter) parseFrom.invoke(null, value);
+        }
+      }
+
       Filter result = FILTERS.getAndCallByName(type, value);
       if (result != null) {
         return result;
       }
 
       if (!ALLOW_FAST_REFLECTION_FALLTHROUGH) {
-        throw new IllegalStateException("Failed to deserialize comparator " + type
+        throw new IllegalStateException("Failed to deserialize filter " + type
           + " because fast reflection returned null and fallthrough is disabled");
       }
 
-      Class<?> c = Class.forName(type, true, ClassLoaderHolder.CLASS_LOADER);
-      Method parseFrom = c.getMethod(PARSE_FROM, byte[].class);
-      if (parseFrom == null) {
-        throw new IOException("Unable to locate function: " + PARSE_FROM + " in type: " + type);
-      }
-      return (Filter) parseFrom.invoke(c, value);
+      return (Filter) loadAndParse(type, Filter.class, DYNAMIC_FILTER_PARSERS, value);
+    } catch (StackOverflowError e) {
+      // Translate stack exhaustion into a non-retryable nesting limit failure when the thread
+      // stack is smaller than the configured depth limit.
+      throw new FilterNestingLimitException(
+        "Stack overflow while deserializing nested filter " + type);
     } catch (Exception e) {
+      // Unwrap any nested FilterNestingLimitException so it propagates without accumulating
+      // wrapper exceptions at every recursion level.
+      FilterNestingLimitException limit = findFilterNestingLimit(e);
+      if (limit != null) {
+        throw limit;
+      }
       // Either we couldn't instantiate the method object, or "parseFrom" failed.
       // In either case, let's not retry.
       throw new DoNotRetryIOException(e);
     }
+  }
+
+  private static FilterNestingLimitException findFilterNestingLimit(Throwable t) {
+    // Bound causal chain traversal to guard against cycles while covering typical reflection and
+    // filter wrapper layers.
+    for (int i = 0; t != null && i < 8; i++, t = t.getCause()) {
+      if (t instanceof FilterNestingLimitException) {
+        return (FilterNestingLimitException) t;
+      }
+    }
+    return null;
   }
 
   /**
@@ -1748,8 +1938,9 @@ public final class ProtobufUtil {
     String desc = parameter.getValue().toStringUtf8();
     String type = parameter.getName();
     try {
+      // Validate assignability to Throwable before static initialization.
       Class<? extends Throwable> c =
-        (Class<? extends Throwable>) Class.forName(type, true, ClassLoaderHolder.CLASS_LOADER);
+        Class.forName(type, false, ClassLoaderHolder.CLASS_LOADER).asSubclass(Throwable.class);
       Constructor<? extends Throwable> cn = null;
       try {
         cn = c.getDeclaredConstructor(String.class);
@@ -3569,7 +3760,8 @@ public final class ProtobufUtil {
   public static List<LogEntry> toSlowLogPayloads(final HBaseProtos.LogEntry logEntry) {
     try {
       final String logClassName = logEntry.getLogClassName();
-      Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
+      Class<?> logClass = Class.forName(logClassName, false, ProtobufUtil.class.getClassLoader())
+        .asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
       if (logClassName.contains("SlowLogResponses")) {
         AdminProtos.SlowLogResponses slowLogResponses =
@@ -3770,7 +3962,8 @@ public final class ProtobufUtil {
   public static List<LogEntry> toBalancerDecisionResponse(HBaseProtos.LogEntry logEntry) {
     try {
       final String logClassName = logEntry.getLogClassName();
-      Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
+      Class<?> logClass = Class.forName(logClassName, false, ProtobufUtil.class.getClassLoader())
+        .asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
       if (logClassName.contains("BalancerDecisionsResponse")) {
         MasterProtos.BalancerDecisionsResponse response =
@@ -3787,7 +3980,8 @@ public final class ProtobufUtil {
   public static List<LogEntry> toBalancerRejectionResponse(HBaseProtos.LogEntry logEntry) {
     try {
       final String logClassName = logEntry.getLogClassName();
-      Class<?> logClass = Class.forName(logClassName).asSubclass(Message.class);
+      Class<?> logClass = Class.forName(logClassName, false, ProtobufUtil.class.getClassLoader())
+        .asSubclass(Message.class);
       Method method = logClass.getMethod("parseFrom", ByteString.class);
       if (logClassName.contains("BalancerRejectionsResponse")) {
         MasterProtos.BalancerRejectionsResponse response =
