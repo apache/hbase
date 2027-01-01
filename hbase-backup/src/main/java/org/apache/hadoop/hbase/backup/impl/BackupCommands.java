@@ -141,7 +141,8 @@ public final class BackupCommands {
 
   public static final String DELETE_CMD_USAGE = "Usage: hbase backup delete [options]";
 
-  public static final String REPAIR_CMD_USAGE = "Usage: hbase backup repair\n";
+  public static final String REPAIR_CMD_USAGE = "Usage: hbase backup repair\n"
+    + "Run repair only when no backup, delete or merge command is running.\n";
 
   public static final String SET_CMD_USAGE = "Usage: hbase backup set COMMAND [name] [tables]\n"
     + "  name            Backup set name\n" + "  tables          Comma separated list of tables.\n"
@@ -1142,6 +1143,7 @@ public final class BackupCommands {
             + " Checking failed delete backup operation ...");
           repairFailedBackupDeletionIfAny(conn, sysTable);
           repairFailedBackupMergeIfAny(conn, sysTable);
+          releaseExclusiveOperationLockIfHeld(sysTable);
           return;
         }
         backupInfo = list.get(0);
@@ -1163,6 +1165,22 @@ public final class BackupCommands {
         sysTable.updateBackupInfo(backupInfo);
         sysTable.finishBackupExclusiveOperation();
         System.out.println("REPAIR status: finished repair failed session:\n " + backupInfo);
+      }
+    }
+
+    /**
+     * Releases the backup exclusive operation lock if it is still held when there is no running
+     * backup and no failed delete or merge to repair. This happens when an operation took the lock
+     * and failed before recording itself, for example because the response to taking the lock was
+     * lost or the client died. Like the rest of repair, this assumes no backup operation is
+     * running.
+     */
+    private void releaseExclusiveOperationLockIfHeld(BackupSystemTable sysTable)
+      throws IOException {
+      if (sysTable.isBackupExclusiveOperationActive()) {
+        System.out.println("REPAIR status: the backup exclusive lock is held, but no backup,"
+          + " delete or merge operation is recorded as running; releasing it.");
+        sysTable.finishBackupExclusiveOperation();
       }
     }
 
