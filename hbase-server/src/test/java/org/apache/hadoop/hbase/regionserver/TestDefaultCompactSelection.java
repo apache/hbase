@@ -17,6 +17,7 @@
  */
 package org.apache.hadoop.hbase.regionserver;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -128,6 +129,31 @@ public class TestDefaultCompactSelection extends TestCompactionPolicy {
     compactEquals(new ArrayList<>() /* empty */);
     // empty case (because all files are too big)
     compactEquals(sfCreate(tooBig, tooBig) /* empty */);
+  }
+
+  @Test
+  public void testSingletonMajorCompactionUsesBlockLocalityForNonMajorFile() throws IOException {
+    TimeOffsetEnvironmentEdge edge = new TimeOffsetEnvironmentEdge();
+    EnvironmentEdgeManager.injectEdge(edge);
+    conf.setLong(HConstants.MAJOR_COMPACTION_PERIOD, 1);
+    conf.setFloat("hbase.hregion.majorcompaction.jitter", 0);
+    RatioBasedCompactionPolicy policy =
+      (RatioBasedCompactionPolicy) store.storeEngine.getCompactionPolicy();
+
+    List<HStoreFile> candidates = sfCreate(50);
+    edge.increment(2);
+
+    MockHStoreFile file = (MockHStoreFile) candidates.get(0);
+    file.hdfsBlocksDistribution.addHostsAndBlockWeight(new String[] { "remote-host" }, 1);
+    assertFalse(file.isMajorCompactionResult());
+
+    conf.setFloat(CompactionConfiguration.HBASE_HSTORE_MIN_LOCALITY_TO_SKIP_MAJOR_COMPACT, 0.75F);
+    policy.setConf(conf);
+    assertTrue(policy.shouldPerformMajorCompaction(candidates));
+
+    conf.setFloat(CompactionConfiguration.HBASE_HSTORE_MIN_LOCALITY_TO_SKIP_MAJOR_COMPACT, 0.5F);
+    policy.setConf(conf);
+    assertFalse(policy.shouldPerformMajorCompaction(candidates));
   }
 
   @Test
