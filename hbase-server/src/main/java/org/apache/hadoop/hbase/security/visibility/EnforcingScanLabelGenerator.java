@@ -57,8 +57,9 @@ public class EnforcingScanLabelGenerator implements ScanLabelGenerator {
   @Override
   public List<String> getLabels(User user, Authorizations authorizations) {
     String userName = user.getShortName();
-    if (authorizations != null) {
-      LOG.warn("Dropping authorizations requested by user " + userName + ": " + authorizations);
+    if (authorizations != null && LOG.isDebugEnabled()) {
+      LOG.debug("Dropping authorizations requested by user {}: {}", userName,
+        VisibilityUtils.labelsForLogging(authorizations.getLabels()));
     }
     Set<String> auths = new HashSet<>();
     auths.addAll(this.labelsCache.getUserAuths(userName));

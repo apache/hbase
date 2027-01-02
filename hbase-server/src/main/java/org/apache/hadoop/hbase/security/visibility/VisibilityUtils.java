@@ -285,6 +285,46 @@ public class VisibilityUtils {
     return user;
   }
 
+  /** Maximum label count emitted by {@link #labelsForLogging(List)}. */
+  static final int MAX_LABELS_TO_LOG = 10;
+
+  /** Maximum character length per label emitted by {@link #labelsForLogging(List)}. */
+  static final int MAX_LABEL_LENGTH_TO_LOG = 64;
+
+  /**
+   * Formats client supplied authorization labels for safe logging by escaping non-printable
+   * characters, capping the output at {@link #MAX_LABELS_TO_LOG} entries, and truncating individual
+   * labels to {@link #MAX_LABEL_LENGTH_TO_LOG} characters.
+   * @param labels authorization labels to format, or null
+   * @return the bounded and escaped representation of the labels
+   */
+  static String labelsForLogging(List<String> labels) {
+    StringBuilder sb = new StringBuilder("[");
+    if (labels != null) {
+      int count = 0;
+      for (String label : labels) {
+        if (count == MAX_LABELS_TO_LOG) {
+          sb.append(", ... (").append(labels.size() - count).append(" more)");
+          break;
+        }
+        if (count > 0) {
+          sb.append(", ");
+        }
+        if (label == null) {
+          sb.append("null");
+        } else if (label.length() > MAX_LABEL_LENGTH_TO_LOG) {
+          sb.append(
+            Bytes.toStringBinary(Bytes.toBytes(label.substring(0, MAX_LABEL_LENGTH_TO_LOG))))
+            .append("...");
+        } else {
+          sb.append(Bytes.toStringBinary(Bytes.toBytes(label)));
+        }
+        count++;
+      }
+    }
+    return sb.append("]").toString();
+  }
+
   public static List<Tag> createVisibilityExpTags(String visExpression,
     boolean withSerializationFormat, boolean checkAuths, Set<Integer> auths,
     VisibilityLabelOrdinalProvider ordinalProvider) throws IOException {
