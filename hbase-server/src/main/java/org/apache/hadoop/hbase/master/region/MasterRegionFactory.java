@@ -136,7 +136,7 @@ public final class MasterRegionFactory {
   public static MasterRegion create(MasterServices server) throws IOException {
     Configuration conf = server.getConfiguration();
     MasterRegionParams params = new MasterRegionParams().server(server)
-      .regionDirName(getMasterRegionDirName()).tableDescriptor(withTrackerConfigs(conf));
+      .regionDirName(getMasterRegionDirName(conf)).tableDescriptor(withTrackerConfigs(conf));
     long flushSize = conf.getLong(FLUSH_SIZE_KEY, DEFAULT_FLUSH_SIZE);
     long flushPerChanges = conf.getLong(FLUSH_PER_CHANGES_KEY, DEFAULT_FLUSH_PER_CHANGES);
     long flushIntervalMs = conf.getLong(FLUSH_INTERVAL_MS_KEY, DEFAULT_FLUSH_INTERVAL_MS);
@@ -155,7 +155,17 @@ public final class MasterRegionFactory {
     return MasterRegion.create(params);
   }
 
+  /**
+   * Returns the master region dir name derived from the JVM's default configuration at class load.
+   * Prefer {@link #getMasterRegionDirName(Configuration)}, which honors the given server's
+   * {@code hbase.meta.table.suffix} even when several clusters run in one JVM (HBASE-29691).
+   */
   public static String getMasterRegionDirName() {
     return MASTER_REGION_DIR_NAME;
+  }
+
+  /** Returns the master region dir name for the server using the given configuration. */
+  public static String getMasterRegionDirName(Configuration conf) {
+    return initMasterRegionDirName(conf);
   }
 }

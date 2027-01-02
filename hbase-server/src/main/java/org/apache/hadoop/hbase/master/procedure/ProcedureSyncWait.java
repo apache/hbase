@@ -28,7 +28,6 @@ import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.NotAllMetaRegionsOnlineException;
 import org.apache.hadoop.hbase.client.RegionInfo;
-import org.apache.hadoop.hbase.client.RegionInfoBuilder;
 import org.apache.hadoop.hbase.exceptions.TimeoutIOException;
 import org.apache.hadoop.hbase.master.RegionState;
 import org.apache.hadoop.hbase.master.assignment.RegionStateNode;
@@ -230,7 +229,7 @@ public final class ProcedureSyncWait {
       long start = EnvironmentEdgeManager.currentTime();
       for (;;) {
         RegionStateNode rsn = env.getAssignmentManager().getRegionStates()
-          .getRegionStateNode(RegionInfoBuilder.FIRST_META_REGIONINFO);
+          .getRegionStateNode(env.getAssignmentManager().getFirstMetaRegionInfo());
         if (rsn != null && rsn.isInState(RegionState.State.OPEN)) {
           return;
         }

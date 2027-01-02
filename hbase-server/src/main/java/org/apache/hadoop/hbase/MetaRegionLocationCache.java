@@ -28,6 +28,7 @@ import org.apache.hadoop.hbase.trace.TraceUtil;
 import org.apache.hadoop.hbase.types.CopyOnWriteArrayMap;
 import org.apache.hadoop.hbase.util.RetryCounter;
 import org.apache.hadoop.hbase.util.RetryCounterFactory;
+import org.apache.hadoop.hbase.zookeeper.MetaTableLocator;
 import org.apache.hadoop.hbase.zookeeper.ZKListener;
 import org.apache.hadoop.hbase.zookeeper.ZKUtil;
 import org.apache.hadoop.hbase.zookeeper.ZKWatcher;
@@ -80,8 +81,15 @@ public class MetaRegionLocationCache extends ZKListener {
     DELETED
   }
 
+  /**
+   * This server's meta table name, resolved once from the watcher's configuration. The meta
+   * location znodes only carry the server and state, so parsing them needs the name.
+   */
+  private final TableName metaTableName;
+
   public MetaRegionLocationCache(ZKWatcher zkWatcher) {
     super(zkWatcher);
+    metaTableName = MetaTableLocator.getMetaTableName(zkWatcher);
     cachedMetaLocations = new CopyOnWriteArrayMap<>();
     watcher.registerListener(this);
     // Populate the initial snapshot of data from meta znodes.
@@ -153,7 +161,7 @@ public class MetaRegionLocationCache extends ZKListener {
     try {
       byte[] data =
         ZKUtil.getDataAndWatch(watcher, watcher.getZNodePaths().getZNodeForReplica(replicaId));
-      metaRegionState = ProtobufUtil.parseMetaRegionStateFrom(data, replicaId);
+      metaRegionState = ProtobufUtil.parseMetaRegionStateFrom(data, replicaId, metaTableName);
     } catch (DeserializationException e) {
       throw ZKUtil.convert(e);
     }

@@ -19,7 +19,6 @@ package org.apache.hadoop.hbase.security.access;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.util.Set;
 import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
@@ -44,16 +43,19 @@ import org.slf4j.LoggerFactory;
 public abstract class AbstractReadOnlyController implements Coprocessor {
   private static final Logger LOG = LoggerFactory.getLogger(AbstractReadOnlyController.class);
 
-  private static final Set<TableName> writableTables =
-    Set.of(TableName.META_TABLE_NAME, MasterRegionFactory.TABLE_NAME);
-
   public static boolean
     isWritableInReadOnlyMode(final ObserverContext<? extends RegionCoprocessorEnvironment> c) {
-    return writableTables.contains(c.getEnvironment().getRegionInfo().getTable());
+    return isWritableInReadOnlyMode(c.getEnvironment().getRegionInfo().getTable());
   }
 
+  /**
+   * The meta table and the master local region stay writable in read-only mode. Any meta table name
+   * counts, not just the JVM-wide {@link TableName#META_TABLE_NAME}: these checks only see regions
+   * hosted by this server, and a server only hosts its own cluster's meta table, whose name may
+   * carry a cluster-specific suffix (HBASE-29691).
+   */
   public static boolean isWritableInReadOnlyMode(final TableName tableName) {
-    return writableTables.contains(tableName);
+    return TableName.isMetaTableName(tableName) || MasterRegionFactory.TABLE_NAME.equals(tableName);
   }
 
   protected void internalReadOnlyGuard() throws WriteAttemptedOnReadOnlyClusterException {
