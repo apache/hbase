@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,6 +31,7 @@ import java.util.List;
 import org.apache.hadoop.hbase.HBaseTestingUtil;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.HRegionLocation;
+import org.apache.hadoop.hbase.MetaTableAccessor;
 import org.apache.hadoop.hbase.RegionLocations;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.TableName;
@@ -295,6 +297,79 @@ public abstract class AbstractTestRegionLocator {
     assertMetaRegionLocations(
       getRegionLocations(TableName.META_TABLE_NAME, HConstants.EMPTY_START_ROW));
     assertMetaRegionLocations(getAllRegionLocations(TableName.META_TABLE_NAME));
+  }
+
+  /**
+   * Verifies that paged region listing skips lingering split parent rows in {@code hbase:meta}
+   * (which sort ahead of their first daughter) and still returns full pages until the end of the
+   * table.
+   */
+  @Test
+  public void testGetRegionLocationsPageSkipsSplitParents() throws Exception {
+    TableName tableName = TableName.valueOf("LocatorSplitParent");
+    byte[] splitKey1 = Bytes.toBytes("m");
+    byte[] splitKey2 = Bytes.toBytes("t");
+    Admin admin = UTIL.getAdmin();
+    boolean janitorWasOn = admin.catalogJanitorSwitch(false);
+    try {
+      UTIL.createTable(tableName, FAMILY);
+      UTIL.waitTableAvailable(tableName);
+      splitRegionStartingAt(tableName, HConstants.EMPTY_START_ROW, splitKey1);
+      splitRegionStartingAt(tableName, splitKey1, splitKey2);
+      UTIL.waitFor(60000, () -> getAllRegionLocations(tableName).stream()
+        .filter(loc -> loc.getServerName() != null).count() == 3);
+      assertEquals(2, MetaTableAccessor.getTableRegions(UTIL.getConnection(), tableName, false)
+        .stream().filter(RegionInfo::isSplitParent).count(), "split parents must stay in meta");
+
+      byte[][] expectedStartKeys = { HConstants.EMPTY_START_ROW, splitKey1, splitKey2 };
+      byte[][] expectedEndKeys = { splitKey1, splitKey2, HConstants.EMPTY_END_ROW };
+
+      // Traverse with page size 1, where the first two cursors land directly on split parent rows.
+      List<HRegionLocation> all = new ArrayList<>();
+      byte[] cursor = null;
+      while (true) {
+        List<HRegionLocation> page = getRegionLocationsPage(tableName, cursor, 1);
+        if (page.isEmpty()) {
+          break;
+        }
+        assertEquals(1, page.size());
+        all.addAll(page);
+        byte[] endKey = page.get(0).getRegion().getEndKey();
+        if (endKey.length == 0) {
+          break;
+        }
+        cursor = endKey;
+      }
+      assertEquals(3, all.size());
+      for (int i = 0; i < all.size(); i++) {
+        RegionInfo region = all.get(i).getRegion();
+        assertFalse(region.isSplitParent());
+        assertArrayEquals(expectedStartKeys[i], region.getStartKey());
+        assertArrayEquals(expectedEndKeys[i], region.getEndKey());
+      }
+
+      // Verify a multiregion page scans past both lingering split parents to fill the limit.
+      List<HRegionLocation> page = getRegionLocationsPage(tableName, null, 2);
+      assertEquals(2, page.size());
+      for (int i = 0; i < page.size(); i++) {
+        RegionInfo region = page.get(i).getRegion();
+        assertFalse(region.isSplitParent());
+        assertArrayEquals(expectedStartKeys[i], region.getStartKey());
+        assertArrayEquals(expectedEndKeys[i], region.getEndKey());
+      }
+    } finally {
+      admin.catalogJanitorSwitch(janitorWasOn);
+      clearCache(tableName);
+      UTIL.deleteTable(tableName);
+    }
+  }
+
+  private static void splitRegionStartingAt(TableName tableName, byte[] startKey, byte[] splitKey)
+    throws Exception {
+    Admin admin = UTIL.getAdmin();
+    RegionInfo region = admin.getRegions(tableName).stream()
+      .filter(r -> !r.isSplitParent() && Bytes.equals(startKey, r.getStartKey())).findFirst().get();
+    admin.splitRegionAsync(region.getRegionName(), splitKey).get();
   }
 
   protected abstract byte[][] getStartKeys(TableName tableName) throws IOException;
