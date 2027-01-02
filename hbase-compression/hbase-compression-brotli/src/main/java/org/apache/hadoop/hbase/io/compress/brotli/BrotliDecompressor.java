@@ -19,6 +19,7 @@ package org.apache.hadoop.hbase.io.compress.brotli;
 
 import com.aayushatharva.brotli4j.Brotli4jLoader;
 import com.aayushatharva.brotli4j.decoder.Decoder;
+import com.aayushatharva.brotli4j.decoder.DecoderJNI;
 import com.aayushatharva.brotli4j.decoder.DirectDecompress;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -65,6 +66,10 @@ public class BrotliDecompressor implements Decompressor {
       final byte[] inb = new byte[remaining];
       inBuf.get(inb);
       DirectDecompress result = Decoder.decompress(inb);
+      // brotli4j reports truncated or corrupt input through the status, with no output buffer.
+      if (result.getResultStatus() != DecoderJNI.Status.DONE) {
+        throw new IOException("Brotli decompression failed: " + result.getResultStatus());
+      }
       outBuf.put(result.getDecompressedDataByteBuf().nioBuffer());
       final int written = outBuf.position();
       inBuf.rewind();
