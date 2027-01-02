@@ -100,6 +100,9 @@ public abstract class ServerRpcConnection implements Closeable {
 
   private static final TextMapGetter<RPCTInfo> getter = new RPCTInfoGetter();
 
+  /** AES-CTR initialization vector length in bytes. */
+  private static final int AES_IV_LENGTH = 16;
+
   protected final RpcServer rpcServer;
   // If the connection header has been read or not.
   protected boolean connectionHeaderRead = false;
@@ -242,16 +245,16 @@ public abstract class ServerRpcConnection implements Closeable {
 
     int cipherKeyBits =
       this.rpcServer.conf.getInt("hbase.rpc.crypto.encryption.aes.cipher.keySizeBits", 128);
-    // generate key and iv
-    if (cipherKeyBits % 8 != 0) {
-      throw new IllegalArgumentException(
-        "The AES cipher key size in bits" + " should be a multiple of byte");
+    // Validate against standard AES key lengths before deriving keys and IVs.
+    if (cipherKeyBits != 128 && cipherKeyBits != 192 && cipherKeyBits != 256) {
+      throw new UnsupportedCryptoException("Unsupported AES cipher key size " + cipherKeyBits
+        + " bits, must be one of 128, 192 or 256");
     }
-    int len = cipherKeyBits / 8;
-    byte[] inKey = new byte[len];
-    byte[] outKey = new byte[len];
-    byte[] inIv = new byte[len];
-    byte[] outIv = new byte[len];
+    byte[] inKey = new byte[cipherKeyBits / 8];
+    byte[] outKey = new byte[cipherKeyBits / 8];
+    // AES-CTR IVs are always one AES block (16 bytes) regardless of key size.
+    byte[] inIv = new byte[AES_IV_LENGTH];
+    byte[] outIv = new byte[AES_IV_LENGTH];
 
     CryptoAES cryptoAES;
     try {
