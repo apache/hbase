@@ -46,8 +46,6 @@ public class DigestSaslServerAuthenticationProvider extends DigestSaslAuthentica
   private static final Logger LOG =
     LoggerFactory.getLogger(DigestSaslServerAuthenticationProvider.class);
 
-  private AtomicReference<UserGroupInformation> attemptingUser = new AtomicReference<>(null);
-
   @Override
   public AttemptingUserProvidingSaslServer
     createServer(SecretManager<TokenIdentifier> secretManager, Map<String, String> saslProps)
@@ -55,6 +53,9 @@ public class DigestSaslServerAuthenticationProvider extends DigestSaslAuthentica
     if (secretManager == null) {
       throw new AccessDeniedException("Server is not configured to do DIGEST authentication.");
     }
+    // Scope the attempting user to each SaslServer since a single provider instance is shared
+    // across all connections.
+    final AtomicReference<UserGroupInformation> attemptingUser = new AtomicReference<>(null);
     final SaslServer server = Sasl.createSaslServer(getSaslAuthMethod().getSaslMechanism(), null,
       SaslUtil.SASL_DEFAULT_REALM, saslProps,
       new SaslDigestCallbackHandler(secretManager, attemptingUser));
