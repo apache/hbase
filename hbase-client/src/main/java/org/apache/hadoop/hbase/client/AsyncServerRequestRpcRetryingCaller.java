@@ -65,7 +65,9 @@ public class AsyncServerRequestRpcRetryingCaller<T> extends AsyncRpcRetryingCall
       });
       return;
     }
-    resetCallTimeout();
+    if (!resetCallTimeout()) {
+      return;
+    }
     addListener(callable.call(controller, stub), (result, error) -> {
       if (error != null) {
         onError(error, () -> "Call to admin stub failed", err -> {
