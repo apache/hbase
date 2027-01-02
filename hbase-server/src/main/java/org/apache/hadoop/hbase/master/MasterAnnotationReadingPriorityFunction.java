@@ -96,9 +96,9 @@ public class MasterAnnotationReadingPriorityFunction
     if (RegionServerStatusProtos.class.equals(param.getClass().getEnclosingClass())) {
       return HConstants.HIGH_QOS;
     }
-    // Trust the client-set priorities if set
+    // Honor client supplied priorities up to the cap just below META_TRANSITION_QOS.
     if (header.hasPriority()) {
-      return header.getPriority();
+      return normalizePriority(header.getPriority());
     }
     return HConstants.NORMAL_QOS;
   }
