@@ -757,6 +757,12 @@ public final class BackupUtils {
     boolean isValid = true;
 
     for (TableName table : tables) {
+      if (!backupManifest.getBackupImage().hasTable(table)) {
+        LOG.error("Table {} is not in backup {}", table,
+          backupManifest.getBackupImage().getBackupId());
+        isValid = false;
+        continue;
+      }
       TreeSet<BackupImage> imageSet = new TreeSet<>();
 
       ArrayList<BackupImage> depList = backupManifest.getDependentListByTable(table);

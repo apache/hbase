@@ -119,7 +119,9 @@ public class WALPlayer extends Configured implements Tool {
    * A mapper that just writes out KeyValues. This one can be used together with
    * {@link CellSortReducer}
    */
-  static class WALKeyValueMapper extends Mapper<WALKey, WALEdit, WritableComparable<?>, Cell> {
+  @InterfaceAudience.Private
+  protected static class WALKeyValueMapper
+    extends Mapper<WALKey, WALEdit, WritableComparable<?>, Cell> {
     private Set<String> tableSet = new HashSet<String>();
     private boolean multiTableSupport = false;
     private boolean diskBasedSortingEnabled = false;
@@ -372,7 +374,7 @@ public class WALPlayer extends Configured implements Tool {
       // the bulk HFile case
       List<TableName> tableNames = getTableNameList(tables);
 
-      job.setMapperClass(WALKeyValueMapper.class);
+      job.setMapperClass(getWALKeyValueMapper());
       if (diskBasedSortingEnabled) {
         job.setReducerClass(PreSortedCellsReducer.class);
       } else {
@@ -430,6 +432,11 @@ public class WALPlayer extends Configured implements Tool {
       throw new IOException("Cannot determine wal codec class " + codecCls, e);
     }
     return job;
+  }
+
+  @InterfaceAudience.Private
+  protected Class<? extends WALKeyValueMapper> getWALKeyValueMapper() {
+    return WALKeyValueMapper.class;
   }
 
   private List<TableName> getTableNameList(String[] tables) {
