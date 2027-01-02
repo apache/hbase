@@ -46,6 +46,8 @@ import org.apache.hadoop.hbase.testclassification.MiscTests;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hdfs.DistributedFileSystem;
 import org.apache.hadoop.hdfs.MiniDFSCluster.DataNodeProperties;
+import org.apache.hadoop.hdfs.protocol.DatanodeInfo;
+import org.apache.hadoop.hdfs.protocol.HdfsConstants.DatanodeReportType;
 import org.apache.hadoop.hdfs.server.datanode.DataNode;
 import org.apache.hadoop.ipc.RemoteException;
 import org.junit.jupiter.api.AfterAll;
@@ -144,6 +146,29 @@ public class TestFanOutOneBlockAsyncDFSOutput extends AsyncFSTestBase {
    * Test method has been renamed to be the first in NAME_ASCENDING. It's an ugly hack to avoid
    * flakiness.
    */
+  /**
+   * The exclude cache covers every live datanode, for example right after a rolling restart of the
+   * datanodes, and creating the output should still succeed.
+   */
+  @Test
+  public void testExcludeCacheCoversEveryLiveDatanode()
+    throws IOException, InterruptedException, ExecutionException {
+    StreamSlowMonitor monitor =
+      StreamSlowMonitor.create(UTIL.getConfiguration(), "testExcludeCacheCoversEveryLiveDatanode");
+    ExcludeDatanodeManager excludeDatanodeManager = monitor.getExcludeDatanodeManager();
+    DatanodeInfo[] liveDatanodes = FS.getDataNodeStats(DatanodeReportType.LIVE);
+    for (DatanodeInfo datanodeInfo : liveDatanodes) {
+      excludeDatanodeManager.tryAddExcludeDN(datanodeInfo,
+        ExcludeDatanodeManager.ExcludeCause.CONNECT_ERROR.getCause());
+    }
+    assertEquals(liveDatanodes.length, excludeDatanodeManager.getExcludeDNs().size());
+    EventLoop eventLoop = EVENT_LOOP_GROUP.next();
+    FanOutOneBlockAsyncDFSOutput out = FanOutOneBlockAsyncDFSOutputHelper.createOutput(FS, file,
+      true, false, (short) 3, FS.getDefaultBlockSize(), eventLoop, CHANNEL_CLASS, monitor, true);
+    assertEquals(Math.min(3, liveDatanodes.length), out.getDatanodeInfoMap().size());
+    writeAndVerify(FS, file, out);
+  }
+
   @Test
   public void test0Recover() throws IOException, InterruptedException, ExecutionException {
     EventLoop eventLoop = EVENT_LOOP_GROUP.next();
