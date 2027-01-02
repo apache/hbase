@@ -17,9 +17,21 @@
  */
 package org.apache.hadoop.hbase.coprocessor;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.hbase.client.Put;
+import org.apache.hadoop.hbase.client.Result;
+import org.apache.hadoop.hbase.client.ResultScanner;
+import org.apache.hadoop.hbase.client.Scan;
+import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.mapreduce.TestImportExportBase;
 import org.apache.hadoop.hbase.testclassification.LargeTests;
+import org.apache.hadoop.hbase.util.Bytes;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
@@ -57,5 +69,66 @@ public class TestImportExport extends TestImportExportBase {
   @Override
   public void testImport94Table() throws Throwable {
     // Skip the test which is unrelated to the coprocessor.Export.
+  }
+
+  /**
+   * Verifies that endpoint exports match equivalent client scans across row ranges spanning
+   * bounded, unbounded, and multi-region boundaries of a presplit table.
+   */
+  @Test
+  public void testExportRowRangeMatchesClientScan() throws Throwable {
+    byte[] family = Bytes.toBytes("f");
+    byte[] qualifier = Bytes.toBytes("q");
+    byte[][] splitKeys = { Bytes.toBytes("b"), Bytes.toBytes("d") };
+    try (Table table = UTIL.createTable(EXPORT_TABLE, family, splitKeys)) {
+      List<Put> puts = new ArrayList<>();
+      for (char prefix = 'a'; prefix <= 'e'; prefix++) {
+        for (int i = 0; i < 10; i++) {
+          byte[] row = Bytes.toBytes(prefix + Integer.toString(i));
+          puts.add(new Put(row).addColumn(family, qualifier, row));
+        }
+      }
+      table.put(puts);
+
+      String[][] ranges = {
+        // Entirely within the last region.
+        { "d3", "d7" },
+        // From the middle region into the last region.
+        { "c5", "e5" },
+        // From the first region into the middle region.
+        { "a5", "c5" },
+        // Across all regions.
+        { "a5", "e5" },
+        // Entirely within the middle region.
+        { "b2", "c8" },
+        // Unbounded stop row.
+        { "c5", "" } };
+      for (int i = 0; i < ranges.length; i++) {
+        byte[] startRow = Bytes.toBytes(ranges[i][0]);
+        byte[] stopRow = Bytes.toBytes(ranges[i][1]);
+        long expectedRows = 0;
+        long expectedCells = 0;
+        try (ResultScanner scanner =
+          table.getScanner(new Scan().withStartRow(startRow).withStopRow(stopRow))) {
+          for (Result result : scanner) {
+            expectedRows++;
+            expectedCells += result.size();
+          }
+        }
+        Map<byte[],
+          Export.Response> responses = Export.run(new Configuration(UTIL.getConfiguration()),
+            EXPORT_TABLE, new Scan().withStartRow(startRow).withStopRow(stopRow),
+            new Path(FQ_OUTPUT_DIR, "range" + i));
+        long exportedRows = 0;
+        long exportedCells = 0;
+        for (Export.Response response : responses.values()) {
+          exportedRows += response.getRowCount();
+          exportedCells += response.getCellCount();
+        }
+        String range = "[" + ranges[i][0] + ", " + ranges[i][1] + ")";
+        assertEquals(expectedRows, exportedRows, "rows exported for " + range);
+        assertEquals(expectedCells, exportedCells, "cells exported for " + range);
+      }
+    }
   }
 }
