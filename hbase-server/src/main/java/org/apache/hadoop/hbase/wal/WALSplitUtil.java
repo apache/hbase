@@ -558,29 +558,8 @@ public final class WALSplitUtil {
     return mutations;
   }
 
-  /**
-   * Return path to recovered.hfiles directory of the region's column family: e.g.
-   * /hbase/some_table/2323432434/cf/recovered.hfiles/. This method also ensures existence of
-   * recovered.hfiles directory under the region's column family, creating it if necessary.
-   * @param rootFS            the root file system
-   * @param conf              configuration
-   * @param tableName         the table name
-   * @param encodedRegionName the encoded region name
-   * @param familyName        the column family name
-   * @return Path to recovered.hfiles directory of the region's column family.
-   */
-  static Path tryCreateRecoveredHFilesDir(FileSystem rootFS, Configuration conf,
-    TableName tableName, String encodedRegionName, String familyName) throws IOException {
-    Path rootDir = CommonFSUtils.getRootDir(conf);
-    Path regionDir = FSUtils.getRegionDirFromTableDir(CommonFSUtils.getTableDir(rootDir, tableName),
-      encodedRegionName);
-    Path dir = getRecoveredHFilesDir(regionDir, familyName);
-    if (!rootFS.exists(dir) && !rootFS.mkdirs(dir)) {
-      LOG.warn("mkdir failed on {}, region {}, column family {}", dir, encodedRegionName,
-        familyName);
-    }
-    return dir;
-  }
+  /** Temp directory that holds in-progress recovered hfiles until they are renamed into place. */
+  static final String RECOVERED_HFILES_TMP_DIR = HConstants.RECOVERED_HFILES_DIR + ".tmp";
 
   /**
    * @param regionDir  This regions directory in the filesystem
@@ -589,6 +568,52 @@ public final class WALSplitUtil {
    */
   private static Path getRecoveredHFilesDir(final Path regionDir, String familyName) {
     return new Path(new Path(regionDir, familyName), HConstants.RECOVERED_HFILES_DIR);
+  }
+
+  /**
+   * Whether the given file/dir name is a recovered-hfiles directory (either the final
+   * {@code recovered.hfiles} or its {@code .tmp} sibling). Used by store-file listing and snapshot
+   * code to skip these transient WAL-split artifacts.
+   * @param name the file or directory name
+   * @return true if {@code name} is a recovered-hfiles directory name
+   */
+  public static boolean isRecoveredHFilesDirName(final String name) {
+    return HConstants.RECOVERED_HFILES_DIR.equals(name) || RECOVERED_HFILES_TMP_DIR.equals(name);
+  }
+
+  /**
+   * Return the temp directory used to write recovered hfiles during WAL splitting. HFiles are
+   * written here first and renamed into {@code recovered.hfiles/} only after they are fully
+   * written, so a crash mid-write never leaves a partial file in the final directory.
+   * <p>
+   * Both the WAL file name and the worker name are included in the path so each splitting session
+   * (per WAL, per worker) owns an isolated directory; concurrent workers splitting the same WAL
+   * never interfere with each other's temp files.
+   * @param regionDir           This regions directory in the filesystem
+   * @param familyName          The column family name
+   * @param walFileName         WAL file name identifying the splitting session
+   * @param workerNameComponent worker name component; may be empty
+   * @return Path to the temp directory (e.g.
+   *         {@code <region>/<cf>/recovered.hfiles.tmp/<walFileName>-<worker>/})
+   */
+  static Path getRecoveredHFilesTmpDir(final Path regionDir, String familyName, String walFileName,
+    String workerNameComponent) {
+    String sessionDir =
+      workerNameComponent.isEmpty() ? walFileName : walFileName + "-" + workerNameComponent;
+    return new Path(new Path(new Path(regionDir, familyName), RECOVERED_HFILES_TMP_DIR),
+      sessionDir);
+  }
+
+  /**
+   * Compute the final path for a recovered HFile that has been fully written to the temp directory.
+   * @param regionDir  This regions directory in the filesystem
+   * @param familyName The column family name
+   * @param fileName   The HFile name
+   * @return the path under {@code recovered.hfiles/} for the given file name
+   */
+  static Path getCompletedRecoveredHFilePath(final Path regionDir, String familyName,
+    String fileName) {
+    return new Path(getRecoveredHFilesDir(regionDir, familyName), fileName);
   }
 
   public static FileStatus[] getRecoveredHFiles(final FileSystem rootFS, final Path regionDir,
