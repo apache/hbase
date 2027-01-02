@@ -75,24 +75,30 @@ class AsyncRegionLocator {
     this.retryTimer = retryTimer;
   }
 
+  /**
+   * Wrap a potentially shared lookup future in a caller-scoped future that fails with
+   * {@link TimeoutIOException} if the deadline elapses before completion. Cancels the scheduled
+   * timeout task as soon as the underlying future finishes so completed lookups do not retain timer
+   * entries.
+   */
   private <T> CompletableFuture<T> withTimeout(CompletableFuture<T> future, long timeoutNs,
     Supplier<String> timeoutMsg) {
     if (future.isDone() || timeoutNs <= 0) {
       return future;
     }
-    Timeout timeoutTask = retryTimer.newTimeout(t -> {
-      if (future.isDone()) {
-        return;
-      }
-      future.completeExceptionally(new TimeoutIOException(timeoutMsg.get()));
-    }, timeoutNs, TimeUnit.NANOSECONDS);
+    CompletableFuture<T> timeoutFuture = new CompletableFuture<>();
+    Timeout timeoutTask = retryTimer.newTimeout(
+      t -> timeoutFuture.completeExceptionally(new TimeoutIOException(timeoutMsg.get())), timeoutNs,
+      TimeUnit.NANOSECONDS);
     FutureUtils.addListener(future, (loc, error) -> {
-      if (error != null && error.getClass() != TimeoutIOException.class) {
-        // cancel timeout task if we are not completed by it.
-        timeoutTask.cancel();
+      timeoutTask.cancel();
+      if (error != null) {
+        timeoutFuture.completeExceptionally(error);
+      } else {
+        timeoutFuture.complete(loc);
       }
     });
-    return future;
+    return timeoutFuture;
   }
 
   private boolean isMeta(TableName tableName) {
