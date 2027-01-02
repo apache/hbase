@@ -1184,6 +1184,45 @@ public class TestHRegion {
     }
   }
 
+  /**
+   * A failed WAL sync in the prepare phase of a flush leaves the memstore snapshots taken. They
+   * must not be flushed under a newer sequence id later, so the flush must fail with a
+   * DroppedSnapshotException, which makes the region server abort and replay the WAL.
+   */
+  @Test
+  public void testFlushPrepareWALSyncFailureDropsSnapshot() throws Exception {
+    final AtomicBoolean failSync = new AtomicBoolean(false);
+    String name = "testFlushPrepareWALSyncFailureDropsSnapshot";
+    Path logDir = TEST_UTIL.getDataTestDirOnTestFS(name + "log");
+    final Configuration walConf = new Configuration(TEST_UTIL.getConfiguration());
+    CommonFSUtils.setRootDir(walConf, logDir);
+    FileSystem fs = FileSystem.get(walConf);
+    Path rootDir = CommonFSUtils.getRootDir(walConf);
+    fs.mkdirs(new Path(rootDir, name));
+    FaultyFSLog faultyLog = new FaultyFSLog(fs, rootDir, name, walConf) {
+      @Override
+      protected void doSync(boolean forceSync) throws IOException {
+        if (failSync.get()) {
+          throw new IOException("injected sync failure in flush prepare");
+        }
+        super.doSync(forceSync);
+      }
+    };
+    faultyLog.init();
+    region = initHRegion(tableName, null, null, CONF, false, Durability.SYNC_WAL, faultyLog,
+      COLUMN_FAMILY_BYTES);
+    Put put = new Put(Bytes.toBytes("A"));
+    put.addColumn(COLUMN_FAMILY_BYTES, Bytes.toBytes("q"), Bytes.toBytes("v"));
+    region.put(put);
+
+    failSync.set(true);
+    DroppedSnapshotException e =
+      assertThrows(DroppedSnapshotException.class, () -> region.flush(true));
+    assertTrue(e.getCause() instanceof IOException);
+    assertTrue(region.isClosing(), "other operations must be rejected until the server aborts");
+    failSync.set(false);
+  }
+
   @Test
   public void testFlushMarkersWALFail() throws Exception {
     // test the cases where the WAL append for flush markers fail.
@@ -1261,16 +1300,10 @@ public class TestHRegion {
     // 1. Test case where START_FLUSH throws exception
     wal.flushActions = new FlushAction[] { FlushAction.START_FLUSH };
 
-    // start cache flush will throw exception
-    try {
-      region.flush(true);
-      fail("This should have thrown exception");
-    } catch (DroppedSnapshotException unexpected) {
-      // this should not be a dropped snapshot exception. Meaning that RS will not abort
-      throw unexpected;
-    } catch (IOException expected) {
-      // expected
-    }
+    // The failed append of START_FLUSH surfaces when the prepare phase syncs the WAL, after the
+    // memstore was snapshotted. The snapshot can not be released, so the flush must end in a
+    // DroppedSnapshotException to make the RS abort and replay the WAL.
+    assertThrows(DroppedSnapshotException.class, () -> region.flush(true));
     // The WAL is hosed now. It has two edits appended. We cannot roll the log without it
     // throwing a DroppedSnapshotException to force an abort. Just clean up the mess.
     region.close(true);
