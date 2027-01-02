@@ -221,6 +221,9 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
    */
   private transient final ConcurrentHashMap<BlockCacheKey, LruCachedBlock> map;
 
+  /** The keys of {@link #map} by HFile, for {@link #evictBlocksByHfileName(String)}. */
+  private transient final HFileBlockKeyIndex keysByHFile = new HFileBlockKeyIndex();
+
   /** Eviction lock (locked when eviction in process) */
   private transient final ReentrantLock evictionLock = new ReentrantLock(true);
 
@@ -538,6 +541,8 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
     buf = asReferencedHeapBlock(buf);
     cb = new LruCachedBlock(cacheKey, buf, count.incrementAndGet(), inMemory);
     long newSize = updateSizeMetrics(cb, false);
+    // Index before the map, see HFileBlockKeyIndex.
+    keysByHFile.add(cacheKey);
     LruCachedBlock previous = map.put(cacheKey, cb);
     if (previous != null) {
       // We replaced an existing block (see BlockCacheUtil#shouldReplaceExistingCacheBlock), so
@@ -677,17 +682,20 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
   }
 
   /**
-   * Evicts all blocks for a specific HFile. This is an expensive operation implemented as a
-   * linear-time search through all blocks in the cache. Ideally this should be a search in a
-   * log-access-time map.
+   * Evicts all blocks for a specific HFile. The blocks are found through an index by HFile name, so
+   * the cost is proportional to the number of blocks of the file, not of the cache.
    * <p>
    * This is used for evict-on-close to remove all blocks of a specific HFile.
    * @return the number of blocks evicted
    */
   @Override
   public int evictBlocksByHfileName(String hfileName) {
-    int numEvicted = (int) map.keySet().stream().filter(key -> key.getHfileName().equals(hfileName))
-      .filter(this::evictBlock).count();
+    int numEvicted = 0;
+    for (BlockCacheKey key : keysByHFile.keysOf(hfileName)) {
+      if (evictBlock(key)) {
+        ++numEvicted;
+      }
+    }
     if (victimHandler != null) {
       numEvicted += victimHandler.evictBlocksByHfileName(hfileName);
     }
@@ -708,6 +716,8 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
     if (previous == null) {
       return 0;
     }
+    // Unindex after the map, see HFileBlockKeyIndex.
+    keysByHFile.remove(previous.getCacheKey());
     updateSizeMetrics(previous, true);
     long val = elements.decrementAndGet();
     if (LOG.isTraceEnabled()) {
@@ -1361,7 +1371,13 @@ public class LruAdaptiveBlockCache implements FirstLevelBlockCache {
   /** Clears the cache. Used in tests. */
   public void clearCache() {
     this.map.clear();
+    this.keysByHFile.clear();
     this.elements.set(0);
+  }
+
+  /** Returns the number of keys in the index by HFile. Used in tests. */
+  int getIndexedKeyCount() {
+    return keysByHFile.size();
   }
 
   public Map<DataBlockEncoding, Integer> getEncodingCountsForTest() {
