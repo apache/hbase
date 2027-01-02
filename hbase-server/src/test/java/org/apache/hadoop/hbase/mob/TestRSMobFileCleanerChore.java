@@ -49,6 +49,7 @@ import org.apache.hadoop.hbase.client.TableDescriptor;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.master.cleaner.TimeToLiveHFileCleaner;
 import org.apache.hadoop.hbase.regionserver.HRegion;
+import org.apache.hadoop.hbase.regionserver.HRegionServer;
 import org.apache.hadoop.hbase.regionserver.HStore;
 import org.apache.hadoop.hbase.regionserver.HStoreFile;
 import org.apache.hadoop.hbase.regionserver.StoreFileInfo;
@@ -178,6 +179,46 @@ public class TestRSMobFileCleanerChore {
     assertTrue(fs.exists(link), "Archived live MOB link " + link);
     try (Table clone = HTU.getConnection().getTable(tableName)) {
       assertArrayEquals(mobVal, clone.get(new Get(row)).getValue(fam, qualifier));
+    }
+  }
+
+  @Test
+  public void testKeepsMobLinksAfterSourceTableCompaction() throws Exception {
+    TableName source = table.getName();
+    // The RS visits the source before the clone in table name order.
+    TableName clone = TableName.valueOf(source.getNameAsString() + "-clone");
+    loadData(table, 0, 1);
+    loadData(table, 1, 1);
+    String snapshot = "mobSnapshot";
+    admin.snapshot(snapshot, source);
+    admin.cloneSnapshot(snapshot, clone);
+    admin.deleteSnapshot(snapshot);
+
+    FileSystem fs = HTU.getTestFileSystem();
+    Path sourceDir = MobUtils.getMobFamilyPath(conf, source, famStr);
+    Path cloneDir = MobUtils.getMobFamilyPath(conf, clone, famStr);
+    FileStatus[] links = fs.listStatus(cloneDir, p -> StoreFileInfo.isMobFileLink(p.getName()));
+    assertEquals(2, links.length);
+    admin.majorCompact(source, fam);
+    HTU.waitFor(30000, () -> HTU.getNumHFiles(source, fam) == 1);
+    assertEquals(3, fs.listStatus(sourceDir).length);
+
+    // The source no longer references the original MOB files, but the clone still does.
+    HRegionServer rs = HTU.getRSForFirstRegionInTable(source);
+    rs.getConfiguration().setLong(MobConstants.MIN_AGE_TO_ARCHIVE_KEY, 0);
+    rs.getRSMobFileCleanerChore().chore();
+    assertEquals(1, fs.listStatus(sourceDir).length);
+    for (FileStatus link : links) {
+      assertTrue(fs.exists(link.getPath()), "Archived live MOB link " + link.getPath());
+    }
+    HTU.getMiniHBaseCluster().getMaster().getHFileCleaner().triggerCleanerNow().get();
+    try (Table clonedTable = HTU.getConnection().getTable(clone)) {
+      for (int i = 0; i < links.length; i++) {
+        Result result = clonedTable.get(new Get(Bytes.toBytes(i)));
+        assertArrayEquals(mobVal, result.getValue(fam, qualifier));
+      }
+    } finally {
+      HTU.deleteTable(clone);
     }
   }
 
