@@ -63,6 +63,20 @@ final class PemReader {
       "-+END\\s+.*CERTIFICATE[^-]*-+", // Footer
       CASE_INSENSITIVE);
 
+  /**
+   * For certificates given inline in configuration rather than in a file. Spaces are allowed as
+   * well as line breaks, so that a PEM written on one line, with the line breaks replaced by
+   * spaces, also parses; the MIME decoder skips the whitespace. The labels match reluctantly: on
+   * one line, a greedy ".*" would run to the last CERTIFICATE and merge several certificates into
+   * one match, keeping only the last one. Files keep {@link #CERT_PATTERN}, so that the files which
+   * load today load the same way.
+   */
+  private static final Pattern INLINE_CERT_PATTERN =
+    Pattern.compile("-+BEGIN\\s+.*?CERTIFICATE[^-]*-+(?:\\s|\\r|\\n)+" + // Header
+      "([a-z0-9+/=\\s]+)" + // Base64 text
+      "-+END\\s+.*?CERTIFICATE[^-]*-+", // Footer
+      CASE_INSENSITIVE);
+
   private static final Pattern PRIVATE_KEY_PATTERN =
     Pattern.compile("-+BEGIN\\s+.*PRIVATE\\s+KEY[^-]*-+(?:\\s|\\r|\\n)+" + // Header
       "([a-z0-9+/=\\r\\n]+)" + // Base64 text
@@ -91,6 +105,28 @@ final class PemReader {
     return keyStore;
   }
 
+  /**
+   * Loads a trust store from certificates given inline in configuration, as a PEM string.
+   * @throws CertificateException if the string holds no certificate
+   */
+  public static KeyStore loadTrustStore(String certificates)
+    throws IOException, GeneralSecurityException {
+    KeyStore keyStore = KeyStore.getInstance("JKS");
+    keyStore.load(null, null);
+
+    List<X509Certificate> certificateChain =
+      readCertificateChain(certificates, INLINE_CERT_PATTERN);
+    if (certificateChain.isEmpty()) {
+      throw new CertificateException("No X.509 certificate in PEM format was found");
+    }
+    // Alias by position, not by subject DN: an old and a new CA with the same DN, as during a CA
+    // key rollover, must both stay trusted.
+    for (int i = 0; i < certificateChain.size(); i++) {
+      keyStore.setCertificateEntry("ca-" + i, certificateChain.get(i));
+    }
+    return keyStore;
+  }
+
   public static KeyStore loadKeyStore(File certificateChainFile, File privateKeyFile,
     char[] keyPassword) throws IOException, GeneralSecurityException {
     PrivateKey key = loadPrivateKey(privateKeyFile, keyPassword);
@@ -115,7 +151,12 @@ final class PemReader {
 
   public static List<X509Certificate> readCertificateChain(String certificateChain)
     throws CertificateException {
-    Matcher matcher = CERT_PATTERN.matcher(certificateChain);
+    return readCertificateChain(certificateChain, CERT_PATTERN);
+  }
+
+  private static List<X509Certificate> readCertificateChain(String certificateChain,
+    Pattern certPattern) throws CertificateException {
+    Matcher matcher = certPattern.matcher(certificateChain);
     CertificateFactory certificateFactory = CertificateFactory.getInstance("X.509");
     List<X509Certificate> certificates = new ArrayList<>();
 
