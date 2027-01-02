@@ -139,12 +139,48 @@ function verify_signatures() {
 }
 
 function verify_checksums() {
-    rm -f "${OUTPUT_PATH_PREFIX}"_verify_checksums
-    SHA_EXT=$(find . -name "*.sha*" | awk -F '.' '{ print $NF }' | head -n 1)
-    for file in *.tar.gz; do
-        gpg --print-md SHA512 "${file}" > "${file}"."${SHA_EXT}".tmp
-        diff "${file}"."${SHA_EXT}".tmp "${file}"."${SHA_EXT}" 2>&1 | tee -a "${OUTPUT_PATH_PREFIX}"_verify_checksums && CHECKSUM_PASSED=1 || CHECKSUM_PASSED=0
-        rm -f "${file}"."${SHA_EXT}".tmp
+    # GPG versions wrap --print-md output differently. Ignore whitespace only in the digest.
+    function normalize_sha512() {
+        LC_ALL=C awk -v prefix="$1:" '
+            NR == 1 {
+                if (index($0, prefix) != 1) exit 1
+                $0 = substr($0, length(prefix) + 1)
+            }
+            {
+                gsub(/[[:space:]]/, "")
+                digest = digest $0
+            }
+            END {
+                if (length(digest) != 128 || digest ~ /[^[:xdigit:]]/) exit 1
+                print toupper(digest)
+            }'
+    }
+
+    local file sha_ext expected actual error
+    local log="${OUTPUT_PATH_PREFIX}_verify_checksums"
+    local files=(*.tar.gz)
+    : > "$log" || return 1
+    if [[ ! -f "${files[0]}" ]]; then
+        echo "No release archives found" | tee -a "$log"
+        return 1
+    fi
+
+    sha_ext=$(find . -name "*.sha*" | awk -F '.' '{ print $NF }' | head -n 1)
+    CHECKSUM_PASSED=1
+    for file in "${files[@]}"; do
+        if [[ -z "$sha_ext" || ! -f "$file.$sha_ext" ]]; then
+            error="Missing SHA-512 checksum"
+        elif ! expected=$(normalize_sha512 "$file" < "$file.$sha_ext"); then
+            error="Invalid SHA-512 checksum in $file.$sha_ext"
+        elif ! actual=$(gpg --print-md SHA512 "$file" | normalize_sha512 "$file"); then
+            error="Failed to compute SHA-512 checksum"
+        elif [[ "$expected" != "$actual" ]]; then
+            error="SHA-512 mismatch (expected $expected, got $actual)"
+        else
+            continue
+        fi
+        CHECKSUM_PASSED=0
+        echo "$file: $error" | tee -a "$log"
     done
 }
 
