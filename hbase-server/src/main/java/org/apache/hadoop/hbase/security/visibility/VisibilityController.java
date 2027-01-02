@@ -816,10 +816,12 @@ public class VisibilityController implements MasterCoprocessor, RegionCoprocesso
       }
       AUDITLOG.trace("Access " + (isAllowed ? "allowed" : "denied") + " for user "
         + (requestingUser != null ? requestingUser.getShortName() : "UNKNOWN") + "; reason: "
-        + reason + "; remote address: "
+        + AccessChecker.escapeControlChars(reason) + "; remote address: "
         + RpcServer.getRemoteAddress().map(InetAddress::toString).orElse("") + "; request: "
-        + request + "; user: " + (user != null ? Bytes.toShort(user) : "null") + "; labels: "
-        + labelAuthsStr + "; regex: " + regex);
+        + request + "; user: "
+        + (user != null ? AccessChecker.escapeControlChars(Bytes.toString(user)) : "null")
+        + "; labels: " + AccessChecker.escapeControlChars(labelAuthsStr.toString()) + "; regex: "
+        + AccessChecker.escapeControlChars(regex));
     }
   }
 
