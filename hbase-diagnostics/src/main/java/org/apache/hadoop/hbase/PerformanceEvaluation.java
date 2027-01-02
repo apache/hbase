@@ -48,6 +48,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -764,6 +766,8 @@ public class PerformanceEvaluation extends Configured implements Tool {
     int multiGet = 0;
     int multiPut = 0;
     int randomSleep = 0;
+    int opsPerSec = 0;
+    boolean intendedLatency = false;
     boolean inMemoryCF = false;
     int presplitRegions = 0;
     int replicas = TableDescriptorBuilder.DEFAULT_REGION_REPLICATION;
@@ -775,6 +779,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     DataBlockEncoding blockEncoding = DataBlockEncoding.NONE;
     boolean valueRandom = false;
     boolean valueZipf = false;
+    double rowZipf = 0;
     int valueSize = DEFAULT_VALUE_LENGTH;
     long period = (this.perClientRunRows / 10) == 0 ? perClientRunRows : perClientRunRows / 10;
     int cycles = 1;
@@ -833,9 +838,12 @@ public class PerformanceEvaluation extends Configured implements Tool {
       this.blockSize = that.blockSize;
       this.valueRandom = that.valueRandom;
       this.valueZipf = that.valueZipf;
+      this.rowZipf = that.rowZipf;
       this.valueSize = that.valueSize;
       this.period = that.period;
       this.randomSleep = that.randomSleep;
+      this.opsPerSec = that.opsPerSec;
+      this.intendedLatency = that.intendedLatency;
       this.measureAfter = that.measureAfter;
       this.addColumns = that.addColumns;
       this.columns = that.columns;
@@ -907,6 +915,30 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     public void setRandomSleep(int randomSleep) {
       this.randomSleep = randomSleep;
+    }
+
+    public int getOpsPerSec() {
+      return opsPerSec;
+    }
+
+    public void setOpsPerSec(int opsPerSec) {
+      this.opsPerSec = opsPerSec;
+    }
+
+    public boolean isIntendedLatency() {
+      return intendedLatency;
+    }
+
+    public void setIntendedLatency(boolean intendedLatency) {
+      this.intendedLatency = intendedLatency;
+    }
+
+    public double getRowZipf() {
+      return rowZipf;
+    }
+
+    public void setRowZipf(double rowZipf) {
+      this.rowZipf = rowZipf;
     }
 
     public int getReplicas() {
@@ -1220,6 +1252,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     private Histogram bytesInResultsHistogram;
     private Histogram bytesInRemoteResultsHistogram;
     private RandomDistribution.Zipf zipf;
+    private ZipfRowGenerator rowZipf;
     private long numOfReplyOverLatencyThreshold = 0;
     private long numOfReplyFromReplica = 0;
 
@@ -1237,7 +1270,15 @@ public class PerformanceEvaluation extends Configured implements Tool {
         this.zipf =
           new RandomDistribution.Zipf(ThreadLocalRandom.current(), 1, options.getValueSize(), 1.2);
       }
+      if (options.getRowZipf() > 0) {
+        this.rowZipf = ZipfRowGenerator.of(options.totalRows, options.getRowZipf());
+      }
       LOG.info("Sampling 1 every " + everyN + " out of " + opts.perClientRunRows + " total rows.");
+    }
+
+    /** Returns a random row of the table, picked in zipf form when --rowZipf is set. */
+    byte[] getRandomRow() {
+      return format(rowZipf != null ? rowZipf.nextRow() : generateRandomRow(opts.totalRows));
     }
 
     int getValueLength() {
@@ -1441,12 +1482,23 @@ public class PerformanceEvaluation extends Configured implements Tool {
     void testTimed() throws IOException, InterruptedException {
       long startRow = getStartRow();
       long lastRow = getLastRow();
+      // With --opsPerSec, the n-th row of this client is not sent before start + n x interval.
+      long intervalNanos = opts.opsPerSec > 0 ? TimeUnit.SECONDS.toNanos(1) / opts.opsPerSec : 0;
+      long nextRowTime = System.nanoTime();
       // Report on completion of 1/10th of total.
       for (int ii = 0; ii < opts.cycles; ii++) {
         if (opts.cycles > 1) LOG.info("Cycle=" + ii + " of " + opts.cycles);
         for (long i = startRow; i < lastRow; i++) {
           if (i % everyN != 0) continue;
-          long startTime = System.nanoTime();
+          long startTime;
+          if (intervalNanos > 0) {
+            waitUntil(nextRowTime);
+            // With --intendedLatency, the time a client spent behind the schedule counts as latency
+            startTime = opts.intendedLatency ? nextRowTime : System.nanoTime();
+            nextRowTime += intervalNanos;
+          } else {
+            startTime = System.nanoTime();
+          }
           boolean requestSent = false;
           Span span = TraceUtil.getGlobalTracer().spanBuilder("test row").startSpan();
           try (Scope scope = span.makeCurrent()) {
@@ -1470,6 +1522,15 @@ public class PerformanceEvaluation extends Configured implements Tool {
               status.setStatus(generateStatus(startRow, i, lastRow));
             }
           }
+        }
+      }
+    }
+
+    private static void waitUntil(long nanoTime) throws InterruptedException {
+      for (long wait; (wait = nanoTime - System.nanoTime()) > 0;) {
+        LockSupport.parkNanos(wait);
+        if (Thread.interrupted()) {
+          throw new InterruptedException();
         }
       }
     }
@@ -1590,7 +1651,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
       if (opts.randomSleep > 0) {
         Thread.sleep(ThreadLocalRandom.current().nextInt(opts.randomSleep));
       }
-      Get get = new Get(getRandomRow(opts.totalRows));
+      Get get = new Get(getRandomRow());
       for (int family = 0; family < opts.families; family++) {
         byte[] familyName = Bytes.toBytes(FAMILY_NAME_BASE + family);
         if (opts.addColumns) {
@@ -1666,7 +1727,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     @Override
     protected byte[] generateRow(final long i) {
-      return getRandomRow(opts.totalRows);
+      return getRandomRow();
     }
   }
 
@@ -1845,7 +1906,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     @Override
     boolean testRow(final long i, final long startTime) throws IOException {
-      Scan scan = new Scan().withStartRow(getRandomRow(opts.totalRows)).setCaching(opts.caching)
+      Scan scan = new Scan().withStartRow(getRandomRow()).setCaching(opts.caching)
         .setCacheBlocks(opts.cacheBlocks).setAsyncPrefetch(opts.asyncPrefetch)
         .setReadType(opts.scanReadType).setScanMetricsEnabled(true);
       FilterList list = new FilterList();
@@ -2008,7 +2069,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
       if (opts.randomSleep > 0) {
         Thread.sleep(ThreadLocalRandom.current().nextInt(opts.randomSleep));
       }
-      Get get = new Get(getRandomRow(opts.totalRows));
+      Get get = new Get(getRandomRow());
       for (int family = 0; family < opts.families; family++) {
         byte[] familyName = Bytes.toBytes(FAMILY_NAME_BASE + family);
         if (opts.addColumns) {
@@ -2114,7 +2175,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     @Override
     protected byte[] generateRow(final long i) {
-      return getRandomRow(opts.totalRows);
+      return getRandomRow();
     }
 
   }
@@ -2126,7 +2187,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     @Override
     protected byte[] generateRow(final long i) {
-      return getRandomRow(opts.totalRows);
+      return getRandomRow();
     }
 
   }
@@ -2631,12 +2692,108 @@ public class PerformanceEvaluation extends Configured implements Tool {
     return b;
   }
 
-  static byte[] getRandomRow(final long totalRows) {
-    return format(generateRandomRow(totalRows));
-  }
-
   static long generateRandomRow(final long totalRows) {
     return ThreadLocalRandom.current().nextLong(Long.MAX_VALUE) % totalRows;
+  }
+
+  /**
+   * Picks rows so that how often each row is picked follows a zipf distribution: the row of rank r
+   * (0 based) is picked with a probability proportional to 1 / (r + 1)^exponent. It keeps the same
+   * kind of table as {@link RandomDistribution.Zipf}, exact for the first ranks and in buckets that
+   * grow by 0.1% after them, but takes any positive exponent; RandomDistribution.Zipf only takes
+   * exponents greater than 1, which are far more skewed than common workloads. The ranks are mapped
+   * one to one onto rows by a stride coprime with the row count and close to 0.618 of it, so that
+   * the popular rows spread over the key space instead of all falling into the first region.
+   */
+  static final class ZipfRowGenerator {
+    private static final double EPSILON = 0.001;
+    private static ZipfRowGenerator shared;
+    private final long[] ranks;
+    private final double[] cumulative;
+    private final long totalRows;
+    private final double exponent;
+    private final long stride;
+
+    ZipfRowGenerator(long totalRows, double exponent) {
+      List<Long> rankList = new ArrayList<>();
+      List<Double> sumList = new ArrayList<>();
+      double sum = 0;
+      long last = -1;
+      for (long rank = 0; rank < totalRows; rank++) {
+        sum += Math.pow(rank + 1, -exponent);
+        if (last == -1 || rank * (1 - EPSILON) > last) {
+          rankList.add(rank);
+          sumList.add(sum);
+          last = rank;
+        }
+      }
+      if (last != totalRows - 1) {
+        rankList.add(totalRows - 1);
+        sumList.add(sum);
+      }
+      ranks = new long[rankList.size()];
+      cumulative = new double[sumList.size()];
+      for (int i = 0; i < ranks.length; i++) {
+        ranks[i] = rankList.get(i);
+        cumulative[i] = sumList.get(i) / sum;
+      }
+      cumulative[cumulative.length - 1] = 1.0;
+      this.totalRows = totalRows;
+      this.exponent = exponent;
+      this.stride = coprimeStride(totalRows);
+    }
+
+    /**
+     * Returns a generator for these rows and exponent, reusing the last one when both match.
+     * Building one adds a term for every row, so the client threads of a run share one instead of
+     * each building its own; a generator only reads its tables after it is built.
+     */
+    static synchronized ZipfRowGenerator of(long totalRows, double exponent) {
+      if (shared == null || shared.totalRows != totalRows || shared.exponent != exponent) {
+        shared = new ZipfRowGenerator(totalRows, exponent);
+      }
+      return shared;
+    }
+
+    long nextRank() {
+      double d = ThreadLocalRandom.current().nextDouble();
+      int idx = Arrays.binarySearch(cumulative, d);
+      // The bucket of d is the first entry whose cumulative probability is at least d
+      idx = idx >= 0 ? idx : -(idx + 1);
+      idx = Math.min(idx, cumulative.length - 1);
+      if (idx == 0) {
+        return ranks[0];
+      }
+      // Ranks between two table entries share the probability of the bucket evenly
+      long ceiling = ranks[idx];
+      long lower = ranks[idx - 1];
+      return ceiling - ThreadLocalRandom.current().nextLong(ceiling - lower);
+    }
+
+    long nextRow() {
+      return rankToRow(nextRank());
+    }
+
+    long rankToRow(long rank) {
+      return rank * stride % totalRows;
+    }
+
+    static long coprimeStride(long totalRows) {
+      long stride = Math.max(1, (long) (totalRows * 0.6180339887498949));
+      while (gcd(stride, totalRows) != 1) {
+        stride++;
+      }
+      return stride;
+    }
+
+    private static long gcd(long a, long b) {
+      while (b != 0) {
+        long t = a % b;
+        a = b;
+        b = t;
+      }
+      return a;
+    }
   }
 
   static RunResult runOneClient(final Class<? extends TestBase> cmd, Configuration conf,
@@ -2739,6 +2896,15 @@ public class PerformanceEvaluation extends Configured implements Tool {
     System.err.println(" period          Report every 'period' rows: "
       + "Default: opts.perClientRunRows / 10 = " + DEFAULT_OPTS.getPerClientRunRows() / 10);
     System.err.println(" cycles          How many times to cycle the test. Defaults: 1.");
+    System.err.println(" opsPerSec       Rows each client runs per second at most. A client that is"
+      + " ahead of this rate waits before the next row, and one that is behind does not wait."
+      + " 0 means no limit, and at most 1000000000. Default: 0");
+    System.err.println(" intendedLatency With opsPerSec, measure latency from when a row was due"
+      + " instead of when it was sent, so that time spent behind the schedule counts."
+      + " Default: false");
+    System.err.println(" rowZipf         Pick the rows of random reads, writes, deletes and seek"
+      + " scans in zipf form with this positive exponent; 0.99 is common, larger is more skewed."
+      + " Needs at most " + Integer.MAX_VALUE + " total rows. 0 picks them uniformly. Default: 0");
     System.err.println(" traceRate       Legacy option for enabling HTrace, no effect now."
       + " Will be removed in 4.0.0 release. Default: 0");
     System.err.println(" latency         Set to report operation latencies. Default: False");
@@ -2864,6 +3030,7 @@ public class PerformanceEvaluation extends Configured implements Tool {
     flagHandlers.put("addColumns", v -> opts.addColumns = v);
     flagHandlers.put("asyncPrefetch", v -> opts.asyncPrefetch = v);
     flagHandlers.put("cacheBlocks", v -> opts.cacheBlocks = v);
+    flagHandlers.put("intendedLatency", v -> opts.intendedLatency = v);
 
     final Map<String, Consumer<String>> handlers = new HashMap<>();
     handlers.put("rows", v -> opts.perClientRunRows = Long.parseLong(v));
@@ -2890,6 +3057,8 @@ public class PerformanceEvaluation extends Configured implements Tool {
     });
     handlers.put("splitPolicy", v -> opts.splitPolicy = v);
     handlers.put("randomSleep", v -> opts.randomSleep = Integer.parseInt(v));
+    handlers.put("opsPerSec", v -> opts.opsPerSec = Integer.parseInt(v));
+    handlers.put("rowZipf", v -> opts.rowZipf = Double.parseDouble(v));
     handlers.put("measureAfter", v -> opts.measureAfter = Integer.parseInt(v));
     handlers.put("bloomFilter", v -> opts.bloomType = BloomType.valueOf(v));
     handlers.put("blockSize", v -> opts.blockSize = Integer.parseInt(v));
@@ -2998,6 +3167,30 @@ public class PerformanceEvaluation extends Configured implements Tool {
 
     if (opts.valueZipf && opts.valueRandom) {
       throw new IllegalStateException("Either valueZipf or valueRandom but not both");
+    }
+
+    if (opts.opsPerSec < 0) {
+      throw new IllegalArgumentException("opsPerSec must not be negative");
+    }
+    // testTimed waits a whole number of nanoseconds between rows; a faster rate gives no wait
+    if (opts.opsPerSec > TimeUnit.SECONDS.toNanos(1)) {
+      throw new IllegalArgumentException(
+        "opsPerSec must be at most " + TimeUnit.SECONDS.toNanos(1));
+    }
+
+    if (opts.intendedLatency && opts.opsPerSec == 0) {
+      throw new IllegalArgumentException("intendedLatency needs opsPerSec");
+    }
+
+    if (opts.rowZipf != 0) {
+      if (!(opts.rowZipf > 0)) {
+        throw new IllegalArgumentException("rowZipf must be positive");
+      }
+      // ZipfRowGenerator#rankToRow multiplies two row numbers in a long
+      if (opts.totalRows > Integer.MAX_VALUE) {
+        throw new IllegalArgumentException(
+          "rowZipf supports at most " + Integer.MAX_VALUE + " total rows");
+      }
     }
   }
 
