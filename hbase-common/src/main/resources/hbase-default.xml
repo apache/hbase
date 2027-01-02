@@ -1253,6 +1253,14 @@ possible configurations would overwhelm and obscure the important.
     authentication token expires.  Only used when HBase security is enabled.</description>
   </property>
   <property>
+    <name>hbase.auth.key.refresh.min.interval</name>
+    <value>5000</value>
+    <description>The minimum time in milliseconds between reloads of the authentication
+    token keys from ZooKeeper made when a token refers to a key that is not known locally.
+    Keys are otherwise kept current by ZooKeeper watch notifications. Set to 0 to allow
+    a reload on every such lookup.  Only used when HBase security is enabled.</description>
+  </property>
+  <property>
     <name>hbase.ipc.client.fallback-to-simple-auth-allowed</name>
     <value>false</value>
     <description>When a client is configured to attempt a secure connection, but attempts to

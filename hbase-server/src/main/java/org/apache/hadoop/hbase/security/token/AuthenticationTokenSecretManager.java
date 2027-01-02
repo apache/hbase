@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.crypto.SecretKey;
 import org.apache.hadoop.conf.Configuration;
@@ -54,6 +55,13 @@ public class AuthenticationTokenSecretManager extends SecretManager<Authenticati
 
   static final String NAME_PREFIX = "SecretManager-";
 
+  /**
+   * Minimum interval in milliseconds between on-demand ZooKeeper key reloads triggered by unknown
+   * token key lookups. Normal key updates arrive asynchronously via ZooKeeper watch notifications.
+   */
+  static final String KEY_REFRESH_MIN_INTERVAL_KEY = "hbase.auth.key.refresh.min.interval";
+  static final long KEY_REFRESH_MIN_INTERVAL_DEFAULT = 5000;
+
   private static final Logger LOG = LoggerFactory.getLogger(AuthenticationTokenSecretManager.class);
 
   private long lastKeyUpdate;
@@ -69,6 +77,11 @@ public class AuthenticationTokenSecretManager extends SecretManager<Authenticati
   private int idSeq;
   private AtomicLong tokenSeq = new AtomicLong();
   private String name;
+
+  private final long keyRefreshMinInterval;
+  private final AtomicBoolean keyRefreshInProgress = new AtomicBoolean();
+  // guarded by keyRefreshInProgress
+  private long lastKeyRefresh;
 
   /**
    * Create a new secret manager instance for generating keys.
@@ -92,6 +105,8 @@ public class AuthenticationTokenSecretManager extends SecretManager<Authenticati
     this.leaderElector = new LeaderElector(zk, serverName);
     this.name = NAME_PREFIX + serverName;
     this.clusterId = new ZKClusterId(zk, zk);
+    this.keyRefreshMinInterval =
+      conf.getLong(KEY_REFRESH_MIN_INTERVAL_KEY, KEY_REFRESH_MIN_INTERVAL_DEFAULT);
   }
 
   public void start() {
@@ -142,18 +157,16 @@ public class AuthenticationTokenSecretManager extends SecretManager<Authenticati
           "Token keys could not be sync from zookeeper" + " because of ZKWatcher abort");
       }
       synchronized (this) {
-        if (!leaderElector.isAlive() || leaderElector.isStopped()) {
+        // Lazily start the leader elector if it has never been started and not yet stopped.
+        if (leaderElector.getState() == Thread.State.NEW && !leaderElector.isStopped()) {
           LOG.warn("Thread leaderElector[" + leaderElector.getName() + ":" + leaderElector.getId()
-            + "] is stopped or not alive");
+            + "] is not started");
           leaderElector.start();
           LOG.info("Thread leaderElector [" + leaderElector.getName() + ":" + leaderElector.getId()
             + "] is started");
         }
       }
-      zkWatcher.refreshKeys();
-      if (LOG.isDebugEnabled()) {
-        LOG.debug("Sync token keys from zookeeper");
-      }
+      refreshKeysIfDue();
       masterKey = allKeys.get(identifier.getKeyId());
     }
     if (masterKey == null) {
@@ -161,6 +174,32 @@ public class AuthenticationTokenSecretManager extends SecretManager<Authenticati
     }
     // regenerate the password
     return createPassword(identifier.getBytes(), masterKey.getKey());
+  }
+
+  /**
+   * Performs a rate limited, single flight reload of token keys from ZooKeeper on an unknown key
+   * lookup. Concurrent callers fail fast rather than blocking, and ZooKeeper read errors are logged
+   * without aborting the server.
+   */
+  private void refreshKeysIfDue() {
+    if (!keyRefreshInProgress.compareAndSet(false, true)) {
+      return;
+    }
+    try {
+      if (EnvironmentEdgeManager.currentTime() - lastKeyRefresh < keyRefreshMinInterval) {
+        return;
+      }
+      try {
+        zkWatcher.refreshKeys();
+        LOG.debug("Sync token keys from zookeeper");
+      } catch (KeeperException e) {
+        LOG.warn("Unable to sync token keys from zookeeper", e);
+      } finally {
+        lastKeyRefresh = EnvironmentEdgeManager.currentTime();
+      }
+    } finally {
+      keyRefreshInProgress.set(false);
+    }
   }
 
   @Override

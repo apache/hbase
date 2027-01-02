@@ -211,17 +211,12 @@ public class ZKSecretWatcher extends ZKListener {
   }
 
   /**
-   * refresh keys
+   * Reloads all token keys from ZooKeeper and propagates errors rather than aborting the watcher.
    */
-  synchronized void refreshKeys() {
-    try {
-      List<ZKUtil.NodeAndData> nodes =
-        ZKUtil.getChildDataAndWatchForNewChildren(watcher, keysParentZNode);
-      refreshNodes(nodes);
-    } catch (KeeperException ke) {
-      LOG.error(HBaseMarkers.FATAL, "Error reading data from zookeeper", ke);
-      watcher.abort("Error reading changed keys from zookeeper", ke);
-    }
+  synchronized void refreshKeys() throws KeeperException {
+    List<ZKUtil.NodeAndData> nodes =
+      ZKUtil.getChildDataAndWatchForNewChildren(watcher, keysParentZNode);
+    refreshNodes(nodes);
   }
 
   /**
