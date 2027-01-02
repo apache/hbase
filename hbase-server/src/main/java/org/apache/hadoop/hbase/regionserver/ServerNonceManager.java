@@ -158,7 +158,12 @@ public class ServerNonceManager {
         int oldState = oldResult.getState();
         LOG.debug("Conflict detected by nonce: " + nk + ", " + oldResult);
         if (oldState != OperationContext.WAIT) {
-          return oldState == OperationContext.PROCEED; // operation ended
+          if (oldState == OperationContext.PROCEED) {
+            // The previous failed attempt already removed nk from nonces; loop to
+            // re-attempt putIfAbsent so this retry registers its own OperationContext.
+            continue;
+          }
+          return false; // DONT_PROCEED: previous operation succeeded
         }
         oldResult.setHasWait();
         oldResult.wait(this.conflictWaitIterationMs); // operation is still active... wait and loop
@@ -180,6 +185,10 @@ public class ServerNonceManager {
     NonceKey nk = new NonceKey(group, nonce);
     OperationContext newResult = nonces.get(nk);
     assert newResult != null;
+    if (newResult == null) {
+      LOG.warn("Missing OperationContext in endOperation for nonce {} (success={})", nk, success);
+      return;
+    }
     synchronized (newResult) {
       assert newResult.getState() == OperationContext.WAIT;
       // If we failed, other retries can proceed.
@@ -210,6 +219,11 @@ public class ServerNonceManager {
     NonceKey nk = new NonceKey(group, nonce);
     OperationContext result = nonces.get(nk);
     assert result != null;
+    if (result == null) {
+      LOG.warn("Missing OperationContext in addMvccToOperationContext for nonce {} (mvcc={})", nk,
+        mvcc);
+      return;
+    }
     synchronized (result) {
       result.setMvcc(mvcc);
     }
