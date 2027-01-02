@@ -61,6 +61,7 @@ import org.apache.hadoop.hbase.client.backoff.ClientBackoffPolicy;
 import org.apache.hadoop.hbase.client.backoff.HBaseServerExceptionPauseManager;
 import org.apache.hadoop.hbase.client.backoff.ServerStatistics;
 import org.apache.hadoop.hbase.ipc.HBaseRpcController;
+import org.apache.hadoop.hbase.quotas.RpcThrottlingException;
 import org.apache.hadoop.hbase.util.Bytes;
 import org.apache.hadoop.hbase.util.EnvironmentEdgeManager;
 import org.apache.yetus.audience.InterfaceAudience;
@@ -310,6 +311,46 @@ class AsyncBatchRpcRetryingCaller<T> {
     });
   }
 
+  /**
+   * Aggregates failures across a group of actions to determine a single retry delay. Because server
+   * throttles prescribe a fixed wait interval whereas other failures use attempt based backoff, we
+   * track both the longest wait throttle and the highest severity non-throttle-related error so
+   * resubmission can honor whichever pause is longer.
+   * <p>
+   * Synchronized because region location callbacks may record failures concurrently.
+   */
+  static final class PauseErrors {
+
+    private RpcThrottlingException throttle;
+
+    private Throwable other;
+
+    synchronized void add(Throwable error) {
+      if (error instanceof RpcThrottlingException) {
+        RpcThrottlingException candidate = (RpcThrottlingException) error;
+        if (throttle == null || candidate.getWaitInterval() > throttle.getWaitInterval()) {
+          throttle = candidate;
+        }
+      } else if (error != null) {
+        // Prefer server overload exceptions since they typically carry a longer base pause.
+        if (
+          other == null || (!HBaseServerException.isServerOverloaded(other)
+            && HBaseServerException.isServerOverloaded(error))
+        ) {
+          other = error;
+        }
+      }
+    }
+
+    synchronized RpcThrottlingException getThrottle() {
+      return throttle;
+    }
+
+    synchronized Throwable getOther() {
+      return other;
+    }
+  }
+
   private ClientProtos.MultiRequest buildReq(Map<byte[], RegionRequest> actionsByRegion,
     List<ExtendedCellScannable> cells, Map<Integer, Integer> indexMap) throws IOException {
     ClientProtos.MultiRequest.Builder multiRequestBuilder = ClientProtos.MultiRequest.newBuilder();
@@ -334,14 +375,22 @@ class AsyncBatchRpcRetryingCaller<T> {
   @SuppressWarnings("unchecked")
   private void onComplete(Action action, RegionRequest regionReq, int tries, ServerName serverName,
     RegionResult regionResult, List<Action> failedActions, Throwable regionException,
-    MutableBoolean retryImmediately, IdentityHashMap<Action, Throwable> action2Error) {
+    MutableBoolean retryImmediately, IdentityHashMap<Action, Throwable> action2Error,
+    PauseErrors pauseErrors) {
     Object result = regionResult.result.getOrDefault(action.getOriginalIndex(), regionException);
     if (result == null) {
       LOG.error("Server " + serverName + " sent us neither result nor exception for row '"
         + Bytes.toStringBinary(action.getAction().getRow()) + "' of "
         + regionReq.loc.getRegion().getRegionNameAsString());
-      addError(action, new RuntimeException("Invalid response"), serverName);
-      failedActions.add(action);
+      Throwable error = new RuntimeException("Invalid response");
+      if (tries >= maxAttempts) {
+        failOne(action, tries, error, EnvironmentEdgeManager.currentTime(),
+          getExtraContextForError(serverName));
+      } else {
+        addError(action, error, serverName);
+        pauseErrors.add(error);
+        failedActions.add(action);
+      }
     } else if (result instanceof Throwable) {
       Throwable error = translateException((Throwable) result);
       action2Error.put(action, error);
@@ -353,6 +402,9 @@ class AsyncBatchRpcRetryingCaller<T> {
         if (!retryImmediately.booleanValue() && error instanceof RetryImmediatelyException) {
           retryImmediately.setTrue();
         }
+        // Record the failure for inclusion if retries are eventually exhausted.
+        addError(action, error, serverName);
+        pauseErrors.add(error);
         failedActions.add(action);
       }
     } else {
@@ -366,6 +418,9 @@ class AsyncBatchRpcRetryingCaller<T> {
       serverName, resp);
     List<Action> failedActions = new ArrayList<>();
     MutableBoolean retryImmediately = new MutableBoolean(false);
+    // Aggregate action- and region-level failures so resubmission honors the same throttle and
+    // overload backoff semantics as an RPC-level failure.
+    PauseErrors pauseErrors = new PauseErrors();
     actionsByRegion.forEach((rn, regionReq) -> {
       RegionResult regionResult = resp.getResults().get(rn);
       Throwable regionException = resp.getException(rn);
@@ -374,8 +429,9 @@ class AsyncBatchRpcRetryingCaller<T> {
         // actions are failed. For example, if the region's memstore is full, all actions will
         // received a RegionTooBusyException, see HBASE-29390.
         IdentityHashMap<Action, Throwable> action2Error = new IdentityHashMap<>();
-        regionReq.actions.forEach(action -> onComplete(action, regionReq, tries, serverName,
-          regionResult, failedActions, regionException, retryImmediately, action2Error));
+        regionReq.actions
+          .forEach(action -> onComplete(action, regionReq, tries, serverName, regionResult,
+            failedActions, regionException, retryImmediately, action2Error, pauseErrors));
         logActionsException(tries, startLogErrorsCnt, regionReq, action2Error, serverName);
       } else {
         Throwable error;
@@ -395,12 +451,13 @@ class AsyncBatchRpcRetryingCaller<T> {
         if (!retryImmediately.booleanValue() && error instanceof RetryImmediatelyException) {
           retryImmediately.setTrue();
         }
+        pauseErrors.add(error);
         addError(regionReq.actions, error, serverName);
         failedActions.addAll(regionReq.actions);
       }
     });
     if (!failedActions.isEmpty()) {
-      tryResubmit(failedActions.stream(), tries, retryImmediately.booleanValue(), null);
+      tryResubmit(failedActions.stream(), tries, retryImmediately.booleanValue(), pauseErrors);
     }
   }
 
@@ -506,27 +563,57 @@ class AsyncBatchRpcRetryingCaller<T> {
     List<Action> copiedActions = actionsByRegion.values().stream().flatMap(r -> r.actions.stream())
       .collect(Collectors.toList());
     addError(copiedActions, error, serverName);
-    tryResubmit(copiedActions.stream(), tries, error instanceof RetryImmediatelyException, error);
+    PauseErrors pauseErrors = new PauseErrors();
+    pauseErrors.add(error);
+    tryResubmit(copiedActions.stream(), tries, error instanceof RetryImmediatelyException,
+      pauseErrors);
   }
 
+  /**
+   * Schedules resubmission for a group of failed actions using the longest pause across the
+   * recorded throttle and non-throttle-related errors so a short throttle cannot shorten ordinary
+   * or server overload backoff, failing immediately if any required pause exceeds the remaining
+   * operation timeout.
+   */
   private void tryResubmit(Stream<Action> actions, int tries, boolean immediately,
-    Throwable error) {
+    PauseErrors pauseErrors) {
     if (immediately) {
       groupAndSend(actions, tries);
       return;
     }
 
-    OptionalLong maybePauseNsToUse = pauseManager.getPauseNsFromException(error, tries, startNs);
-    if (!maybePauseNsToUse.isPresent()) {
-      failAll(actions, tries);
-      return;
+    RpcThrottlingException throttle = pauseErrors.getThrottle();
+    Throwable other = pauseErrors.getOther();
+    long delayNs = 0;
+    boolean overloadPause = false;
+    if (throttle != null) {
+      OptionalLong throttlePauseNs = pauseManager.getPauseNsFromException(throttle, tries, startNs);
+      if (!throttlePauseNs.isPresent()) {
+        failAll(actions, tries);
+        return;
+      }
+      delayNs = throttlePauseNs.getAsLong();
     }
-    long delayNs = maybePauseNsToUse.getAsLong();
-    if (HBaseServerException.isServerOverloaded(error)) {
+    // Fall back to standard backoff when no throttle is present even if no error was recorded.
+    if (throttle == null || other != null) {
+      OptionalLong otherPauseNs = pauseManager.getPauseNsFromException(other, tries, startNs);
+      if (!otherPauseNs.isPresent()) {
+        failAll(actions, tries);
+        return;
+      }
+      if (otherPauseNs.getAsLong() > delayNs) {
+        delayNs = otherPauseNs.getAsLong();
+        overloadPause = HBaseServerException.isServerOverloaded(other);
+      }
+    }
+    final long delayToUseNs = delayNs;
+    if (overloadPause) {
       Optional<MetricsConnection> metrics = conn.getConnectionMetrics();
-      metrics.ifPresent(m -> m.incrementServerOverloadedBackoffTime(delayNs, TimeUnit.NANOSECONDS));
+      metrics
+        .ifPresent(m -> m.incrementServerOverloadedBackoffTime(delayToUseNs, TimeUnit.NANOSECONDS));
     }
-    retryTimer.newTimeout(t -> groupAndSend(actions, tries + 1), delayNs, TimeUnit.NANOSECONDS);
+    retryTimer.newTimeout(t -> groupAndSend(actions, tries + 1), delayToUseNs,
+      TimeUnit.NANOSECONDS);
   }
 
   private void groupAndSend(Stream<Action> actions, int tries) {
@@ -542,15 +629,18 @@ class AsyncBatchRpcRetryingCaller<T> {
     }
     ConcurrentMap<ServerName, ServerRequest> actionsByServer = new ConcurrentHashMap<>();
     ConcurrentLinkedQueue<Action> locateFailed = new ConcurrentLinkedQueue<>();
+    PauseErrors locatePauseErrors = new PauseErrors();
     addListener(CompletableFuture.allOf(actions
       .map(action -> conn.getLocator().getRegionLocation(tableName, action.getAction().getRow(),
         RegionLocateType.CURRENT, locateTimeoutNs).whenComplete((loc, error) -> {
           if (error != null) {
             error = unwrapCompletionException(translateException(error));
-            if (error instanceof DoNotRetryIOException) {
+            // Count region location failures against maxAttempts just like failed RPC attempts.
+            if (error instanceof DoNotRetryIOException || tries >= maxAttempts) {
               failOne(action, tries, error, EnvironmentEdgeManager.currentTime(), "");
               return;
             }
+            locatePauseErrors.add(error);
             addError(action, error, null);
             locateFailed.add(action);
           } else {
@@ -563,7 +653,7 @@ class AsyncBatchRpcRetryingCaller<T> {
           sendOrDelay(actionsByServer, tries);
         }
         if (!locateFailed.isEmpty()) {
-          tryResubmit(locateFailed.stream(), tries, false, null);
+          tryResubmit(locateFailed.stream(), tries, false, locatePauseErrors);
         }
       });
   }
