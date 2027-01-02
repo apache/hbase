@@ -199,10 +199,14 @@ public final class LockProcedure extends Procedure<MasterProcedureEnv>
   /**
    * Re run the procedure after every timeout to write new WAL entries so we don't hold back old
    * WALs.
+   * <p>
+   * This is deliberately unsynchronized on this procedure to maintain a consistent lock order where
+   * the event monitor is always acquired before the procedure monitor, preventing deadlock if a
+   * timeout fires concurrently with unlock or execute.
    * @return false, so procedure framework doesn't mark this procedure as failure.
    */
   @Override
-  protected synchronized boolean setTimeoutFailure(final MasterProcedureEnv env) {
+  protected boolean setTimeoutFailure(final MasterProcedureEnv env) {
     synchronized (event) {
       if (LOG.isDebugEnabled()) LOG.debug("Timeout failure " + this.event);
       if (!event.isReady()) { // Maybe unlock() awakened the event.
@@ -238,16 +242,25 @@ public final class LockProcedure extends Procedure<MasterProcedureEnv>
     if (lockAcquireLatch != null) {
       lockAcquireLatch.countDown();
     }
-    if (unlock.get() || hasHeartbeatExpired()) {
-      locked.set(false);
+    // Check release and expiration under the monitor alongside suspension so a concurrent
+    // unlock cannot race between the check and suspend and leave the procedure waiting for
+    // timeout.
+    boolean finish;
+    synchronized (event) {
+      finish = unlock.get() || hasHeartbeatExpired();
+      if (finish) {
+        locked.set(false);
+      } else {
+        event.suspend();
+        event.suspendIfNotReady(this);
+        setState(ProcedureProtos.ProcedureState.WAITING_TIMEOUT);
+        suspended = true;
+      }
+    }
+    // Log outside the event monitor since toString() acquires the procedure monitor.
+    if (finish) {
       LOG.debug((unlock.get() ? "UNLOCKED " : "TIMED OUT ") + toString());
       return null;
-    }
-    synchronized (event) {
-      event.suspend();
-      event.suspendIfNotReady(this);
-      setState(ProcedureProtos.ProcedureState.WAITING_TIMEOUT);
-      suspended = true;
     }
     throw new ProcedureSuspendedException();
   }
