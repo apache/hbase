@@ -531,7 +531,8 @@ public class TestAsyncReplicationAdminApi extends TestAsyncAdminBase {
       fail();
     } catch (ExecutionException e) {
       assertThat(e.getCause(), instanceOf(DoNotRetryIOException.class));
-      assertThat(e.getCause().getMessage(), startsWith("Can not instantiate"));
+      assertThat(e.getCause().getMessage(),
+        startsWith("Can not load configured replication endpoint"));
     }
   }
 
