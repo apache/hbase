@@ -19,8 +19,10 @@
 --%>
 <%@ page contentType="text/html;charset=UTF-8"
          import="org.apache.hadoop.hbase.master.HMaster"
+         import="java.util.List"
          import="java.util.Map"
          import="java.util.Set"
+         import="org.apache.hadoop.hbase.TableName"
          import="org.apache.hadoop.hbase.master.HMaster"
          import="org.apache.hadoop.hbase.ServerMetrics"
          import="org.apache.hadoop.hbase.net.Address"
@@ -51,6 +53,9 @@
     int totalTables = 0;
     int totalRequests = 0;
     int totalRegions = 0;
+    // Resolve the tables of every group in one pass over the table descriptors instead of
+    // scanning all of them once per group below.
+    Map<String, List<TableName>> rsGroupTableMap = RSGroupUtil.getAllTablesByRSGroup(master);
     for (RSGroupInfo rsGroupInfo: rsGroupInfos) {
       String rsGroupName = rsGroupInfo.getName();
       int onlineServers = 0;
@@ -74,7 +79,8 @@
           deadServers++;
         }
       }
-      tables = RSGroupUtil.listTablesInRSGroup(master, rsGroupInfo.getName()).size();
+      List<TableName> rsGroupTables = rsGroupTableMap.get(rsGroupName);
+      tables = rsGroupTables == null ? 0 : rsGroupTables.size();
       totalTables += tables;
       double avgLoad = onlineServers == 0 ? 0 :
             (double)numRegionsOnline / (double)onlineServers;

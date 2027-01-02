@@ -20,7 +20,9 @@ package org.apache.hadoop.hbase.rsgroup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.apache.hadoop.conf.Configuration;
@@ -68,6 +70,24 @@ public final class RSGroupUtil {
       }
     }
     return tables;
+  }
+
+  /**
+   * Group all tables by their rsgroup in a single pass over the table descriptors, so callers that
+   * need the tables of every group (e.g. the rsgroup list page) do not have to scan all table
+   * descriptors once per group via {@link #listTablesInRSGroup}.
+   * @return map of rsgroup name to the tables in that group; tables without an rsgroup fall into
+   *         {@link RSGroupInfo#DEFAULT_GROUP}
+   */
+  public static Map<String, List<TableName>> getAllTablesByRSGroup(MasterServices master)
+    throws IOException {
+    Map<String, List<TableName>> tableMap = new HashMap<>();
+    for (TableDescriptor td : master.getTableDescriptors().getAll().values()) {
+      String groupName = getRSGroupInfo(master, master.getRSGroupInfoManager(), td.getTableName())
+        .map(RSGroupInfo::getName).orElse(RSGroupInfo.DEFAULT_GROUP);
+      tableMap.computeIfAbsent(groupName, k -> new ArrayList<>()).add(td.getTableName());
+    }
+    return tableMap;
   }
 
   /**
