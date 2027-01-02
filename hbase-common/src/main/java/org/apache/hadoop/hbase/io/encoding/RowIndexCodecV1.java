@@ -130,9 +130,9 @@ public class RowIndexCodecV1 extends AbstractDataBlockEncoder {
     block.mark();
     int keyLength = block.getInt();
     block.getInt();
-    ByteBuffer key = block.asSubByteBuffer(keyLength).duplicate();
+    ExtendedCell key = readFirstKeyCell(block, keyLength);
     block.reset();
-    return createFirstKeyCell(key, keyLength);
+    return key;
   }
 
   @Override
