@@ -18,8 +18,10 @@
 package org.apache.hadoop.hbase.shaded.protobuf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -33,6 +35,8 @@ import org.apache.hadoop.hbase.ByteBufferKeyValue;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellBuilderType;
 import org.apache.hadoop.hbase.CellComparatorImpl;
+import org.apache.hadoop.hbase.CompareOperator;
+import org.apache.hadoop.hbase.DoNotRetryIOException;
 import org.apache.hadoop.hbase.ExtendedCell;
 import org.apache.hadoop.hbase.ExtendedCellBuilder;
 import org.apache.hadoop.hbase.ExtendedCellBuilderFactory;
@@ -48,6 +52,8 @@ import org.apache.hadoop.hbase.client.Put;
 import org.apache.hadoop.hbase.client.QueryMetrics;
 import org.apache.hadoop.hbase.client.Result;
 import org.apache.hadoop.hbase.client.SlowLogParams;
+import org.apache.hadoop.hbase.filter.IncompatibleFilterException;
+import org.apache.hadoop.hbase.filter.SingleColumnValueFilter;
 import org.apache.hadoop.hbase.io.TimeRange;
 import org.apache.hadoop.hbase.testclassification.SmallTests;
 import org.apache.hadoop.hbase.util.Bytes;
@@ -299,6 +305,23 @@ public class TestProtobufUtil {
 
     ClientProtos.Scan actualProto = ProtobufUtil.toScan(ProtobufUtil.toScan(expectedProto));
     assertEquals(expectedProto, actualProto);
+  }
+
+  /**
+   * Verifies that combining a batch size with a row level filter surfaces as a nonretryable error
+   * during scan deserialization.
+   */
+  @Test
+  public void testToScanIncompatibleFilterAndBatchIsDoNotRetry() throws IOException {
+    SingleColumnValueFilter filter = new SingleColumnValueFilter(Bytes.toBytes("f"),
+      Bytes.toBytes("q"), CompareOperator.EQUAL, Bytes.toBytes("v"));
+    filter.setFilterIfMissing(true);
+    assertTrue(filter.hasFilterRow());
+    ClientProtos.Scan proto = ClientProtos.Scan.newBuilder()
+      .setFilter(ProtobufUtil.toFilter(filter)).setBatchSize(10).build();
+    DoNotRetryIOException e =
+      assertThrows(DoNotRetryIOException.class, () -> ProtobufUtil.toScan(proto));
+    assertInstanceOf(IncompatibleFilterException.class, e.getCause());
   }
 
   @Test

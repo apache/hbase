@@ -1067,7 +1067,8 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
       MasterProcedureManager mpm =
         server.getMasterProcedureManagerHost().getProcedureManager(desc.getSignature());
       if (mpm == null) {
-        throw new ServiceException("The procedure is not registered: " + desc.getSignature());
+        throw new ServiceException(
+          new DoNotRetryIOException("The procedure is not registered: " + desc.getSignature()));
       }
       LOG.info(server.getClientIdAuditPrefix() + " procedure request for: " + desc.getSignature());
       byte[] data = mpm.execProcedureWithRet(desc);
@@ -1339,7 +1340,8 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
       MasterProcedureManager mpm =
         server.getMasterProcedureManagerHost().getProcedureManager(desc.getSignature());
       if (mpm == null) {
-        throw new ServiceException("The procedure is not registered: " + desc.getSignature());
+        throw new ServiceException(
+          new DoNotRetryIOException("The procedure is not registered: " + desc.getSignature()));
       }
       LOG.debug("Checking to see if procedure from request:" + desc.getSignature() + " is done");
 
@@ -2699,8 +2701,8 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
         final RegionState.State targetState = RegionState.State.convert(s.getState());
         final RegionState.State currentState = Optional.ofNullable(targetRegionInfo)
           .map(info -> am.getRegionStates().getRegionState(info)).map(RegionState::getState)
-          .orElseThrow(
-            () -> new ServiceException("No existing state known for region '" + spec + "'."));
+          .orElseThrow(() -> new ServiceException(
+            new DoNotRetryIOException("No existing state known for region '" + spec + "'.")));
         LOG.info("{} set region={} state from {} to {}", server.getClientIdAuditPrefix(),
           targetRegionInfo, currentState, targetState);
         if (currentState == targetState) {
@@ -3466,7 +3468,7 @@ public class MasterRpcServices extends HBaseRpcServicesBase<HMaster>
       LOG.error("Error while retrieving log entries.", e);
       throw new ServiceException(e);
     }
-    throw new ServiceException("Invalid request params");
+    throw new ServiceException(new DoNotRetryIOException("Invalid request params"));
   }
 
   private MasterProtos.BalancerDecisionsResponse
