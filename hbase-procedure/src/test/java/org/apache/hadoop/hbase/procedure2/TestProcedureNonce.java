@@ -162,6 +162,92 @@ public class TestProcedureNonce {
   }
 
   @Test
+  public void testFailureResultsForNonceAreBounded() throws IOException {
+    htu.getConfiguration().setInt(ProcedureExecutor.FAILED_NONCE_RESULTS_MAX_CONF_KEY, 2);
+    final NonceKey[] nonceKeys = new NonceKey[3];
+    for (int i = 0; i < nonceKeys.length; i++) {
+      nonceKeys[i] = procExecutor.createNonceKey(345, 66666 + i);
+      failBeforeSubmit(nonceKeys[i]);
+    }
+
+    // Failures within the bound remain cached for duplicate nonce lookups.
+    for (int i = 0; i < 2; i++) {
+      final long procId = procExecutor.registerNonce(nonceKeys[i]);
+      assertTrue(procId >= 0);
+      ProcedureTestingUtility.assertProcFailed(procExecutor.getResult(procId));
+    }
+    // Excess failures are not cached and their nonces are released.
+    assertFalse(procExecutor.registerNonce(nonceKeys[2]) >= 0);
+    procExecutor.unregisterNonceIfProcedureWasNotSubmitted(nonceKeys[2]);
+  }
+
+  @Test
+  public void testEvictedFailureResultsForNonceFreeCapacity() throws Exception {
+    htu.getConfiguration().setInt(ProcedureExecutor.FAILED_NONCE_RESULTS_MAX_CONF_KEY, 1);
+    htu.getConfiguration().setInt(CompletedProcedureCleaner.CLEANER_INTERVAL_CONF_KEY, 100);
+    // Restart so the cleaner adopts the shorter interval.
+    ProcedureTestingUtility.restart(procExecutor);
+
+    final NonceKey nonceKey1 = procExecutor.createNonceKey(456, 77777);
+    failBeforeSubmit(nonceKey1);
+    final long procId1 = procExecutor.registerNonce(nonceKey1);
+    assertTrue(procId1 >= 0);
+    ProcedureTestingUtility.assertProcFailed(procExecutor.getResult(procId1));
+
+    final NonceKey nonceKey2 = procExecutor.createNonceKey(456, 77778);
+    failBeforeSubmit(nonceKey2);
+    assertFalse(procExecutor.registerNonce(nonceKey2) >= 0);
+    procExecutor.unregisterNonceIfProcedureWasNotSubmitted(nonceKey2);
+
+    // Evicting the cached failure frees capacity for subsequent pre-submission failures.
+    htu.getConfiguration().setInt(ProcedureExecutor.EVICT_TTL_CONF_KEY, 0);
+    htu.waitFor(10000, () -> procExecutor.getResult(procId1) == null);
+    htu.getConfiguration().setInt(ProcedureExecutor.EVICT_TTL_CONF_KEY,
+      ProcedureExecutor.DEFAULT_EVICT_TTL);
+    failBeforeSubmit(nonceKey2);
+    final long procId2 = procExecutor.registerNonce(nonceKey2);
+    assertTrue(procId2 >= 0);
+    ProcedureTestingUtility.assertProcFailed(procExecutor.getResult(procId2));
+  }
+
+  @Test
+  public void testFailureAfterSubmitDoesNotUseFailureResultCapacity() throws Exception {
+    htu.getConfiguration().setInt(ProcedureExecutor.FAILED_NONCE_RESULTS_MAX_CONF_KEY, 1);
+
+    // Simulate a failure occurring after procedure submission while execution is still in flight.
+    final NonceKey nonceKey1 = procExecutor.createNonceKey(567, 88888);
+    assertFalse(procExecutor.registerNonce(nonceKey1) >= 0);
+    final CountDownLatch latch = new CountDownLatch(1);
+    procEnv.setWaitLatch(latch);
+    final TestSingleStepProcedure proc = new TestSingleStepProcedure();
+    final long procId1 = procExecutor.submitProcedure(proc, nonceKey1);
+    procExecutor.setFailureResultForNonce(nonceKey1, "testProc", User.getCurrent(),
+      new IOException("test failure"));
+    procExecutor.unregisterNonceIfProcedureWasNotSubmitted(nonceKey1);
+    latch.countDown();
+    ProcedureTestingUtility.waitProcedure(procExecutor, procId1);
+    ProcedureTestingUtility.assertProcNotFailed(procExecutor.getResult(procId1));
+    assertEquals(procId1, procExecutor.registerNonce(nonceKey1));
+
+    // In-flight procedures do not consume failed-nonce capacity, so a new failure can be cached.
+    final NonceKey nonceKey2 = procExecutor.createNonceKey(567, 88889);
+    failBeforeSubmit(nonceKey2);
+    final long procId2 = procExecutor.registerNonce(nonceKey2);
+    assertTrue(procId2 >= 0);
+    ProcedureTestingUtility.assertProcFailed(procExecutor.getResult(procId2));
+  }
+
+  /**
+   * Registers a nonce and records a submission failure for it.
+   */
+  private void failBeforeSubmit(NonceKey nonceKey) throws IOException {
+    assertFalse(procExecutor.registerNonce(nonceKey) >= 0);
+    procExecutor.setFailureResultForNonce(nonceKey, "testProc", User.getCurrent(),
+      new IOException("test failure"));
+    procExecutor.unregisterNonceIfProcedureWasNotSubmitted(nonceKey);
+  }
+
+  @Test
   public void testConcurrentNonceRegistration() throws IOException {
     testConcurrentNonceRegistration(true, 567, 44444);
   }

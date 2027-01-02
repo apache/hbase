@@ -30,6 +30,7 @@ import org.apache.hadoop.hbase.procedure2.Procedure;
 import org.apache.hadoop.hbase.procedure2.ProcedureException;
 import org.apache.hadoop.hbase.procedure2.ProcedureExecutor;
 import org.apache.hadoop.hbase.rsgroup.RSGroupInfo;
+import org.apache.hadoop.hbase.security.AccessDeniedException;
 import org.apache.hadoop.hbase.security.User;
 import org.apache.hadoop.hbase.util.NonceKey;
 import org.apache.hadoop.security.UserGroupInformation;
@@ -136,8 +137,12 @@ public final class MasterProcedureUtil {
     try {
       runnable.run();
     } catch (IOException e) {
-      procExec.setFailureResultForNonce(runnable.getNonceKey(), runnable.getDescription(),
-        procExec.getEnvironment().getRequestUser(), e);
+      // Access denials are rejected before execution and do not cache a nonce failure result,
+      // allowing retries to be reauthorized once the nonce is unregistered.
+      if (!(e instanceof AccessDeniedException)) {
+        procExec.setFailureResultForNonce(runnable.getNonceKey(), runnable.getDescription(),
+          procExec.getEnvironment().getRequestUser(), e);
+      }
       throw e;
     } finally {
       procExec.unregisterNonceIfProcedureWasNotSubmitted(runnable.getNonceKey());
