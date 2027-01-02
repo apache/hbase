@@ -189,7 +189,7 @@ public class Delete extends Mutation {
    * @return this for invocation chaining
    */
   public Delete addFamilyVersion(final byte[] family, final long timestamp) {
-    checkTimestamp(ts);
+    checkTimestamp(timestamp);
     List<ExtendedCell> list = getCellList(family);
     list.add(new KeyValue(row, family, null, timestamp, KeyValue.Type.DeleteFamilyVersion));
     return this;
@@ -215,7 +215,7 @@ public class Delete extends Mutation {
    * @return this for invocation chaining
    */
   public Delete addColumns(final byte[] family, final byte[] qualifier, final long timestamp) {
-    checkTimestamp(ts);
+    checkTimestamp(timestamp);
     List<ExtendedCell> list = getCellList(family);
     list.add(new KeyValue(this.row, family, qualifier, timestamp, KeyValue.Type.DeleteColumn));
     return this;
@@ -242,7 +242,7 @@ public class Delete extends Mutation {
    * @return this for invocation chaining
    */
   public Delete addColumn(byte[] family, byte[] qualifier, long timestamp) {
-    checkTimestamp(ts);
+    checkTimestamp(timestamp);
     List<ExtendedCell> list = getCellList(family);
     KeyValue kv = new KeyValue(this.row, family, qualifier, timestamp, KeyValue.Type.Delete);
     list.add(kv);
