@@ -320,6 +320,8 @@ public class TestMobCompactionWithDefaults {
     for (ServerName sn : admin.getRegionServers()) {
       HTU.getMiniHBaseCluster().getRegionServer(sn).getRSMobFileCleanerChore().chore();
     }
+    // The master cleans up obsolete links whose source regions do not belong to the clone.
+    MobFileCleanupUtil.cleanupObsoleteMobFiles(conf, table, admin);
 
     assertEquals(numRegions,
       getNumberOfFilesInMobFamilyDir(admin.getDescriptor(table),

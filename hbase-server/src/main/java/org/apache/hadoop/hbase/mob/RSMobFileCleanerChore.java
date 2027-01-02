@@ -99,7 +99,6 @@ public class RSMobFileCleanerChore extends ScheduledChore {
         LOG.error("MobFileCleanerChore failed", e);
         return;
       }
-      Map<String, Map<String, List<String>>> referencedMOBs = new HashMap<>();
       for (TableDescriptor htd : map.values()) {
         // Now clean obsolete files for a table
         LOG.info("Cleaning obsolete MOB files from table={}", htd.getTableName());
@@ -108,6 +107,8 @@ public class RSMobFileCleanerChore extends ScheduledChore {
           // The table is not MOB table, just skip it
           continue;
         }
+        // A clone's MOB links carry the source region name. Only use regions from this table.
+        Map<String, Map<String, List<String>>> referencedMOBs = new HashMap<>();
         List<HRegion> regions = rs.getRegions(htd.getTableName());
         for (HRegion region : regions) {
           for (ColumnFamilyDescriptor hcd : list) {
@@ -220,9 +221,10 @@ public class RSMobFileCleanerChore extends ScheduledChore {
 
             // check active or actively written mob files
             Map<String, List<String>> cfMobs = referencedMOBs.get(hcd.getNameAsString());
+            String fileName = MobFileCleanupUtil.getReferencedMobFileName(p.getName());
             if (
               cfMobs != null && cfMobs.get(regionName) != null
-                && cfMobs.get(regionName).contains(p.getName())
+                && cfMobs.get(regionName).contains(fileName)
             ) {
               LOG.trace("Keeping active MOB file: {}", p);
               continue;
