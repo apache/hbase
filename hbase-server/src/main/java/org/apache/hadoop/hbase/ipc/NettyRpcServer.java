@@ -122,6 +122,14 @@ public class NettyRpcServer extends RpcServer {
     "hbase.server.netty.writable.watermark.fatal";
   private static final int CHANNEL_WRITABLE_FATAL_WATERMARK_DEFAULT = 0;
 
+  /**
+   * Maximum time in milliseconds for a client to complete connection setup before the server closes
+   * the connection. Non-positive values disable the timeout.
+   */
+  public static final String CONNECTION_SETUP_TIMEOUT_KEY =
+    "hbase.ipc.server.connection.setup.timeout.ms";
+  static final int CONNECTION_SETUP_TIMEOUT_DEFAULT = 60000;
+
   private final InetSocketAddress bindAddress;
 
   private final CountDownLatch closed = new CountDownLatch(1);
@@ -132,6 +140,7 @@ public class NettyRpcServer extends RpcServer {
   private final AtomicReference<FileChangeWatcher> keyStoreWatcher = new AtomicReference<>();
   private final AtomicReference<FileChangeWatcher> trustStoreWatcher = new AtomicReference<>();
 
+  private final int connectionSetupTimeoutMs;
   private volatile int writeBufferFatalThreshold;
   private volatile WriteBufferWaterMark writeBufferWaterMark;
 
@@ -152,6 +161,8 @@ public class NettyRpcServer extends RpcServer {
 
     // call before creating bootstrap below so that the necessary configs can be set
     configureNettyWatermarks(conf);
+    this.connectionSetupTimeoutMs =
+      conf.getInt(CONNECTION_SETUP_TIMEOUT_KEY, CONNECTION_SETUP_TIMEOUT_DEFAULT);
 
     EventLoopGroup eventLoopGroup = config.group();
     Class<? extends ServerChannel> channelClass = config.serverChannelClass();
@@ -167,6 +178,9 @@ public class NettyRpcServer extends RpcServer {
           ChannelPipeline pipeline = ch.pipeline();
 
           NettyServerRpcConnection conn = createNettyServerRpcConnection(ch);
+          if (connectionSetupTimeoutMs > 0) {
+            conn.scheduleSetupTimeout(connectionSetupTimeoutMs);
+          }
 
           if (conf.getBoolean(HBASE_SERVER_NETTY_TLS_ENABLED, false)) {
             initSSL(pipeline, conn, conf.getBoolean(HBASE_SERVER_NETTY_TLS_SUPPORTPLAINTEXT, true));

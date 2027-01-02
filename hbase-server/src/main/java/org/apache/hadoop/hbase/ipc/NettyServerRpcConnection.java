@@ -20,6 +20,7 @@ package org.apache.hadoop.hbase.ipc;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.hbase.ExtendedCellScanner;
 import org.apache.hadoop.hbase.ipc.RpcServer.CallCleanup;
 import org.apache.hadoop.hbase.nio.ByteBuff;
@@ -33,6 +34,7 @@ import org.apache.hbase.thirdparty.com.google.protobuf.Descriptors.MethodDescrip
 import org.apache.hbase.thirdparty.com.google.protobuf.Message;
 import org.apache.hbase.thirdparty.io.netty.buffer.ByteBuf;
 import org.apache.hbase.thirdparty.io.netty.channel.Channel;
+import org.apache.hbase.thirdparty.io.netty.util.concurrent.ScheduledFuture;
 
 import org.apache.hadoop.hbase.shaded.protobuf.generated.RPCProtos.RequestHeader;
 
@@ -67,6 +69,23 @@ class NettyServerRpcConnection extends ServerRpcConnection {
       this.hostAddress = inetSocketAddress.getAddress().getHostAddress();
     }
     this.remotePort = inetSocketAddress.getPort();
+  }
+
+  /**
+   * Schedules a deadline for completing connection setup so a client cannot hold a channel open
+   * indefinitely. The timeout runs on the channel's event loop, serializing the check with the
+   * connection header processing.
+   */
+  void scheduleSetupTimeout(long timeoutMs) {
+    ScheduledFuture<?> future = channel.eventLoop().schedule(() -> {
+      if (!connectionHeaderRead && channel.isOpen()) {
+        NettyRpcServer.LOG.warn(
+          "Connection {}; connection setup did not complete in {} ms, closing connection",
+          channel.remoteAddress(), timeoutMs);
+        channel.close();
+      }
+    }, timeoutMs, TimeUnit.MILLISECONDS);
+    NettyFutureUtils.addListener(channel.closeFuture(), f -> future.cancel(false));
   }
 
   void setupHandler() {
