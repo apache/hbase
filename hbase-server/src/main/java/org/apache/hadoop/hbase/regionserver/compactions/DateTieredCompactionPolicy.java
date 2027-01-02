@@ -227,7 +227,8 @@ public class DateTieredCompactionPolicy extends SortedCompactionPolicy {
   public CompactionRequestImpl selectMajorCompaction(ArrayList<HStoreFile> candidateSelection) {
     long now = EnvironmentEdgeManager.currentTime();
     List<Long> boundaries = getCompactBoundariesForMajor(candidateSelection, now);
-    Map<Long, String> boundariesPolicies = getBoundariesStoragePolicyForMajor(boundaries, now);
+    Map<Long, String> boundariesPolicies =
+      getBoundariesStoragePolicyForMajor(candidateSelection, boundaries, now);
     return new DateTieredCompactionRequest(candidateSelection, boundaries, boundariesPolicies);
   }
 
@@ -326,8 +327,7 @@ public class DateTieredCompactionPolicy extends SortedCompactionPolicy {
    */
   protected List<Long> getCompactBoundariesForMajor(Collection<HStoreFile> filesToCompact,
     long now) {
-    long minTimestamp = filesToCompact.stream()
-      .mapToLong(f -> f.getMinimumTimestamp().orElse(Long.MAX_VALUE)).min().orElse(Long.MAX_VALUE);
+    long minTimestamp = getMinTimestamp(filesToCompact);
 
     List<Long> boundaries = new ArrayList<>();
 
@@ -383,15 +383,42 @@ public class DateTieredCompactionPolicy extends SortedCompactionPolicy {
     return boundariesPolicy;
   }
 
-  private Map<Long, String> getBoundariesStoragePolicyForMajor(List<Long> boundaries, long now) {
+  private Map<Long, String> getBoundariesStoragePolicyForMajor(
+    Collection<HStoreFile> filesToCompact, List<Long> boundaries, long now) {
     Map<Long, String> boundariesPolicy = new HashMap<>();
     if (!comConf.isDateTieredStoragePolicyEnable()) {
       return boundariesPolicy;
     }
+    // The Long.MIN_VALUE boundary is only a sentinel standing for the oldest window, i.e. the
+    // window covering the minimum timestamp (see getCompactBoundariesForMajor). Classify it by
+    // that window's actual start time like the other boundaries; comparing the sentinel value
+    // itself against the window ages would always yield the cold policy. This mirrors
+    // getBoundariesStoragePolicyForMinor, which also classifies its Long.MIN_VALUE output by the
+    // window it stands for.
+    long oldestWindowStart = getOldestWindowStartMillis(filesToCompact, now);
     for (Long startTs : boundaries) {
-      boundariesPolicy.put(startTs, getWindowStoragePolicy(now, startTs));
+      long windowStart = (startTs == Long.MIN_VALUE ? oldestWindowStart : startTs);
+      boundariesPolicy.put(startTs, getWindowStoragePolicy(now, windowStart));
     }
     return boundariesPolicy;
+  }
+
+  private static long getMinTimestamp(Collection<HStoreFile> filesToCompact) {
+    return filesToCompact.stream().mapToLong(f -> f.getMinimumTimestamp().orElse(Long.MAX_VALUE))
+      .min().orElse(Long.MAX_VALUE);
+  }
+
+  /**
+   * Returns the start time of the oldest window, i.e. the window covering the minimum timestamp of
+   * the given files. This is the window that the {@link Long#MIN_VALUE} boundary stands for.
+   */
+  private long getOldestWindowStartMillis(Collection<HStoreFile> filesToCompact, long now) {
+    long minTimestamp = getMinTimestamp(filesToCompact);
+    CompactionWindow window = getIncomingWindow(now);
+    while (window.compareToTimestamp(minTimestamp) > 0) {
+      window = window.nextEarlierWindow();
+    }
+    return window.startMillis();
   }
 
   private String getWindowStoragePolicy(long now, long windowStartMillis) {
