@@ -44,6 +44,7 @@ import org.apache.hadoop.hbase.io.hfile.BloomFilterMetrics;
 import org.apache.hadoop.hbase.io.hfile.CacheConfig;
 import org.apache.hadoop.hbase.io.hfile.HFile;
 import org.apache.hadoop.hbase.io.hfile.HFileBlock;
+import org.apache.hadoop.hbase.io.hfile.HFileBlockIndex;
 import org.apache.hadoop.hbase.io.hfile.HFileInfo;
 import org.apache.hadoop.hbase.io.hfile.HFileScanner;
 import org.apache.hadoop.hbase.io.hfile.ReaderContext;
@@ -471,6 +472,9 @@ public class StoreFileReader {
     lastBloomKey = fi.get(LAST_BLOOM_KEY);
     if (bloomFilterType == BloomType.ROWCOL) {
       lastBloomKeyOnlyKV = new KeyValue.KeyOnlyKeyValue(lastBloomKey, 0, lastBloomKey.length);
+      // The comparator reads the row and family lengths recorded inside this key.
+      HFileBlockIndex.checkKeyStructure(lastBloomKey, 0, lastBloomKey.length,
+        "file info last Bloom key");
     }
     byte[] cnt = fi.get(DELETE_FAMILY_COUNT);
     if (cnt != null) {

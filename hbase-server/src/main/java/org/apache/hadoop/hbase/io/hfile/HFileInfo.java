@@ -379,9 +379,12 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
       HFileBlock dataBlockRootIndex = blockIter.nextBlockWithBlockType(BlockType.ROOT_INDEX);
       HFileBlock metaBlockIndex = blockIter.nextBlockWithBlockType(BlockType.ROOT_INDEX);
       loadMetaInfo(blockIter, hfileContext);
+      checkFileInfoKey(HFileInfo.LASTKEY, "file info last key");
+      checkFileInfoKey(HFileInfo.KEY_OF_BIGGEST_CELL, "file info key of biggest cell");
 
       HFileIndexBlockEncoder indexBlockEncoder =
         HFileIndexBlockEncoderImpl.createFromFileInfo(this);
+      HFileBlockIndex.checkNumIndexLevels(trailer.getNumDataIndexLevels());
       this.dataIndexReader = new HFileBlockIndex.CellBasedKeyBlockIndexReaderV2(
         trailer.createComparator(), trailer.getNumDataIndexLevels(), indexBlockEncoder);
       dataIndexReader.readMultiLevelIndexRoot(dataBlockRootIndex, trailer.getDataIndexCount());
@@ -421,6 +424,16 @@ public class HFileInfo implements SortedMap<byte[], byte[]> {
       .withEncryptionContext(SecurityUtil.createEncryptionContext(conf, path, trailer,
         readerContext.getManagedKeyDataCache(), readerContext.getSystemKeyCache()))
       .build();
+  }
+
+  /**
+   * Validates that an optional file info key entry is a well formed {@link KeyValue} key.
+   */
+  private void checkFileInfoKey(byte[] entry, String source) throws CorruptHFileException {
+    byte[] key = get(entry);
+    if (key != null) {
+      HFileBlockIndex.checkKeyStructure(key, 0, key.length, source);
+    }
   }
 
   private void loadMetaInfo(HFileBlock.BlockIterator blockIter, HFileContext hfileContext)
