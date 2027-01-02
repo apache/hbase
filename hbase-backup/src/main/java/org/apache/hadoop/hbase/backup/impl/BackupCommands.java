@@ -63,6 +63,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -369,7 +370,7 @@ public final class BackupCommands {
 
       boolean ignoreChecksum = cmdline.hasOption(OPTION_IGNORECHECKSUM);
 
-      BackupType backupType = BackupType.valueOf(args[1].toUpperCase());
+      BackupType backupType = BackupType.valueOf(args[1].toUpperCase(Locale.ROOT));
       List<TableName> tableNameList = null;
       if (tables != null) {
         tableNameList = Lists.newArrayList(BackupUtils.parseTableNames(tables));
