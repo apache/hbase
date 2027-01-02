@@ -25,6 +25,7 @@ import org.apache.hadoop.conf.Configured;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.HConstants;
 import org.apache.hadoop.hbase.client.TableDescriptor;
+import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.util.ReflectionUtils;
 import org.apache.yetus.audience.InterfaceAudience;
 
@@ -105,16 +106,18 @@ public abstract class RegionSplitPolicy extends Configured {
 
   public static Class<? extends RegionSplitPolicy> getSplitPolicyClass(TableDescriptor htd,
     Configuration conf) throws IOException {
+    String key = TableDescriptorBuilder.SPLIT_POLICY;
     String className = htd.getRegionSplitPolicyClassName();
     if (className == null) {
+      key = HConstants.HBASE_REGION_SPLIT_POLICY_KEY;
       className =
         conf.get(HConstants.HBASE_REGION_SPLIT_POLICY_KEY, DEFAULT_SPLIT_POLICY_CLASS.getName());
     }
 
     try {
-      Class<? extends RegionSplitPolicy> clazz =
-        Class.forName(className).asSubclass(RegionSplitPolicy.class);
-      return clazz;
+      // Validate assignability without triggering static initialization.
+      return org.apache.hadoop.hbase.util.ReflectionUtils.loadClass(key, className,
+        RegionSplitPolicy.class, RegionSplitPolicy.class.getClassLoader());
     } catch (Exception e) {
       throw new IOException("Unable to load configured region split policy '" + className
         + "' for table '" + htd.getTableName() + "'", e);

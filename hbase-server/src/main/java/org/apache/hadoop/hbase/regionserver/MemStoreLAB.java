@@ -113,8 +113,8 @@ public interface MemStoreLAB {
     MemStoreLAB memStoreLAB = null;
     if (isEnabled(conf)) {
       String className = conf.get(MSLAB_CLASS_NAME, MemStoreLABImpl.class.getName());
-      memStoreLAB = ReflectionUtils.instantiateWithCustomCtor(className,
-        new Class[] { Configuration.class }, new Object[] { conf });
+      memStoreLAB = ReflectionUtils.instantiateWithCustomCtor(MSLAB_CLASS_NAME, className,
+        MemStoreLAB.class, new Class[] { Configuration.class }, new Object[] { conf });
     }
     return memStoreLAB;
   }

@@ -51,7 +51,8 @@ public class DateTieredStoreEngine extends StoreEngine<DefaultStoreFlusher,
     String className =
       conf.get(DEFAULT_COMPACTION_POLICY_CLASS_KEY, DateTieredCompactionPolicy.class.getName());
     try {
-      compactionPolicy = ReflectionUtils.instantiateWithCustomCtor(className,
+      compactionPolicy = ReflectionUtils.instantiateWithCustomCtor(
+        DEFAULT_COMPACTION_POLICY_CLASS_KEY, className, DateTieredCompactionPolicy.class,
         new Class[] { Configuration.class, StoreConfigInformation.class },
         new Object[] { conf, store });
     } catch (Exception e) {

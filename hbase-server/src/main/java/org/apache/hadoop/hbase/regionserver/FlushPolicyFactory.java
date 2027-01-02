@@ -21,6 +21,7 @@ import java.io.IOException;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseInterfaceAudience;
 import org.apache.hadoop.hbase.client.TableDescriptor;
+import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.util.ReflectionUtils;
 import org.apache.yetus.audience.InterfaceAudience;
 import org.slf4j.Logger;
@@ -57,13 +58,16 @@ public class FlushPolicyFactory {
    */
   public static Class<? extends FlushPolicy> getFlushPolicyClass(TableDescriptor htd,
     Configuration conf) throws IOException {
+    String key = TableDescriptorBuilder.FLUSH_POLICY;
     String className = htd.getFlushPolicyClassName();
     if (className == null) {
+      key = HBASE_FLUSH_POLICY_KEY;
       className = conf.get(HBASE_FLUSH_POLICY_KEY, DEFAULT_FLUSH_POLICY_CLASS.getName());
     }
     try {
-      Class<? extends FlushPolicy> clazz = Class.forName(className).asSubclass(FlushPolicy.class);
-      return clazz;
+      // Validate assignability without triggering static initialization.
+      return org.apache.hadoop.hbase.util.ReflectionUtils.loadClass(key, className,
+        FlushPolicy.class, FlushPolicyFactory.class.getClassLoader());
     } catch (Exception e) {
       LOG.warn("Unable to load configured flush policy '" + className + "' for table '"
         + htd.getTableName() + "', load default flush policy "

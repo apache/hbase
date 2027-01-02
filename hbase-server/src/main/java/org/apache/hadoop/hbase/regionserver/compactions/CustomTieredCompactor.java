@@ -25,6 +25,7 @@ import org.apache.hadoop.hbase.ExtendedCell;
 import org.apache.hadoop.hbase.regionserver.CustomTieringMultiFileWriter;
 import org.apache.hadoop.hbase.regionserver.DateTieredMultiFileWriter;
 import org.apache.hadoop.hbase.regionserver.HStore;
+import org.apache.hadoop.hbase.util.ReflectionUtils;
 import org.apache.yetus.audience.InterfaceAudience;
 
 @InterfaceAudience.Private
@@ -40,7 +41,8 @@ public class CustomTieredCompactor extends DateTieredCompactor {
       conf.get(TIERING_VALUE_PROVIDER, CustomCellTieringValueProvider.class.getName());
     try {
       tieringValueProvider =
-        (TieringValueProvider) Class.forName(className).getConstructor().newInstance();
+        ReflectionUtils.loadClass(TIERING_VALUE_PROVIDER, className, TieringValueProvider.class,
+          CustomTieredCompactor.class.getClassLoader()).getConstructor().newInstance();
       tieringValueProvider.init(conf);
     } catch (Exception e) {
       throw new IOException("Unable to load configured tiering value provider '" + className + "'",

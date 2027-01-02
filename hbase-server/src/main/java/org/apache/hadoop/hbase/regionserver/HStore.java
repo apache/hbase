@@ -380,14 +380,15 @@ public class HStore
 
     switch (inMemoryCompaction) {
       case NONE:
-        Class<? extends MemStore> memStoreClass =
-          conf.getClass(MEMSTORE_CLASS_NAME, DefaultMemStore.class, MemStore.class);
+        Class<? extends MemStore> memStoreClass = ReflectionUtils.getConfiguredClass(conf,
+          MEMSTORE_CLASS_NAME, DefaultMemStore.class, MemStore.class);
         ms = ReflectionUtils.newInstance(memStoreClass,
           new Object[] { conf, getComparator(), this.getHRegion().getRegionServicesForStores() });
         break;
       default:
         Class<? extends CompactingMemStore> compactingMemStoreClass =
-          conf.getClass(MEMSTORE_CLASS_NAME, CompactingMemStore.class, CompactingMemStore.class);
+          ReflectionUtils.getConfiguredClass(conf, MEMSTORE_CLASS_NAME, CompactingMemStore.class,
+            CompactingMemStore.class);
         ms =
           ReflectionUtils.newInstance(compactingMemStoreClass, new Object[] { conf, getComparator(),
             this, this.getHRegion().getRegionServicesForStores(), inMemoryCompaction });

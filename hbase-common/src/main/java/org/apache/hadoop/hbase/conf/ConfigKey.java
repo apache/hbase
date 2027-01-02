@@ -101,7 +101,9 @@ public final class ConfigKey {
     return register(key, conf -> {
       String value = conf.get(key);
       try {
-        if (!expected.isAssignableFrom(Class.forName(value))) {
+        // Resolve without running static initializers since validation only checks assignability.
+        Class<?> clazz = Class.forName(value, false, ConfigKey.class.getClassLoader());
+        if (!expected.isAssignableFrom(clazz)) {
           throw new IllegalArgumentException(
             String.format("%s ('%s') is not compatible to %s.", value, key, expected.getName()));
         }
