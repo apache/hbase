@@ -44,6 +44,7 @@ import org.apache.hadoop.hbase.SizeCachedKeyValue;
 import org.apache.hadoop.hbase.SizeCachedNoTagsByteBufferKeyValue;
 import org.apache.hadoop.hbase.SizeCachedNoTagsKeyValue;
 import org.apache.hadoop.hbase.io.compress.Compression;
+import org.apache.hadoop.hbase.io.encoding.CorruptEncodedBlockException;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoder;
 import org.apache.hadoop.hbase.io.encoding.DataBlockEncoding;
 import org.apache.hadoop.hbase.io.encoding.HFileBlockDecodingContext;
@@ -1581,6 +1582,8 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
         updateCurrBlockRef(newBlock);
         ByteBuff encodedBuffer = getEncodedBuffer(newBlock);
         seeker.setCurrentBuffer(encodedBuffer);
+      } catch (CorruptEncodedBlockException e) {
+        throw corruptBlock(e);
       } finally {
         releaseIfNotCurBlock(newBlock);
       }
@@ -1597,15 +1600,33 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
       return origBlock.slice();
     }
 
+    /**
+     * Wraps a seeker corruption error in a {@link CorruptHFileException} with block offset and file
+     * path context.
+     */
+    private CorruptHFileException corruptBlock(CorruptEncodedBlockException e) {
+      return new CorruptHFileException(e.getMessage() + ", block offset="
+        + (curBlock != null ? curBlock.getOffset() : -1) + ", path=" + reader.getPath(), e);
+    }
+
     @Override
     protected boolean processFirstDataBlock() throws IOException {
-      seeker.rewind();
+      try {
+        seeker.rewind();
+      } catch (CorruptEncodedBlockException e) {
+        throw corruptBlock(e);
+      }
       return true;
     }
 
     @Override
     public boolean next() throws IOException {
-      boolean isValid = seeker.next();
+      boolean isValid;
+      try {
+        isValid = seeker.next();
+      } catch (CorruptEncodedBlockException e) {
+        throw corruptBlock(e);
+      }
       if (!isValid) {
         HFileBlock newBlock = readNextDataBlock();
         isValid = newBlock != null;
@@ -1652,13 +1673,17 @@ public abstract class HFileReaderImpl implements HFile.Reader, Configurable {
     @Override
     protected int loadBlockAndSeekToKey(HFileBlock seekToBlock, ExtendedCell nextIndexedKey,
       boolean rewind, ExtendedCell key, boolean seekBefore) throws IOException {
-      if (this.curBlock == null || this.curBlock.getOffset() != seekToBlock.getOffset()) {
-        updateCurrentBlock(seekToBlock);
-      } else if (rewind) {
-        seeker.rewind();
+      try {
+        if (this.curBlock == null || this.curBlock.getOffset() != seekToBlock.getOffset()) {
+          updateCurrentBlock(seekToBlock);
+        } else if (rewind) {
+          seeker.rewind();
+        }
+        this.nextIndexedKey = nextIndexedKey;
+        return seeker.seekToKeyInBlock(key, seekBefore);
+      } catch (CorruptEncodedBlockException e) {
+        throw corruptBlock(e);
       }
-      this.nextIndexedKey = nextIndexedKey;
-      return seeker.seekToKeyInBlock(key, seekBefore);
     }
 
     @Override

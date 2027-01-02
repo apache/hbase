@@ -396,6 +396,7 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
     }
 
     private void decode(boolean isFirst) {
+      int prevKeyLength = isFirst ? 0 : current.keyLength;
       byte flag = currentBuffer.get();
       byte type = 0;
       if ((flag & FLAG_SAME_KEY_LENGTH) == 0) {
@@ -408,6 +409,8 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
         current.valueLength = ByteBuff.readCompressedInt(currentBuffer);
       }
       current.lastCommonPrefix = ByteBuff.readCompressedInt(currentBuffer);
+      checkDecodedLengths(prevKeyLength, TIMESTAMP_WITH_TYPE_LENGTH,
+        familyNameWithSize.length + TIMESTAMP_WITH_TYPE_LENGTH);
 
       current.ensureSpaceForKey();
 
@@ -418,6 +421,7 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
           Bytes.SIZEOF_SHORT - current.lastCommonPrefix);
         current.rowLengthWithSize = Bytes.toShort(current.keyBuffer, 0) + Bytes.SIZEOF_SHORT;
+        checkRowLength(current.rowLengthWithSize, familyNameWithSize.length);
 
         // copy the rest of row
         currentBuffer.get(current.keyBuffer, Bytes.SIZEOF_SHORT,
@@ -434,6 +438,7 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
       } else if (current.lastCommonPrefix < current.rowLengthWithSize) {
         // we have to copy part of row and qualifier,
         // but column family is in right place
+        checkRowLength(current.rowLengthWithSize, familyNameWithSize.length);
 
         // before column family (rest of row)
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
@@ -448,6 +453,8 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
         currentBuffer.get(current.keyBuffer, current.lastCommonPrefix,
           current.keyLength - TIMESTAMP_WITH_TYPE_LENGTH - current.lastCommonPrefix);
       }
+
+      checkKey();
 
       // timestamp
       int pos = current.keyLength - TIMESTAMP_WITH_TYPE_LENGTH;
@@ -471,6 +478,7 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
         current.keyBuffer[pos] = type;
       }
 
+      checkValueLength();
       current.valueOffset = currentBuffer.position();
       currentBuffer.skip(current.valueLength);
 
@@ -491,6 +499,10 @@ public class DiffKeyDeltaEncoder extends BufferedDataBlockEncoder {
 
       // read column family
       byte familyNameLength = currentBuffer.get();
+      if (familyNameLength < 0 || familyNameLength > currentBuffer.remaining()) {
+        throw corrupt("family length " + familyNameLength + " with " + currentBuffer.remaining()
+          + " bytes left in the block");
+      }
       familyNameWithSize = new byte[familyNameLength + Bytes.SIZEOF_BYTE];
       familyNameWithSize[0] = familyNameLength;
       currentBuffer.get(familyNameWithSize, Bytes.SIZEOF_BYTE, familyNameLength);
