@@ -20,7 +20,6 @@ package org.apache.hadoop.hbase;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.BindException;
@@ -2921,20 +2920,19 @@ public class HBaseTestingUtility extends HBaseZKTestingUtility {
    *         of cluster.
    */
   public AsyncClusterConnection getAsyncConnection() throws IOException {
-    try {
-      return asyncConnection.updateAndGet(connection -> {
-        if (connection == null) {
-          try {
-            User user = UserProvider.instantiate(conf).getCurrent();
-            connection = getAsyncConnection(user);
-          } catch (IOException ioe) {
-            throw new UncheckedIOException("Failed to create connection", ioe);
-          }
-        }
-        return connection;
-      });
-    } catch (UncheckedIOException exception) {
-      throw exception.getCause();
+    AsyncClusterConnection connection = asyncConnection.get();
+    if (connection != null) {
+      return connection;
+    }
+    // Serialize initialization so concurrent callers create a single shared connection.
+    synchronized (asyncConnection) {
+      connection = asyncConnection.get();
+      if (connection == null) {
+        User user = UserProvider.instantiate(conf).getCurrent();
+        connection = getAsyncConnection(user);
+        asyncConnection.set(connection);
+      }
+      return connection;
     }
   }
 
