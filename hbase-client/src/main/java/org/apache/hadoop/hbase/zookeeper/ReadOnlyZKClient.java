@@ -233,7 +233,15 @@ public final class ReadOnlyZKClient implements Closeable {
     @Override
     public final void exec(ZooKeeper zk) {
       pendingRequests++;
-      doExec(zk);
+      try {
+        doExec(zk);
+      } catch (RuntimeException e) {
+        // ZooKeeper validation failures (e.g., malformed paths) throw without invoking
+        // a callback, so undo the pending count and complete the request future here.
+        pendingRequests--;
+        LOG.warn("{} to {} failed for {} of {}", getId(), connectString, operationType, path, e);
+        future.completeExceptionally(e);
+      }
     }
 
     public boolean delay(long intervalMs, int maxRetries) {
@@ -364,41 +372,56 @@ public final class ReadOnlyZKClient implements Closeable {
   }
 
   private void run() {
-    for (;;) {
-      Task task;
-      try {
-        task = tasks.poll(keepAliveTimeMs, TimeUnit.MILLISECONDS);
-      } catch (InterruptedException e) {
-        continue;
-      }
-      if (task == CLOSE) {
-        break;
-      }
-      if (task == null) {
-        if (pendingRequests == 0) {
-          LOG.trace("{} to {} inactive for {}ms; closing (Will reconnect when new requests)",
-            getId(), connectString, keepAliveTimeMs);
-          closeZk();
-        }
-        continue;
-      }
-      if (!task.needZk()) {
-        task.exec(null);
-      } else {
-        ZooKeeper zk;
+    try {
+      for (;;) {
+        Task task;
         try {
-          zk = getZk();
-        } catch (Exception e) {
-          task.connectFailed(e);
+          task = tasks.poll(keepAliveTimeMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
           continue;
         }
-        task.exec(zk);
+        if (task == CLOSE) {
+          break;
+        }
+        if (task == null) {
+          if (pendingRequests == 0) {
+            LOG.trace("{} to {} inactive for {}ms; closing (Will reconnect when new requests)",
+              getId(), connectString, keepAliveTimeMs);
+            closeZk();
+          }
+          continue;
+        }
+        try {
+          execTask(task);
+        } catch (RuntimeException e) {
+          // Isolate per-task runtime failures so the single worker thread remains alive.
+          LOG.warn("{} to {} failed to execute a task", getId(), connectString, e);
+        }
       }
+    } finally {
+      // Always tear down the ZooKeeper session and fail queued tasks on worker exit so an
+      // unexpected error neither leaks the session nor leaves callers waiting indefinitely.
+      closed.set(true);
+      closeZk();
+      DoNotRetryIOException error = new DoNotRetryIOException("Client already closed");
+      Arrays.stream(tasks.toArray(new Task[0])).forEach(t -> t.closed(error));
+      tasks.clear();
     }
-    closeZk();
-    DoNotRetryIOException error = new DoNotRetryIOException("Client already closed");
-    Arrays.stream(tasks.toArray(new Task[0])).forEach(t -> t.closed(error));
-    tasks.clear();
+  }
+
+  private void execTask(Task task) {
+    if (!task.needZk()) {
+      task.exec(null);
+    } else {
+      ZooKeeper zk;
+      try {
+        zk = getZk();
+      } catch (Exception e) {
+        task.connectFailed(e);
+        return;
+      }
+      task.exec(zk);
+    }
   }
 
   @Override
