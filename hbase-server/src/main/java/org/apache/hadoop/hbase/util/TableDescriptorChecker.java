@@ -64,6 +64,16 @@ public final class TableDescriptorChecker {
   public static final String MASTER_CHECK_ENCRYPTION = "hbase.master.check.encryption";
   public static final boolean DEFAULT_MASTER_CHECK_ENCRYPTION = true;
 
+  /**
+   * Server side ceiling on table region replication. Read from Master configuration and enforced as
+   * part of {@link #TABLE_SANITY_CHECKS}. Non-positive values disable the bound, in which case the
+   * effective upper bound is 65536, the largest number of replicas representable in region names.
+   */
+  public static final String MASTER_MAX_REGION_REPLICATION =
+    "hbase.master.table.region.replication.max";
+  /** Default upper bound on table region replication. */
+  public static final int DEFAULT_MASTER_MAX_REGION_REPLICATION = 10;
+
   private TableDescriptorChecker() {
   }
 
@@ -149,6 +159,7 @@ public final class TableDescriptorChecker {
       String message = "Table region replication should be at least one.";
       warnOrThrowExceptionForFailure(logWarn, message, null);
     }
+    checkMaxRegionReplication(c, td, logWarn);
 
     // Meta table shouldn't be set as read only, otherwise it will impact region assignments
     if (td.isReadOnly() && TableName.isMetaTableName(td.getTableName())) {
@@ -208,6 +219,22 @@ public final class TableDescriptorChecker {
       warnOrThrowExceptionForFailure(logWarn, hcd::getInMemoryCompaction);
 
       checkDateTieredCompactionForTimeRangeDataTiering(conf, td);
+    }
+  }
+
+  /**
+   * Enforces the operator configured region replication ceiling from server configuration as part
+   * of {@link #TABLE_SANITY_CHECKS}, ignoring table descriptor overrides of the ceiling itself.
+   */
+  private static void checkMaxRegionReplication(final Configuration serverConf,
+    final TableDescriptor td, final boolean logWarn) throws IOException {
+    int max =
+      serverConf.getInt(MASTER_MAX_REGION_REPLICATION, DEFAULT_MASTER_MAX_REGION_REPLICATION);
+    int regionReplicas = td.getRegionReplication();
+    if (max > 0 && regionReplicas > max) {
+      String message = "Table region replication (" + regionReplicas + ") exceeds the maximum of "
+        + max + " allowed by " + MASTER_MAX_REGION_REPLICATION + ".";
+      warnOrThrowExceptionForFailure(logWarn, message, null);
     }
   }
 
