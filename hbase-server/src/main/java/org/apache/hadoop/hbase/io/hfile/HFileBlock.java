@@ -653,15 +653,33 @@ public class HFileBlock implements Cacheable {
       ByteBuff dup = this.bufWithoutChecksum.duplicate();
       dup.position(headerSize);
       dup = dup.slice();
-      // Decode the dup into unpacked#buf
+      // Decode dup into unpacked#buf.
+      // prepareDecoding advances target's position by bytes written.
+      ByteBuff target = unpacked.getBufferWithoutHeader();
       ctx.prepareDecoding(unpacked.getOnDiskDataSizeWithHeader() - headerSize,
-        unpacked.getUncompressedSizeWithoutHeader(), unpacked.getBufferWithoutHeader(), dup);
+        unpacked.getUncompressedSizeWithoutHeader(), target, dup);
+      checkUnpackedSize(target.position(), unpacked.getUncompressedSizeWithoutHeader());
       succ = true;
       return unpacked;
     } finally {
       if (!succ) {
         unpacked.release();
       }
+    }
+  }
+
+  /**
+   * Validates that decoding produced the exact uncompressed payload size declared in the block
+   * header, preventing unwritten bytes in reused pooled buffers from leaking into block contents.
+   * @param unpackedSize                  bytes written by the decoding context
+   * @param uncompressedSizeWithoutHeader uncompressed payload size declared in the block header
+   */
+  private void checkUnpackedSize(int unpackedSize, int uncompressedSizeWithoutHeader)
+    throws IOException {
+    if (unpackedSize != uncompressedSizeWithoutHeader) {
+      throw new IOException("Corrupt block at offset=" + offset + ": unpacking produced "
+        + unpackedSize + " bytes, but the header declares uncompressedSizeWithoutHeader="
+        + uncompressedSizeWithoutHeader + ", fileContext=" + fileContext);
     }
   }
 
