@@ -512,6 +512,11 @@ public final class ConnectionUtils {
 
   // Validate RowMutations
   static void validateRowMutations(RowMutations rowMutations, int maxKeyValueSize) {
+    // Reject empty RowMutations up front; there is no atomic mutation to apply and older servers
+    // return a synthetic response that fails client-side decoding.
+    if (rowMutations.getMutations().isEmpty()) {
+      throw new IllegalArgumentException("No mutations in RowMutations");
+    }
     for (Mutation mutation : rowMutations.getMutations()) {
       validateMutation(mutation, maxKeyValueSize);
     }
@@ -611,7 +616,9 @@ public final class ConnectionUtils {
             } else {
               try {
                 future.complete(respConverter.convert(controller, resp));
-              } catch (IOException e) {
+              } catch (IOException | RuntimeException e) {
+                // Fail this call's future instead of letting decoding errors escape into the RPC
+                // layer, which would tear down the shared connection and leave the future hung.
                 future.completeExceptionally(e);
               }
             }

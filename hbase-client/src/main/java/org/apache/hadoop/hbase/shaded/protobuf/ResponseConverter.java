@@ -26,6 +26,7 @@ import java.util.Map;
 import org.apache.hadoop.hbase.Cell;
 import org.apache.hadoop.hbase.CellScanner;
 import org.apache.hadoop.hbase.DoNotRetryIOException;
+import org.apache.hadoop.hbase.HBaseIOException;
 import org.apache.hadoop.hbase.ServerName;
 import org.apache.hadoop.hbase.client.CheckAndMutateResult;
 import org.apache.hadoop.hbase.client.QueryMetrics;
@@ -133,7 +134,7 @@ public final class ResponseConverter {
       byte[] regionName = rs.getValue().toByteArray();
 
       if (actionResult.hasException()) {
-        Throwable regionException = ProtobufUtil.toException(actionResult.getException());
+        Throwable regionException = toMultiException(actionResult.getException());
         results.addException(regionName, regionException);
         continue;
       }
@@ -169,7 +170,7 @@ public final class ResponseConverter {
         for (ResultOrException roe : actionResult.getResultOrExceptionList()) {
           Object responseValue;
           if (roe.hasException()) {
-            responseValue = ProtobufUtil.toException(roe.getException());
+            responseValue = toMultiException(roe.getException());
           } else if (roe.hasResult()) {
             responseValue = ProtobufUtil.toResult(roe.getResult(), cells);
           } else if (roe.hasServiceResult()) {
@@ -190,6 +191,21 @@ public final class ResponseConverter {
     }
 
     return results;
+  }
+
+  /**
+   * Decodes a single exception entry from a multi response. If the remote exception class cannot be
+   * instantiated on the client classpath (for example, a server side coprocessor exception), fall
+   * back to a retriable {@link HBaseIOException}, retaining the remote class name and message so
+   * the failure is isolated to its action or region.
+   */
+  private static Throwable toMultiException(NameBytesPair exception) {
+    try {
+      return ProtobufUtil.toException(exception);
+    } catch (IOException e) {
+      return new HBaseIOException("Unable to decode exception received from server: "
+        + exception.getName() + ": " + exception.getValue().toStringUtf8(), e);
+    }
   }
 
   private static CheckAndMutateResult getCheckAndMutateResult(RegionActionResult actionResult,

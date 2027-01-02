@@ -672,8 +672,10 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
         }
       }
 
-      if (mutations.size() == 0) {
-        return new CheckAndMutateResult(true, null);
+      if (mutations.isEmpty()) {
+        // Reject empty conditional mutation lists rather than returning success without evaluating
+        // the condition.
+        throw new DoNotRetryIOException("No mutations in conditional RowMutations");
       } else {
         CheckAndMutate checkAndMutate = ProtobufUtil.toCheckAndMutate(condition, mutations);
         CheckAndMutateResult result = null;
@@ -944,6 +946,10 @@ public class RSRpcServices extends HBaseRpcServicesBase<HRegionServer>
     // result is viewed as failure by hbase client. And the region-lever exception will be used
     // to replaced the null result. see AsyncRequestFutureImpl#receiveMultiAction and
     // AsyncBatchRpcRetryingCaller#onComplete for more details.
+    if (mutations.isEmpty()) {
+      // Atomic RegionAction responses require at least one action.
+      throw new DoNotRetryIOException("No mutations in RowMutations");
+    }
     doBatchOp(builder, region, quota, mutations, cells, nonceGroup, spaceQuotaEnforcement, true);
   }
 
