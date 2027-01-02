@@ -179,8 +179,12 @@ public final class BloomFilterUtil {
 
   private static <T> boolean contains(ByteBuff bloomBuf, int bloomOffset, int bloomSize, Hash hash,
     int hashCount, HashKey<T> hashKey) {
-    int hash1 = hash.hash(hashKey, 0);
     int bloomBitSize = bloomSize << 3;
+    if (bloomBitSize <= 0) {
+      // Treat an empty or overflowed chunk size conservatively as a possible match.
+      return true;
+    }
+    int hash1 = hash.hash(hashKey, 0);
 
     int hash2 = 0;
     int compositeHash = 0;
