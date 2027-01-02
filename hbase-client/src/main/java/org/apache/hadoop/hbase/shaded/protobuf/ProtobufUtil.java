@@ -2904,19 +2904,19 @@ public final class ProtobufUtil {
     return scList;
   }
 
+  /**
+   * Converts a protobuf TimeRange to a client TimeRange. Unset bounds on the wire default to the
+   * open ended timestamp limits defined by TimeRange, so an empty message resolves to all time.
+   * @param timeRange the protobuf TimeRange, or null for all time
+   * @return the converted TimeRange
+   */
   public static TimeRange toTimeRange(HBaseProtos.TimeRange timeRange) {
     if (timeRange == null) {
       return TimeRange.allTime();
     }
-    if (timeRange.hasFrom()) {
-      if (timeRange.hasTo()) {
-        return TimeRange.between(timeRange.getFrom(), timeRange.getTo());
-      } else {
-        return TimeRange.from(timeRange.getFrom());
-      }
-    } else {
-      return TimeRange.until(timeRange.getTo());
-    }
+    long from = timeRange.hasFrom() ? timeRange.getFrom() : TimeRange.INITIAL_MIN_TIMESTAMP;
+    long to = timeRange.hasTo() ? timeRange.getTo() : TimeRange.INITIAL_MAX_TIMESTAMP;
+    return TimeRange.between(from, to);
   }
 
   /**
