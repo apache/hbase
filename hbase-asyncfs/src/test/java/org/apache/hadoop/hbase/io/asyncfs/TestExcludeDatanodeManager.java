@@ -73,4 +73,24 @@ public class TestExcludeDatanodeManager {
     assertEquals(1, excludeDatanodeManager.getExcludeDNs().size());
     assertTrue(excludeDatanodeManager.getExcludeDNs().containsKey(datanodeInfo));
   }
+
+  @Test
+  public void testOnConfigurationChangeAppliesGivenConfiguration() {
+    Configuration conf = HBaseConfiguration.create();
+    ExcludeDatanodeManager excludeDatanodeManager = new ExcludeDatanodeManager(conf);
+    excludeDatanodeManager.tryAddExcludeDN(newDatanodeInfo("uuid1"), "connect error");
+    Configuration newConf = new Configuration(conf);
+    newConf.setInt(ExcludeDatanodeManager.WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY, 1);
+    excludeDatanodeManager.onConfigurationChange(newConf);
+    assertEquals(0, excludeDatanodeManager.getExcludeDNs().size());
+    excludeDatanodeManager.tryAddExcludeDN(newDatanodeInfo("uuid2"), "connect error");
+    excludeDatanodeManager.tryAddExcludeDN(newDatanodeInfo("uuid3"), "connect error");
+    assertEquals(1, excludeDatanodeManager.getExcludeDNs().size());
+  }
+
+  private static DatanodeInfo newDatanodeInfo(String uuid) {
+    return new DatanodeInfo.DatanodeInfoBuilder().setIpAddr("0.0.0.0").setHostName(uuid)
+      .setDatanodeUuid(uuid).setXferPort(111).setInfoPort(222).setInfoSecurePort(333)
+      .setIpcPort(444).setNetworkLocation("location1").build();
+  }
 }

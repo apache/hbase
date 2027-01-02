@@ -54,20 +54,23 @@ public class ExcludeDatanodeManager implements ConfigurationObserver {
   public static final int DEFAULT_WAL_EXCLUDE_DATANODE_TTL = 6; // 6 hours
 
   private volatile Cache<DatanodeInfo, Pair<String, Long>> excludeDNsCache;
-  private final int maxExcludeDNCount;
-  private final Configuration conf;
+  private volatile Configuration conf;
   // This is a map of providerId->StreamSlowMonitor
   private final Map<String, StreamSlowMonitor> streamSlowMonitors = new ConcurrentHashMap<>(1);
 
   public ExcludeDatanodeManager(Configuration conf) {
     this.conf = conf;
-    this.maxExcludeDNCount = conf.getInt(WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY,
-      DEFAULT_WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT);
-    this.excludeDNsCache = CacheBuilder.newBuilder()
+    this.excludeDNsCache = createExcludeDNsCache(conf);
+  }
+
+  private static Cache<DatanodeInfo, Pair<String, Long>> createExcludeDNsCache(Configuration conf) {
+    return CacheBuilder.newBuilder()
       .expireAfterWrite(
-        this.conf.getLong(WAL_EXCLUDE_DATANODE_TTL_KEY, DEFAULT_WAL_EXCLUDE_DATANODE_TTL),
+        conf.getLong(WAL_EXCLUDE_DATANODE_TTL_KEY, DEFAULT_WAL_EXCLUDE_DATANODE_TTL),
         TimeUnit.HOURS)
-      .maximumSize(this.maxExcludeDNCount).build();
+      .maximumSize(conf.getInt(WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY,
+        DEFAULT_WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT))
+      .build();
   }
 
   /**
@@ -126,15 +129,10 @@ public class ExcludeDatanodeManager implements ConfigurationObserver {
 
   @Override
   public void onConfigurationChange(Configuration conf) {
+    this.conf = conf;
     for (StreamSlowMonitor monitor : streamSlowMonitors.values()) {
       monitor.onConfigurationChange(conf);
     }
-    this.excludeDNsCache = CacheBuilder.newBuilder()
-      .expireAfterWrite(
-        this.conf.getLong(WAL_EXCLUDE_DATANODE_TTL_KEY, DEFAULT_WAL_EXCLUDE_DATANODE_TTL),
-        TimeUnit.HOURS)
-      .maximumSize(this.conf.getInt(WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT_KEY,
-        DEFAULT_WAL_MAX_EXCLUDE_SLOW_DATANODE_COUNT))
-      .build();
+    this.excludeDNsCache = createExcludeDNsCache(conf);
   }
 }

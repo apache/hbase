@@ -39,10 +39,12 @@ import org.apache.hadoop.hbase.client.RegionLocator;
 import org.apache.hadoop.hbase.client.Table;
 import org.apache.hadoop.hbase.client.TableDescriptorBuilder;
 import org.apache.hadoop.hbase.coprocessor.CoprocessorHost;
+import org.apache.hadoop.hbase.io.asyncfs.monitor.ExcludeDatanodeManager;
 import org.apache.hadoop.hbase.master.HMaster;
 import org.apache.hadoop.hbase.regionserver.compactions.CompactionConfiguration;
 import org.apache.hadoop.hbase.testclassification.MediumTests;
 import org.apache.hadoop.hbase.util.Bytes;
+import org.apache.hadoop.hdfs.protocol.DatanodeInfo;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -223,6 +225,20 @@ public class TestRegionServerOnlineConfigChange {
     rs1.getConfigurationManager().notifyAllObservers(conf);
     assertEquals(newMajorCompactionJitter,
       hstore.getStoreEngine().getCompactionPolicy().getConf().getMajorCompactionJitter(), 0.00001);
+  }
+
+  @Test
+  public void testExcludeDatanodeManagerOnlineChange() {
+    ExcludeDatanodeManager excludeDatanodeManager = rs1.getWalFactory().getExcludeDatanodeManager();
+    assertTrue(rs1.getConfigurationManager().containsObserver(excludeDatanodeManager),
+      "ExcludeDatanodeManager doesn't register as a ConfigurationObserver");
+    DatanodeInfo datanodeInfo = new DatanodeInfo.DatanodeInfoBuilder().setIpAddr("0.0.0.0")
+      .setHostName("hostname1").setDatanodeUuid("uuid1").setXferPort(111).setInfoPort(222)
+      .setInfoSecurePort(333).setIpcPort(444).setNetworkLocation("location1").build();
+    excludeDatanodeManager.tryAddExcludeDN(datanodeInfo, "connect error");
+    assertEquals(1, excludeDatanodeManager.getExcludeDNs().size());
+    rs1.getConfigurationManager().notifyAllObservers(conf);
+    assertEquals(0, excludeDatanodeManager.getExcludeDNs().size());
   }
 
   @Test
